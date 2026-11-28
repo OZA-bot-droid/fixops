@@ -36,7 +36,6 @@ public class WorkOrderSaveDTO {
     private String description;
 
     // 단지 ID
-    @NotNull
     @Positive
     private Long complexId;
 

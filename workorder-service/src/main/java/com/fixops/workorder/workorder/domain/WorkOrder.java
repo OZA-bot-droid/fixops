@@ -27,7 +27,7 @@ public class WorkOrder extends BaseEntity {
     private Long organizationId;
 
     // 건물(단지) ID
-    @Column(name = "complex_id", nullable = false)
+    @Column(name = "complex_id")
     private Long complexId;
 
     // 작업 위치 ID

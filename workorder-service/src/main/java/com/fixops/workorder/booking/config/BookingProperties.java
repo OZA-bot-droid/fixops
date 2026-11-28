@@ -22,7 +22,7 @@ import java.time.ZoneId;
 @Setter
 @Component
 @Validated
-@ConfigurationProperties(prefix = "booking.holiday-api") // application.yml의 booking으로 시작하는 설정값들 매핑
+@ConfigurationProperties(prefix = "booking") // application.yml의 booking으로 시작하는 설정값들 매핑
 public class BookingProperties { // 예약 정책 설정값 관리
 
     // 기술자 응답 기한

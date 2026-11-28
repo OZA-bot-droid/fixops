@@ -430,10 +430,13 @@ public class WorkOrderService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // 단지 ID 및 장소 ID 검증
-        // 작업지시가 발생한 단지와 장소는 필수 입력값
-        if (dto.getComplexId() == null || dto.getComplexId() <= 0
-                || dto.getLocationId() == null || dto.getLocationId() <= 0) {
+        // 단지 ID 검증
+        // 공장 조직에서는 null 허용
+        validateOptionalId(dto.getComplexId());
+
+        // 장소 ID 검증
+        // 작업 위치는 필수 입력값
+        if (dto.getLocationId() == null || dto.getLocationId() <= 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 

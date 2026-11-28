@@ -32,7 +32,7 @@ public class Report extends BaseEntity {
     private String title;
 
     // 건물(단지) ID
-    @Column(name = "complex_id", nullable = false)
+    @Column(name = "complex_id")
     private Long complexId;
 
     // 장소 ID

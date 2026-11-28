@@ -284,15 +284,19 @@ public class ReportService {
 
     // 신고 장소 검증
     private void validateReportLocation(Long organizationId, Long complexId, Long locationId, Long userId) {
-        // 현재 구현 가능한 필수값 검증
-        if (organizationId == null || complexId == null || locationId == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
+
+        // 필수 ID 검증
+        validateId(organizationId);
+        validateId(locationId);
+
+        // 선택적 단지 ID 검증
+        validateOptionalId(complexId);
 
         // TODO: Asset / Member 서비스 연동 후 추가
         // - locationId가 실제 존재하는지
-        // - 해당 장소가 complexId에 속하는지
-        // - organizationId의 관리 범위에 속하는지
+        // - 해당 장소가 organizationId에 속하는지
+        // - complexId가 존재한다면 해당 단지에 속하는지
+        // - 조직 유형에 따른 단지 ID 필수 여부 검증
         // - 현재 활성화된 장소인지
         // - userId에게 신고 권한이 있는지
     }
@@ -300,19 +304,29 @@ public class ReportService {
     // TODO: Member 서비스 연동 후 구현
     // 조직·회원 검증
     private void validateMember(Long userId, Long organizationId, Long complexId) {
-        // 필수값 검사
-        if (userId == null) {
-            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
-        }
+        // 사용자 ID 검증
+        validateUserId(userId);
 
-        if (organizationId == null || complexId == null) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
+        // 조직 ID 검증
+        validateId(organizationId);
+
+        // 선택적 단지 ID 검증
+        validateOptionalId(complexId);
 
         // 1. 인증된 사용자 확인
         // 2. 조직 소속 및 역할 검증
         // 3. 단지 접근 권한 검증
         // 4. 신고 가능한 세대 또는 공용 공간인지 검증
+        // 5. 신고 가능한 장소인지 검증
+
+    }
+
+
+    // 선택적인 ID 검증
+    private void validateOptionalId(Long id) {
+        if (id != null && id <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
     }
 
     // 신고 생성 검증
@@ -323,9 +337,11 @@ public class ReportService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
+        // 필수 조직 ID 검증
         validateId(dto.getOrganizationId());
-        validateId(dto.getComplexId());
 
+        // 선택적 단지 ID 검증
+        validateOptionalId(dto.getComplexId());
 
         validateReportFields(dto.getLocationId(), dto.getTitle());
 

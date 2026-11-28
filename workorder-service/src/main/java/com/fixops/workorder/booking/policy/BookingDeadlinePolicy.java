@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 public class BookingDeadlinePolicy { // Service가 전달한 기준 시각과 설정값으로 만료 기한 계산
 
     private final BookingProperties bookingProperties;
+    private final BookingTimePolicy bookingTimePolicy;
 
 
     // 전체 일정 협의 유효기간 계산(재제안시 사용X)
@@ -84,22 +85,15 @@ public class BookingDeadlinePolicy { // Service가 전달한 기준 시각과 �
     // 예약 및 제안 시간 검증
     public void validateProposedTime(Instant startAt, Instant endAt, Instant now) {
 
-        if (startAt == null || endAt == null || now == null) {
-
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
+        // 1. 방문 날짜 및 업무 시간 정책 확인
+        bookingTimePolicy.validateVisitWindow(startAt, endAt, now);
 
 
-        // 시작 시각은 종료 시각보다 이전이어야 함
-        if (!startAt.isBefore(endAt)) {
-
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
-
-
-        // 최소 준비시간을 확보할 수 있는지 확인
+        // 2. 최소 준비시간 기준 마감 시각
         Instant visitDeadline = startAt.minus(bookingProperties.minimumLeadDuration());
 
+
+        // 3. 최소 준비시간 확보 여부 확인
         if (!now.isBefore(visitDeadline)) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);

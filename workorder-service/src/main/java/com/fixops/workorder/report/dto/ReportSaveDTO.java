@@ -21,7 +21,6 @@ public class ReportSaveDTO {
     private Long organizationId;
 
     // 건물(단지) ID
-    @NotNull(message = "단지 ID는 필수입니다.")
     @Positive(message = "단지 ID는 양수여야 합니다.")
     private Long complexId;
 
