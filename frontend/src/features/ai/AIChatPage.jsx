@@ -729,13 +729,15 @@ export default function AIChatPage() {
           <div className="flex items-center justify-between gap-3 border-b border-fixops-border px-7 py-5">
             <h2 className="text-[19px] font-bold">✧ FixOps AI Assistant</h2>
 
-            <Button
-              variant="secondary"
-              onClick={() => setDocumentModalOpen(true)}
-              disabled={!organizationId}
-            >
-              문서 관리
-            </Button>
+            {activeRole === "ADMIN" && (
+              <Button
+                variant="secondary"
+                onClick={() => setDocumentModalOpen(true)}
+                disabled={!organizationId}
+              >
+                문서 관리
+              </Button>
+            )}
           </div>
 
           {/* 메시지 영역 */}
