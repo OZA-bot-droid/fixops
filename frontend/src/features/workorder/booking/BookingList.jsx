@@ -1,0 +1,53 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Button, Card, Field } from '../../../components/ui';
+import { bookings } from '../api/bookingApi';
+import { BOOK_STATES, labels } from '../utils/constants';
+import { inScope } from '../utils/ids';
+import { formatDate, formatTime } from '../utils/dateTime';
+import { useQuery } from '../hooks/useQuery';
+import { QueryState } from '../components/QueryState';
+import { Table } from '../components/Table';
+import { Pager } from '../components/Pager';
+import { State } from '../components/State';
+import { Tabs } from '../components/Tabs';
+import { Calendar } from './Calendar';
+
+const cols = [['예약 번호', r => `#${r.id}`], ['작업지시', r => <span className="font-semibold">
+        {r.workOrderTitle || `#${r.workOrderId}`}
+    </span>], ['방문 시작 (KST)', r => formatDate(r.startAt)], ['종료', r => formatTime(r.endAt)], ['기술자', r => `#${r.technicianId}`], ['상태', r => <State value={r.status}/>]];
+export function BookingList({ ctx, onOpen, onCreate }) {
+    const [status, setStatus] = useState(''), [draft, setDraft] = useState(''), [page, setPage] = useState(0), [mode, setMode] = useState('list');
+    const params = { ...ctx.scope, ...(status ? { status } : {}), page, size: 10, sort: 'startAt,asc' };
+    const q = useQuery(JSON.stringify([ctx.role, params]), s => bookings.list(ctx.role, params, s));
+    return <div className="grid gap-4">
+        <Tabs items={[['list', '예약 목록'], ['calendar', '예약 캘린더']]} value={mode} onChange={setMode}/>
+        <div className="flex flex-wrap justify-end gap-2">
+            {ctx.role === 'ADMIN' && <Button onClick={onCreate}>+ 방문 예약</Button>}
+            {ctx.role === 'USER' && <Link to="/workorder" className="inline-flex min-h-11 items-center rounded-[9px] bg-fixops-primary px-5 text-sm font-semibold text-white">내 신고에서 예약 요청</Link>}
+        </div>
+        {mode === 'calendar' ? <Calendar ctx={ctx} onOpen={onOpen}/> : <Card className="grid gap-4 p-5 sm:p-6">
+            <div className="flex flex-wrap justify-between gap-3">
+                <h2 className="font-bold">
+                    {ctx.role === 'TECHNICIAN' ? '내 방문 일정' : ctx.role === 'USER' ? '내 요청 예약' : '예약 목록'}
+                </h2>
+                <Button variant="secondary" onClick={q.reload}>새로고침</Button>
+            </div>
+            <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setStatus(draft); setPage(0); }}>
+                <Field label="예약 상태" as="select" value={draft} onChange={e => setDraft(e.target.value)}>
+                    <option value="">전체 상태</option>
+                    {BOOK_STATES.map(s => <option key={s} value={s}>
+                        {labels[s]}
+                    </option>)}
+                </Field>
+                <Button type="submit">검색</Button>
+            </form>
+            <QueryState query={q}>
+                {data => <>
+                    <Table rows={(data.content ?? []).filter(r => inScope(r, ctx.scope))} columns={cols} onOpen={r => onOpen(r.id)}/>
+                    <Pager data={data} page={page} setPage={setPage}/>
+                </>}
+            </QueryState>
+        </Card>}
+    </div>;
+}
