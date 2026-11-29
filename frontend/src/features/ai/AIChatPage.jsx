@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/layout/AppLayout";
 import RagSources from "./RagSources";
 import {
-  createConversation,
+  startConversation,
   fetchConversations,
   fetchConversationDetail,
   sendConversationMessage,
-  deleteConversation
+  deleteConversation,
+  renameConversation,
 } from "./conversationApi"
 import { Button } from "../../components/ui/index";
 import { useOrganization } from "../member/OrganizationProvider"
@@ -59,6 +60,7 @@ export default function AIChatPage() {
   const sendingRef = useRef(false); // 중복 요청 방지
   const managingRef = useRef(false);  // 새 대화 생성 및 삭제의 중복 실행을 즉시 차단
   const skipInitialLoadRef = useRef(null);  // 첫 메시지 전송으로 방금 생성된 대화방은 기존 메시지 조회를 생략해 임시 메시지가 사라지지 않도록 한다.
+  const retryRequestRef = useRef(null);
 
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeId
@@ -76,15 +78,17 @@ export default function AIChatPage() {
     let cancelled = false;
 
     async function loadHistory() {
+      retryRequestRef.current = null;
       setLoadingHistory(true);
       setConversations([]);
       setActiveId(null);
       setMessages([]);
 
       try {
-        const data = await fetchConversations(
-          Number(organizationId)
-        );
+        const data = await fetchConversations({
+          organizationId: Number(organizationId),
+          complexId,
+        });
 
         if (cancelled) return;
 
@@ -111,7 +115,7 @@ export default function AIChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [organizationId]);
+  }, [organizationId, complexId]);
 
   useEffect(() => {
     if(!activeId) {
@@ -193,6 +197,7 @@ export default function AIChatPage() {
 
     // 아직 DB에 저장된 대화방을 생성하지 않는다.
     // activeId === null 은 신규 대화 작성 상태를 뜻한다.
+    retryRequestRef.current = null;
     setActiveId(null);
     setMessages([]);
     setMessage("");
@@ -200,6 +205,66 @@ export default function AIChatPage() {
 
     textareaRef.current?.focus();
   }
+
+  // 삭제 기능과 동일한 상태 잠금 구조를 사용
+  async function handleRenameConversation(conversation) {
+  if (
+    sending ||
+    loadingHistory ||
+    loadingMessages ||
+    managingConversation ||
+    sendingRef.current ||
+    managingRef.current
+  ) {
+    return;
+  }
+
+  const input = window.prompt(
+    "새로운 채팅방 이름을 입력하세요.",
+    conversation.title,
+  );
+
+  // 취소 버튼을 누른 경우
+  if (input === null) return;
+
+  const title = input.trim();
+
+  if (!title || title.length > 200) {
+    setError("채팅방 이름은 1~200자로 입력해 주세요.");
+    return;
+  }
+
+  if (title === conversation.title) return;
+
+  managingRef.current = true;
+  setManagingConversation(true);
+  setError("");
+
+  try {
+    const updated = await renameConversation({
+      organizationId: Number(organizationId),
+      conversationId: conversation.id,
+      title,
+    });
+
+    setConversations((previous) =>
+      previous
+        .map((item) =>
+          item.id === updated.id ? updated : item
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.updated_at) -
+            new Date(a.updated_at)
+        )
+    );
+  } catch (err) {
+    setError(getAIChatErrorMessage(err));
+  } finally {
+    managingRef.current = false;
+    setManagingConversation(false);
+  }
+}
 
   async function handleDeleteConversation(conversationId) {
     if (
@@ -297,6 +362,13 @@ export default function AIChatPage() {
     // 서버 응답 전 사용자 메시지를 화면에 표시
     const temporaryId = `pending-${crypto.randomUUID()}`;
 
+    // 전송 시작 전에 DB에서 확인된 마지막 메시지 번호
+    const lastKnownSequence = messages.reduce(
+      (highest, item) =>
+        Math.max(highest, item.sequence_number ?? 0),
+      0
+    );
+
     // 서버가 응답하기 전에 화면에 먼저 표시할 메시지
     const pendingMessage = {
       id: temporaryId,
@@ -321,26 +393,53 @@ export default function AIChatPage() {
     // 새 대화면 아래에서 생성된 ID로 변경
     let conversationId = activeId;
 
+    // 직전 실패 요청과 내용·대화방이 같다면
+    // 같은 멱등성 키 사용
+    const previousAttempt = retryRequestRef.current;
+
+    const requestKey =
+      previousAttempt?.message === text &&
+      previousAttempt?.conversationId === activeId
+        ? previousAttempt.requestKey
+        : crypto.randomUUID();
+
+    retryRequestRef.current = null;
+
     try {
       // 1. 신규 대화일 때만 채팅방 생성
       if (!conversationId) {
-        const created = await createConversation({
+        const started = await startConversation({
           organizationId: orgId,
           complexId: selectedComplexId,
+          message: text,
+          requestKey
         });
 
+        const created = started.conversation;
         conversationId = created.id;
 
-        // 채팅방 생성 후의 최초 조회가
-        // 임시 메시지를 덮어쓰지 않도록 처리
+        // 새 activeId에 대한 최초 조회가 이미 받은 메시지를 덮어쓰지 않도록 처리
         skipInitialLoadRef.current = conversationId;
 
+        // 동일 멱등성 키의 완료 응답이 다시 온 경우도 대비
         setConversations((previous) => [
           created,
-          ...previous,
+          ...previous.filter(
+              (item) => item.id !== conversationId
+          ),
         ]);
 
+        setMessages([
+            started.user_message,
+            started.assistant_message,
+        ])
+
+        retryRequestRef.current = null;
         setActiveId(conversationId);
+
+        // 신규 대화 처리를 완료했으므로
+        // 아래 기존 메시지 전송 로직은 실행하지 않음
+        return;
       }
 
       // 2. 기존 또는 새로 생성된 채팅방에 전송
@@ -348,20 +447,31 @@ export default function AIChatPage() {
         organizationId: orgId,
         conversationId,
         message: text,
+        requestKey,
       });
 
       // 3. 임시 메시지를 실제 서버 메시지로 교체
       setMessages((previous) => {
-        const updated = previous.map((item) =>
-          item.id === temporaryId
-            ? result.user_message
-            : item
+        // 임시 메시지 제거
+        const withoutPending = previous.filter(
+          (item) => item.id !== temporaryId
         );
 
-        return [
-          ...updated,
+        // 서버 메시지 ID를 기준으로 중복 제거
+        const knownIds = new Set(
+          withoutPending.map((item) => item.id)
+        );
+
+        const newMessages = [
+          result.user_message,
           result.assistant_message,
-        ];
+        ].filter((item) => !knownIds.has(item.id));
+
+        return [...withoutPending, ...newMessages].sort(
+          (a, b) =>
+            (a.sequence_number ?? Infinity) -
+            (b.sequence_number ?? Infinity)
+        );
       });
 
       // 4. 기존 서버의 자동 제목 정책과 목록 순서 유지
@@ -390,22 +500,99 @@ export default function AIChatPage() {
       });
 
     } catch (requestError) {
-    // 채팅방 생성 이후 메시지 전송이 실패했다면
-    // 이미 생성된 conversationId를 유지한다.
-    // 다음 전송에서 다시 채팅방을 생성하지 않는다.
-      setMessages((previous) =>
-        previous.map((item) =>
-          item.id === temporaryId
-            ? {
-                ...item,
-                pending: false,
-                failed: true,
-              }
-            : item
-        )
-      );
+      retryRequestRef.current = {
+        requestKey,
+        conversationId,
+        message: text,
+      };
 
-      setError(getAIChatErrorMessage(requestError));
+      let savedPair = null;
+
+      // 대화방이 생성된 상태라면 DB 저장 여부 확인
+      if (conversationId) {
+        try {
+          const detail = await fetchConversationDetail({
+            organizationId: orgId,
+            conversationId,
+          });
+
+          const serverMessages = detail.messages ?? [];
+
+          // 이번 전송 이후 저장된 메시지 중
+          // 질문 내용이 동일한 user 메시지를 찾는다.
+          const matchingUser = serverMessages.find(
+            (item) =>
+              item.role === "user" &&
+              item.content === text &&
+              item.sequence_number > lastKnownSequence
+          );
+
+          const matchingAssistant = matchingUser
+            ? serverMessages.find(
+                (item) =>
+                  item.role === "assistant" &&
+                  item.sequence_number ===
+                    matchingUser.sequence_number + 1
+              )
+            : null;
+
+          if (matchingUser && matchingAssistant) {
+            savedPair = [
+              matchingUser,
+              matchingAssistant,
+            ];
+          }
+        } catch {
+          // 재조회 실패는 원래 요청 실패와 별도로 취급
+        }
+      }
+
+      if (savedPair) {
+        // 서버에서 질문과 답변을 확인한 경우
+        setMessages((previous) => {
+          const remaining = previous.filter(
+            (item) => item.id !== temporaryId
+          );
+
+          const knownIds = new Set(
+            remaining.map((item) => item.id)
+          );
+
+          return [
+            ...remaining,
+            ...savedPair.filter(
+              (item) => !knownIds.has(item.id)
+            ),
+          ].sort(
+            (a, b) =>
+              (a.sequence_number ?? Infinity) -
+              (b.sequence_number ?? Infinity)
+          );
+        });
+
+        setError("");
+      } else {
+        // 채팅방 생성 이후 메시지 전송이 실패했다면
+        // 이미 생성된 conversationId를 유지한다.
+        // 다음 전송에서 다시 채팅방을 생성하지 않는다.
+        setMessages((previous) =>
+            previous.map((item) =>
+                item.id === temporaryId
+                    ? {
+                      ...item,
+                      pending: false,
+                      failed: true,
+                    }
+                    : item
+            )
+        );
+
+        setError(
+            getAIChatErrorMessage(requestError) +
+            " 저장 여부를 확인하지 못했습니다. " +
+            "대화 내역을 확인한 후 다시 전송해 주세요."
+        );
+      }
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -482,12 +669,34 @@ export default function AIChatPage() {
                       managingConversation
                     }
                     onClick={() => {
+                      // 다른 채팅방으로 이동하면 이전 요청 키 제거
+                      if (activeId !== conversation.id) {
+                        retryRequestRef.current = null;
+                      }
+
                       setActiveId(conversation.id);
                       setError("");
                     }}
                     className="min-w-0 flex-1 truncate text-left text-sm"
                   >
                     {conversation.title}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      sending ||
+                      managingConversation ||
+                      loadingHistory ||
+                      loadingMessages
+                    }
+                    onClick={() =>
+                      handleRenameConversation(conversation)
+                    }
+                    className="rounded px-2 py-1 text-xs text-fixops-primary hover:bg-blue-50"
+                    aria-label={`${conversation.title} 이름 변경`}
+                  >
+                    수정
                   </button>
 
                   <button
