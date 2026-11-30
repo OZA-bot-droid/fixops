@@ -46,6 +46,7 @@ fixops:
     url: ${ASSET_SERVICE_URL:http://127.0.0.1:8082}
   internal:
     asset-authz-key: ${ASSET_AUTHZ_KEY:}
+    asset-provision-key: ${ASSET_PROVISION_KEY:}
     workorder-authz-key: ${WORKORDER_AUTHZ_KEY:}
     inventory-authz-key: ${INVENTORY_AUTHZ_KEY:}
     ai-authz-key: ${AI_AUTHZ_KEY:}

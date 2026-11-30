@@ -19,7 +19,7 @@ public class AssetCategoryProvisioningClient {
 
     public AssetCategoryProvisioningClient(
             @Value("${fixops.asset.url:http://127.0.0.1:8082}") String url,
-            @Value("${fixops.internal.asset-authz-key:}") String serviceKey) {
+            @Value("${fixops.internal.asset-provision-key:}") String serviceKey) {
         this.serviceKey = serviceKey;
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());

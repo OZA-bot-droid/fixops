@@ -28,7 +28,7 @@ public class InternalAssetCategoryController {
 
     public InternalAssetCategoryController(
             AssetCategoryInitializationService initialization,
-            @Value("${fixops.internal.asset-authz-key:}") String serviceKey) {
+            @Value("${fixops.internal.asset-provision-key:}") String serviceKey) {
         this.initialization = initialization;
         this.serviceKey = serviceKey;
     }
