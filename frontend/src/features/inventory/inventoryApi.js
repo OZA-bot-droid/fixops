@@ -1,4 +1,5 @@
 import api, { unwrap } from "../../api/client";
+import { getSnapshot } from "../../api/authSession";
 
 /**
  * 부품·재고 API (inventory-service, Gateway 경유 /api/inventory/**)
@@ -36,6 +37,13 @@ export async function createPart(values, key, image = null) {
   return unwrap(await api.post("/inventory/parts", form, { ...idem(key), timeout: 60000 }));
 }
 
+/** 이미 있는 부품의 사진 넣기·바꾸기 (PUT /inventory/parts/{id}/image, ADMIN). 부품 하나에 1장이라 있으면 바뀐다 */
+export async function uploadPartImage(partId, image) {
+  const form = new FormData();
+  form.append("image", image, image.name);
+  return unwrap(await api.put(`/inventory/parts/${partId}/image`, form, { params: withScope(), timeout: 60000 }));
+}
+
 /** 부품 사진 (Blob). 사진이 없으면 404 */
 export async function fetchPartImage(partId, signal) {
   const res = await api.get(`/inventory/parts/${partId}/image`, { params: withScope(), responseType: "blob", signal });
@@ -47,6 +55,19 @@ export async function receiveStock({ partId, quantity, note }, key) {
   return unwrap(await api.post("/inventory/receipts", { partId, quantity, note: note || undefined, operationKey: key }, idem(key)));
 }
 
+/** 반납 (POST /inventory/returns, D14). 그 사용을 기록한 본인만. 재고 +, 원장 STOCK_RETURN */
+export async function returnUsage({ usageId, quantity, reason }, key) {
+  return unwrap(await api.post("/inventory/returns", { usageId, quantity, reason: reason || undefined, operationKey: key }, idem(key)));
+}
+
+/** 재고 조정 (POST /inventory/adjustments, D14, ADMIN). quantityDelta 는 +/-, 사유 필수 */
+export async function adjustStock({ partId, quantityDelta, reason }, key) {
+  return unwrap(await api.post("/inventory/adjustments", { partId, quantityDelta, reason, operationKey: key }, idem(key)));
+}
+
+/** 지금 로그인한 회원 번호 ("내가 기록한 사용"에만 [반납] 버튼을 보이려고). 서버도 본인인지 다시 확인한다 */
+export const currentMemberId = () => getSnapshot()?.user?.id ?? null;
+
 /** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 IN_PROGRESS 일 때만 */
 export async function recordUsage({ workOrderId, partId, quantity }, key) {
   return unwrap(await api.post("/inventory/usages", { workOrderId, partId, quantity, operationKey: key }, idem(key)));
@@ -57,30 +78,46 @@ export async function recordUsage({ workOrderId, partId, quantity }, key) {
  * 화면에서 쓰는 이름으로 바꿔서 돌려준다 (사용자 이름은 Member 소유라 아직 번호만)
  */
 export async function listUsages({ workOrderId } = {}, signal) {
-  const page = unwrap(await api.get("/inventory/usages", { params: withScope({ workOrderId: workOrderId || undefined, size: 100 }), signal }));
-  return page.content.map((u) => ({
-    usageId: u.usageId, workOrderId: u.workOrderId, workOrderTitle: "", partId: u.partId,
-    partName: `${u.sku} · ${u.partName}`, quantity: u.quantity, status: u.status,
-    memberName: u.usedBy ? `회원 #${u.usedBy}` : "—", occurredAt: u.occurredAt,
-  }));
+  return (await listUsagesPage({ workOrderId, page: 0, size: 100 }, signal)).items;
+}
+
+/** 쪽 나누기 버전: { items, total } (화면 아래 쪽 번호에 total 을 쓴다) */
+export async function listUsagesPage({ workOrderId, page = 0, size = 20 } = {}, signal) {
+  const res = unwrap(await api.get("/inventory/usages", { params: withScope({ workOrderId: workOrderId || undefined, page, size }), signal }));
+  return {
+    total: res.totalElements,
+    items: res.content.map((u) => ({
+      usageId: u.usageId, workOrderId: u.workOrderId, workOrderTitle: "", partId: u.partId,
+      partName: `${u.sku} · ${u.partName}`, quantity: u.quantity, status: u.status,
+      memberName: u.usedBy ? `회원 #${u.usedBy}` : "—", occurredAt: u.occurredAt,
+      usedById: u.usedBy, returned: u.returnedQuantity ?? 0,           // D14 반납 합계
+      returnable: u.quantity - (u.returnedQuantity ?? 0),               // 더 반납할 수 있는 수량
+    })),
+  };
 }
 
 /**
  * 재고 변동 이력(원장) — ✅ GET /inventory/movements?partId=&type= (D12, ADMIN)
  * partId 를 주면 그 부품 하나의 변동 이력만 (부품 목록에서 SKU·부품명을 눌렀을 때)
- * q(부품명 검색)는 서버에 없어서 받은 결과 안에서 거른다
+ * q(SKU·부품명 검색)는 서버가 거른다 (2026-11-30. 쪽을 나누면 화면에서 거를 수 없어서)
  */
 export async function listMovements({ type = "ALL", q = "", partId } = {}, signal) {
-  const kw = q.trim().toLowerCase();
-  const match = (m) => !kw || m.partName.toLowerCase().includes(kw);
-  const page = unwrap(await api.get("/inventory/movements", {
-    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, size: 100 }), signal,
+  return (await listMovementsPage({ type, q, partId, page: 0, size: 100 }, signal)).items;
+}
+
+/** 쪽 나누기 버전: { items, total } */
+export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0, size = 20 } = {}, signal) {
+  const res = unwrap(await api.get("/inventory/movements", {
+    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, page, size }), signal,
   }));
-  return page.content.map((m) => ({
-    movementId: m.movementId, partId: m.partId, partName: `${m.sku} · ${m.partName}`, type: m.movementType,
-    delta: m.quantityDelta, remaining: m.balanceAfter, actor: m.actorId ? `회원 #${m.actorId}` : "—",
-    note: m.note || (m.workOrderId ? `WO-${m.workOrderId}` : ""), occurredAt: m.occurredAt,
-  })).filter(match);
+  return {
+    total: res.totalElements,
+    items: res.content.map((m) => ({
+      movementId: m.movementId, partId: m.partId, partName: `${m.sku} · ${m.partName}`, type: m.movementType,
+      delta: m.quantityDelta, remaining: m.balanceAfter, actor: m.actorId ? `회원 #${m.actorId}` : "—",
+      note: m.note || (m.workOrderId ? `WO-${m.workOrderId}` : ""), occurredAt: m.occurredAt,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -101,8 +138,13 @@ const toRequestView = (r) => ({
 });
 
 export async function listPartRequests({ status = "ALL" } = {}, signal) {
-  const page = unwrap(await api.get("/inventory/part-requests", { params: withScope({ status: status === "ALL" ? undefined : status, size: 100 }), signal }));
-  return page.content.map(toRequestView);
+  return (await listPartRequestsPage({ status, page: 0, size: 100 }, signal)).items;
+}
+
+/** 쪽 나누기 버전: { items, total } */
+export async function listPartRequestsPage({ status = "ALL", page = 0, size = 20 } = {}, signal) {
+  const res = unwrap(await api.get("/inventory/part-requests", { params: withScope({ status: status === "ALL" ? undefined : status, page, size }), signal }));
+  return { total: res.totalElements, items: res.content.map(toRequestView) };
 }
 
 /** sku·category·unit·safetyStock: 목록에 없는 새 부품일 때 기술자가 적는 정보 (관리자가 등록할 때 미리 채워짐) */
@@ -149,6 +191,7 @@ const MESSAGES = {
   DEPENDENCY_UNAVAILABLE: "작업 정보를 확인할 수 없어 처리하지 않았습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_INPUT: "입력값을 확인해 주세요.",
   INVALID_STATE_TRANSITION: "이미 처리된 요청입니다.",
+  RETURN_QUANTITY_EXCEEDED: "사용한 수량보다 많이 반납할 수 없습니다.",
 };
 export function inventoryErrorMessage(error) {
   const status = error?.response?.status;
@@ -156,6 +199,8 @@ export function inventoryErrorMessage(error) {
   const serverMessage = error?.response?.data?.error?.message;
   if (status === 413) return "사진 용량이 너무 큽니다. 다른 사진을 골라 주세요.";
   // 415: 서버가 multipart(사진 첨부)를 모른다 = 사진 기능 이전 버전의 inventory 가 실행 중
+  // 405: 서버가 이 주소의 방식(PUT 등)을 모른다 = 그 기능이 생기기 전 코드로 inventory 가 실행 중
+  if (status === 405) return "서버가 이 기능을 아직 모릅니다. inventory 서비스를 최신 코드로 다시 실행해 주세요.";
   if (status === 415) return "서버가 사진 첨부를 지원하지 않습니다. inventory 서비스를 최신 코드로 다시 실행해 주세요.";
   // 입력 오류는 서버가 이유를 적어 주면 그 문장을 보여 준다 (예: 사진 형식). 기본 문구면 아래 MESSAGES 사용
   if (code === "INVALID_INPUT" && serverMessage && !serverMessage.startsWith("입력값")) return serverMessage;
