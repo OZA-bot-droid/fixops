@@ -37,6 +37,11 @@ export async function createPart(values, key, image = null) {
   return unwrap(await api.post("/inventory/parts", form, { ...idem(key), timeout: 60000 }));
 }
 
+/** 사용 중지 / 다시 사용 (POST /inventory/parts/{id}/deactivate | activate, ADMIN, 2026-12-01). 바뀐 부품을 돌려준다 */
+export async function setPartActive(partId, active) {
+  return unwrap(await api.post(`/inventory/parts/${partId}/${active ? "activate" : "deactivate"}`, undefined, { params: withScope() }));
+}
+
 /** 부품 하나 + 현재 수량 (GET /inventory/parts/{id}). 재고 변동 이력에서 부품을 눌러 상세 이력을 열 때 */
 export async function getPart(partId, signal) {
   return unwrap(await api.get(`/inventory/parts/${partId}`, { params: withScope(), signal }));
@@ -189,7 +194,7 @@ const MESSAGES = {
   ORG_ACCESS_DENIED: "이 기능을 사용할 권한이 없습니다.",
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다.",
   DUPLICATE_SKU: "이미 등록된 SKU 입니다.",
-  PART_INACTIVE: "비활성 부품에는 입고할 수 없습니다.",
+  PART_INACTIVE: "사용 중지된 부품입니다. 입고·사용·요청할 수 없습니다.",
   INSUFFICIENT_STOCK: "재고가 부족합니다.",
   IDEMPOTENCY_KEY_REUSE: "같은 요청 키가 다른 내용으로 사용되었습니다. 새로 시도해 주세요.",
   WORK_ORDER_NOT_IN_PROGRESS: "진행 중인 작업에만 부품을 사용할 수 있습니다.",

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Alert, Button, Field } from "../../../components/ui";
-import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, receiveStock } from "../inventoryApi";
+import { Alert, Button, Field, Modal } from "../../../components/ui";
+import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, receiveStock, setPartActive } from "../inventoryApi";
 import { Delta, MovementBadge, Pills, StockBadge, Table, formatTime } from "../inventoryUi";
 import { PartImage } from "../inventoryImages";
 import useLoad from "./useLoad";
@@ -12,11 +12,16 @@ import useLoad from "./useLoad";
  *   이력 조회 : ✅ GET /inventory/movements?partId= (D12)
  *   부품 입고 : ✅ POST /inventory/receipts — 오른쪽 위 "부품 입고" 버튼으로 이 창 안에서 바로 입고
  *   재고 조정 : ✅ POST /inventory/adjustments (D14) — 실사로 장부와 실제가 다를 때 ± 와 사유(필수). 비활성 부품도 가능
+ *   사용 중지 : ✅ POST /inventory/parts/{id}/deactivate | activate (2026-12-01) — 제목 옆 [사용 중지] / [다시 사용]
+ *               재고가 남아 있어도 중지할 수 있고, 확인 창에 남은 수량을 보여 준다.
+ *               중지되면 입고·사용·요청이 막히고 반납·조정은 된다 (팀장 결정)
  *
+ * readOnly : true 면 보기만 (기술자, 2026-12-01). [재고 조정]·[+ 부품 입고]·[다시 사용] 을 숨긴다
+ * canDeactivate : readOnly 여도 [사용 중지] 는 보인다 (기술자도 중지만 가능, 되돌리기는 관리자)
  * onBack   : [← 목록으로] 를 누르면 부르는 함수
  * onChanged: 입고가 끝나면 부르는 함수 (목록의 수량을 새로 고치기 위해)
  */
-export default function PartHistoryPanel({ part, onBack, onChanged }) {
+export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = false, canDeactivate = false }) {
   const [type, setType] = useState("ALL");
   const [quantity, setQuantity] = useState(part.quantity);   // 입고 후 바뀐 수량을 창 안에서 바로 보여 주기 위해
   const [form, setFormMode] = useState(null);                 // 열린 입력칸: null | "receive" | "adjust"
@@ -26,8 +31,19 @@ export default function PartHistoryPanel({ part, onBack, onChanged }) {
   const rows = data || [];
   const totalIn = rows.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0);
   const totalOut = rows.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
-  const inactive = part.status === "INACTIVE";
-  const current = { ...part, quantity };
+  const [status, setStatus] = useState(part.status);         // 사용 중지·다시 사용 후 바뀐 상태를 바로 보여 주기 위해
+  const [confirming, setConfirming] = useState(false);        // 사용 중지·다시 사용 확인 창
+  const inactive = status === "INACTIVE";
+  const current = { ...part, quantity, status };
+
+  function handleStatusChanged(updated) {
+    setStatus(updated.status);
+    setQuantity(updated.quantity);
+    setConfirming(false);
+    setFormMode(null);
+    setNotice(updated.status === "INACTIVE" ? "사용 중지했습니다. 입고·사용·요청이 막힙니다." : "다시 사용합니다.");
+    onChanged?.();   // 목록(사용 중 / 비활성 필터)도 새로 고침
+  }
 
   function handleAdjusted(result, delta) {
     setQuantity(result.remainingQuantity);
@@ -65,8 +81,23 @@ export default function PartHistoryPanel({ part, onBack, onChanged }) {
             <p className="mt-1 text-[12px] text-fixops-muted">이 부품의 입고·사용·반납·조정 기록입니다.</p>
           </div>
         </div>
-        <Button variant="secondary" className="min-h-9 px-4" onClick={onBack}>← 목록으로</Button>
+        <div className="flex gap-2">
+          {/* 관리자: 중지·다시 사용 둘 다 / 기술자: 중지만 (다시 사용은 관리자) */}
+          {(!readOnly || (canDeactivate && !inactive)) && (
+            <Button variant={inactive ? "primary" : "danger"} className="min-h-9 px-4" onClick={() => { setConfirming(true); setNotice(""); }}>
+              {inactive ? "다시 사용" : "사용 중지"}
+            </Button>
+          )}
+          <Button variant="secondary" className="min-h-9 px-4" onClick={onBack}>← 목록으로</Button>
+        </div>
       </div>
+      {inactive && (
+        <div className="mb-4"><Alert tone="error">사용 중지된 부품입니다. 입고·사용·요청은 막히고, 반납·재고 조정만 할 수 있습니다.{readOnly && " 다시 사용하려면 관리자에게 요청하세요."}</Alert></div>
+      )}
+      {confirming && (
+        <StatusConfirm partId={part.id} name={`${part.sku} · ${part.name}`} quantity={quantity} unit={part.unit}
+          active={inactive} onClose={() => setConfirming(false)} onDone={handleStatusChanged} />
+      )}
 
       {/* 요약 + 부품 입고 버튼 */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -75,17 +106,17 @@ export default function PartHistoryPanel({ part, onBack, onChanged }) {
           <StockBadge part={current} />
           <span className="text-fixops-muted">늘어난 합계 <b className="text-fixops-primary">+{totalIn}</b> · 줄어든 합계 <b className="text-fixops-danger">-{totalOut}</b></span>
         </div>
-        <div className="flex gap-2">
+        {!readOnly && <div className="flex gap-2">
           <Button className="min-h-9 px-4" variant="secondary"
             onClick={() => { setFormMode((m) => (m === "adjust" ? null : "adjust")); setNotice(""); }}>
             {form === "adjust" ? "조정 닫기" : "- 재고 조정"}
           </Button>
           <Button className="min-h-9 px-4" variant={receiving ? "secondary" : "primary"} disabled={inactive}
-            title={inactive ? "비활성 부품에는 입고할 수 없습니다" : undefined}
+            title={inactive ? "사용 중지된 부품에는 입고할 수 없습니다" : undefined}
             onClick={() => { setFormMode((m) => (m === "receive" ? null : "receive")); setNotice(""); }}>
             {receiving ? "입고 닫기" : "+ 부품 입고"}
           </Button>
-        </div>
+        </div>}
       </div>
 
       {notice && <div className="mb-3"><Alert tone="success">{notice}</Alert></div>}
@@ -100,6 +131,56 @@ export default function PartHistoryPanel({ part, onBack, onChanged }) {
       {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
         : <Table columns={columns} rows={rows} rowKey={(m) => m.movementId} empty="변동 이력이 없습니다." />}
     </div>
+  );
+}
+
+/**
+ * 사용 중지 / 다시 사용 확인 창 (2026-12-01)
+ *   active=true  : 다시 사용으로 바꿈
+ *   active=false : 사용 중지. 재고가 남아 있으면 그 수량을 보여 주고 확인을 받는다 (남은 재고는 사용할 수 없게 묶임)
+ */
+function StatusConfirm({ partId, name, quantity, unit, active, onClose, onDone }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    setError("");
+    setSaving(true);
+    try {
+      onDone(await setPartActive(partId, active));
+    } catch (err) {
+      setError(inventoryErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={active ? "다시 사용" : "사용 중지"} description={name}
+      footer={<><Button variant="secondary" onClick={onClose}>취소</Button>
+        <Button variant={active ? "primary" : "danger"} disabled={saving} onClick={submit}>{saving ? "처리 중…" : active ? "다시 사용" : "사용 중지"}</Button></>}>
+      <div className="grid gap-3 text-[13px]">
+        {error && <Alert tone="error">{error}</Alert>}
+        {active ? (
+          <p>이 부품을 다시 사용합니다. 입고·사용·요청을 다시 할 수 있습니다. 재고 수량({quantity} {unit || "EA"})은 그대로입니다.</p>
+        ) : (
+          <>
+            {quantity > 0 && (
+              <p className="rounded-xl bg-amber-50 p-3 text-amber-800">
+                재고 <b>{quantity} {unit || "EA"}</b>가 남아 있습니다. 중지하면 남은 재고도 <b>사용할 수 없습니다</b>.
+                <br />남은 재고를 정리하려면 중지 전에 사용하거나, 중지 후 [재고 조정]으로 줄이세요.
+              </p>
+            )}
+            <ul className="grid gap-1 text-fixops-muted">
+              <li>· 기본 목록에서 숨겨집니다 ("비활성" 필터에서 보임)</li>
+              <li>· 입고·부품 사용·부품 요청이 막힙니다</li>
+              <li>· 반납·재고 조정·정보 수정은 할 수 있습니다</li>
+              <li>· 기록은 지워지지 않으며, 관리자가 [다시 사용]으로 되돌릴 수 있습니다</li>
+            </ul>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
 
