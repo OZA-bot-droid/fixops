@@ -153,6 +153,24 @@ public class PartService {
         return PartResult.from(balance, partImages.exists(partId));
     }
 
+    /**
+     * 부품 사진 넣기·바꾸기 (기존 부품 입고 화면에서, ADMIN). 사진은 한 장이라 있으면 새 사진으로 바뀐다.
+     * 같은 조직의 부품만 (다른 조직이면 404). 비활성 부품도 사진은 바꿀 수 있다 (사진은 재고가 아니라 설명)
+     */
+    @Transactional
+    public PartResult replaceImage(long organizationId, long partId, MultipartFile image) {
+        if (image == null || image.isEmpty()) {
+            throw new IllegalArgumentException("사진을 첨부해 주세요.");
+        }
+        UploadedImage.validate(image);
+        Part part = partRepository.findByIdAndOrganizationId(partId, organizationId)
+                .orElseThrow(() -> new PartNotFoundException(partId));
+        partImages.replace(organizationId, part.getId(), image);
+        StockBalance balance = stockBalanceRepository.findByPartId(part.getId())
+                .orElseThrow(() -> new StockNotFoundException("stock balance not found: partId=" + part.getId()));
+        return PartResult.from(balance, true);
+    }
+
     /** 비어 있으면 안 되는 글자 값: 공백이면 400(IllegalArgumentException), 아니면 앞뒤 공백을 지워 돌려준다. */
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {

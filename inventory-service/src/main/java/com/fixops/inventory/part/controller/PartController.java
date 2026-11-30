@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -137,6 +138,24 @@ public class PartController {
         return ResponseEntity
                 .created(URI.create("/api/inventory/parts/" + created.id()))
                 .body(ApiResponse.ok(created));
+    }
+
+    /**
+     * 부품 사진 넣기·바꾸기 (ADMIN 만, multipart/form-data, image 1장). 2026-11-30
+     * 기존 부품 입고 화면에서 쓴다. PUT 인 이유: "이 부품의 사진을 이것으로" (여러 번 보내도 결과가 같다)
+     * 예) PUT /api/inventory/parts/92/image   image=<파일>
+     */
+    @PutMapping(value = "/{partId}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<PartResult> replaceImage(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken,
+            @RequestParam(required = false) @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
+            @PathVariable @Positive long partId,
+            @RequestPart("image") MultipartFile image) {
+
+        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+
+        return ApiResponse.ok(partService.replaceImage(member.organizationId(), partId, image));   // 200
     }
 
     /**
