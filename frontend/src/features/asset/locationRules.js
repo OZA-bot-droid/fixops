@@ -17,16 +17,22 @@ export function allowedTypes(kind, parent) {
 const locationCollator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
 const compareText = (a, b) => locationCollator.compare(String(a ?? ""), String(b ?? ""))
   || String(a ?? "").localeCompare(String(b ?? ""), "ko");
+
+// Flatten the sorted tree in parent-first order so each building stays beside its units.
+export function flattenLocations(nodes, depth = 0) {
+  return nodes.flatMap(node => [
+    { ...node, depth },
+    ...flattenLocations(node.children, depth + 1),
+  ]);
+}
+
 const locationRank = type => type === "BUILDING" || type === "UNIT" ? 0 : type === "COMMON_AREA" ? 1 : 0;
 
 function sortLocationSiblings(nodes) {
-  // Keep unrelated factory/root siblings in their original order.
-  if (nodes.some(node => ["BUILDING", "UNIT", "COMMON_AREA"].includes(node.locationType))) {
-    nodes.sort((a, b) => locationRank(a.locationType) - locationRank(b.locationType)
-      || compareText(a.code, b.code)
-      || compareText(a.name, b.name)
-      || compareText(a.id, b.id));
-  }
+  nodes.sort((a, b) => locationRank(a.locationType) - locationRank(b.locationType)
+    || compareText(a.code, b.code)
+    || compareText(a.name, b.name)
+    || compareText(a.id, b.id));
   for (const node of nodes) sortLocationSiblings(node.children);
 }
 
