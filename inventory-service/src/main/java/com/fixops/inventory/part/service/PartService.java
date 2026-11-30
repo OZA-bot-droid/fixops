@@ -154,6 +154,29 @@ public class PartService {
     }
 
     /**
+     * 사용 중지 / 다시 사용 (ADMIN, 2026-12-01 팀장 결정).
+     *   - 재고가 남아 있어도 바꿀 수 있다 (화면이 남은 수량을 보여 주고 확인을 받는다)
+     *   - 이미 그 상태면 아무것도 바꾸지 않고 지금 상태를 돌려준다 (여러 번 눌러도 결과가 같음)
+     *   - 상태는 재고 수량이 아니므로 원장(stock_movement)에는 남기지 않는다. 바뀐 시각은 updated_at
+     * 다른 조직 부품이면 404.
+     */
+    @Transactional
+    public PartResult changeStatus(long organizationId, long partId, boolean active) {
+        Part part = partRepository.findByIdAndOrganizationId(partId, organizationId)
+                .orElseThrow(() -> new PartNotFoundException(partId));
+        if (active) {
+            part.activate();
+        } else {
+            part.deactivate();
+        }
+        partRepository.flush();   // 바로 UPDATE 해서 @PreUpdate 의 updated_at 이 응답에 들어가게
+
+        StockBalance balance = stockBalanceRepository.findByPartId(part.getId())
+                .orElseThrow(() -> new StockNotFoundException("stock balance not found: partId=" + part.getId()));
+        return PartResult.from(balance, partImages.exists(partId));
+    }
+
+    /**
      * 부품 사진 넣기·바꾸기 (기존 부품 입고 화면에서, ADMIN). 사진은 한 장이라 있으면 새 사진으로 바뀐다.
      * 같은 조직의 부품만 (다른 조직이면 404). 비활성 부품도 사진은 바꿀 수 있다 (사진은 재고가 아니라 설명)
      */

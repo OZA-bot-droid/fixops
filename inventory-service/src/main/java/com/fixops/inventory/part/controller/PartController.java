@@ -141,6 +141,34 @@ public class PartController {
     }
 
     /**
+     * 사용 중지 (ADMIN, TECHNICIAN). 비활성이 되면 입고·사용·요청이 막히고, 반납·조정은 된다. 재고는 그대로.
+     * 2026-12-01: 현장의 기술자도 단종·불량을 알게 되면 바로 중지할 수 있다. 되돌리기(activate)는 ADMIN 만.
+     * 예) POST /api/inventory/parts/92/deactivate   (본문 없음, 이미 비활성이면 그대로 200)
+     */
+    @PostMapping("/{partId}/deactivate")
+    public ApiResponse<PartResult> deactivate(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken,
+            @RequestParam(required = false) @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
+            @PathVariable @Positive long partId) {
+
+        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        return ApiResponse.ok(partService.changeStatus(member.organizationId(), partId, false));   // 200
+    }
+
+    /** 다시 사용 (ADMIN). 예) POST /api/inventory/parts/92/activate */
+    @PostMapping("/{partId}/activate")
+    public ApiResponse<PartResult> activate(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken,
+            @RequestParam(required = false) @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
+            @PathVariable @Positive long partId) {
+
+        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        return ApiResponse.ok(partService.changeStatus(member.organizationId(), partId, true));   // 200
+    }
+
+    /**
      * 부품 사진 넣기·바꾸기 (ADMIN 만, multipart/form-data, image 1장). 2026-11-30
      * 기존 부품 입고 화면에서 쓴다. PUT 인 이유: "이 부품의 사진을 이것으로" (여러 번 보내도 결과가 같다)
      * 예) PUT /api/inventory/parts/92/image   image=<파일>

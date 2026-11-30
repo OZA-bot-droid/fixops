@@ -19,8 +19,8 @@ public enum ErrorCode {
     // docs/04 에 아직 없는 코드. 같은 단지에 같은 SKU 가 이미 있음 (docs/04 추가 요청 필요)
     DUPLICATE_SKU(HttpStatus.CONFLICT, "이미 등록된 SKU입니다."),
 
-    // docs/04 에 아직 없는 코드. 비활성 부품에는 입고할 수 없음 (docs/04 추가 요청 필요)
-    PART_INACTIVE(HttpStatus.CONFLICT, "비활성 부품에는 입고할 수 없습니다."),
+    // docs/04 에 아직 없는 코드. 사용 중지(비활성) 부품에는 입고·사용·요청할 수 없음 (docs/04 추가 요청 필요)
+    PART_INACTIVE(HttpStatus.CONFLICT, "사용 중지된 부품입니다. 입고·사용·요청할 수 없습니다."),
 
     // docs/04 에 아직 없는 코드. 진행 중(IN_PROGRESS)인 작업에만 부품을 쓸 수 있음 (D8, docs/04 추가 요청 필요)
     WORK_ORDER_NOT_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 작업에만 부품을 사용할 수 있습니다."),

@@ -3,6 +3,7 @@ package com.fixops.inventory.request.service;
 import com.fixops.inventory.common.response.PageResult;
 import com.fixops.inventory.part.entity.PartStatus;
 import com.fixops.inventory.part.exception.DuplicateSkuException;
+import com.fixops.inventory.part.exception.PartInactiveException;
 import com.fixops.inventory.part.exception.PartNotFoundException;
 import com.fixops.inventory.request.dto.PartRequestCreateRequest;
 import com.fixops.inventory.request.dto.PartRequestImageFile;
@@ -75,12 +76,15 @@ public class PartRequestService {
         if (r.partId() != null) {
             // 등록된 부품: 같은 조직의 부품인지 확인하고, 이름·SKU 등은 지금 부품 정보로 채운다 (요청 당시 모습을 남김)
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT sku, name, category, unit, safety_stock FROM part WHERE id = ? AND organization_id = ?",
+                    "SELECT sku, name, category, unit, safety_stock, status FROM part WHERE id = ? AND organization_id = ?",
                     r.partId(), organizationId);
             if (rows.isEmpty()) {
                 throw new PartNotFoundException(r.partId());   // 없거나 다른 조직 부품 → 404
             }
             Map<String, Object> p = rows.get(0);
+            if (!"ACTIVE".equals(p.get("status"))) {
+                throw new PartInactiveException(r.partId());   // 사용 중지된 부품은 요청할 수 없다 (409, 2026-12-01)
+            }
             partName = (String) p.get("name");
             sku = (String) p.get("sku");
             category = (String) p.get("category");

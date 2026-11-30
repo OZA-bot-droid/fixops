@@ -109,6 +109,19 @@ public class Part {
         }
     }
 
+    /**
+     * 사용 중지 (비활성, 2026-12-01). 지우지 않고 상태만 바꾼다 (원장·사용 기록이 이 부품을 가리키므로).
+     * 비활성이면 입고·사용·요청이 막히고, 반납·조정·정보 수정은 된다. 재고 수량은 그대로 남는다.
+     */
+    public void deactivate() {
+        this.status = PartStatus.INACTIVE;
+    }
+
+    /** 다시 사용 (활성). 재고 수량은 그대로 */
+    public void activate() {
+        this.status = PartStatus.ACTIVE;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
@@ -122,7 +135,7 @@ public class Part {
     }
 
     // ----- getter 만 있고 setter 는 없다 -----
-    // 값은 create()(처음 만들 때)와 changeInfo()(수정할 때)로만 바뀐다.
+    // 값은 create()(처음 만들 때)와 changeInfo()(수정할 때), deactivate()/activate()(상태)로만 바뀐다.
     // 아무 곳에서나 setXxx() 로 바꾸면 검증 없이 값이 바뀌고, 어디서 바꿨는지 찾기 어렵다.
 
     public Long getId() {
