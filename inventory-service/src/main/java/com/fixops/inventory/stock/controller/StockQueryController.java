@@ -10,6 +10,7 @@ import com.fixops.inventory.stock.service.StockQueryService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -41,6 +42,7 @@ public class StockQueryController {
     /**
      * 재고 변동 이력 (ADMIN 만).
      * 예) GET /api/inventory/movements?partId=92&type=USAGE&page=0&size=20
+     *     GET /api/inventory/movements?q=볼트   (SKU·부품명 검색, 2026-11-30: 화면 쪽 번호 때문에 서버에서 거름)
      */
     @GetMapping("/movements")
     public ApiResponse<PageResult<MovementResult>> movements(
@@ -49,12 +51,13 @@ public class StockQueryController {
             @RequestParam(required = false) @Positive Long complexId,                        // BUILDING 이면 단지 (권한 확인에만 사용)
             @RequestParam(required = false) @Positive Long partId,
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) @Size(max = 100) String q,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
         CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
 
-        return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, page, size));   // 200
+        return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, q, page, size));   // 200
     }
 
     /**
