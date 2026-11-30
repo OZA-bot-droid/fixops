@@ -48,7 +48,8 @@ public class LocationController {
     public ResponseEntity<LocationResponse> create(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody LocationCreateRequest request) {
-        authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        authorization.requireIndustry(decision, request.locationType().industryType());
         LocationResponse created = locations.create(request);
         return ResponseEntity.created(URI.create("/api/locations/" + created.id())).body(created);
     }

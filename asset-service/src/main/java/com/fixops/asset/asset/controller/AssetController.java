@@ -57,7 +57,8 @@ public class AssetController {
             @RequestParam(required = false) @Positive Long complexId,
             @RequestParam IndustryType industryType) {
         // 공동주택은 Member가 단지 관리 범위까지 확인하므로 선택된 complexId를 전달한다.
-        authorization.requireRead(bearer, organizationId, complexId);
+        var decision = authorization.requireRead(bearer, organizationId, complexId);
+        authorization.requireIndustry(decision, industryType);
         return assets.categories(organizationId, industryType);
     }
 
@@ -66,7 +67,8 @@ public class AssetController {
     public ResponseEntity<AssetCategoryResponse> createCategory(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody AssetCategoryCreateRequest request) {
-        authorization.requireWrite(bearer, request.organizationId(), null);
+        var decision = authorization.requireOrganizationWrite(bearer, request.organizationId());
+        authorization.requireIndustry(decision, request.industryType());
         AssetCategoryResponse created = assets.createCategory(request);
         return ResponseEntity.created(URI.create("/api/assets/categories/" + created.id())).body(created);
     }
@@ -78,7 +80,7 @@ public class AssetController {
             @PathVariable @Positive Long id,
             @RequestParam @Positive Long organizationId,
             @Valid @RequestBody AssetCategoryUpdateRequest request) {
-        authorization.requireWrite(bearer, organizationId, null);
+        authorization.requireOrganizationWrite(bearer, organizationId);
         return assets.updateCategory(id, organizationId, request);
     }
 
@@ -89,7 +91,7 @@ public class AssetController {
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @PathVariable @Positive Long id,
             @RequestParam @Positive Long organizationId) {
-        authorization.requireWrite(bearer, organizationId, null);
+        authorization.requireOrganizationWrite(bearer, organizationId);
         assets.deleteCategory(id, organizationId);
     }
 
@@ -97,8 +99,8 @@ public class AssetController {
     public ResponseEntity<AssetResponse> create(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody AssetCreateRequest request) {
-        authorization.requireWrite(bearer, request.organizationId(), request.complexId());
-        AssetResponse created = assets.create(request);
+        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        AssetResponse created = assets.create(request, authorization.organizationIndustry(decision));
         return ResponseEntity.created(URI.create("/api/assets/" + created.id())).body(created);
     }
 

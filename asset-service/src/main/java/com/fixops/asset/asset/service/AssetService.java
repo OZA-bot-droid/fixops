@@ -89,8 +89,11 @@ public class AssetService {
     }
 
     @Transactional
-    public AssetResponse create(AssetCreateRequest request) {
+    public AssetResponse create(AssetCreateRequest request, IndustryType organizationIndustry) {
         Location location = findLocation(request.locationId(), request.organizationId(), request.complexId());
+        if (location.getLocationType().industryType() != organizationIndustry) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "ORGANIZATION_INDUSTRY_MISMATCH");
+        }
         if (location.getStatus() != LocationStatus.ACTIVE) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_LOCATION");
         }

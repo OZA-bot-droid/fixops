@@ -8,7 +8,13 @@ import com.fixops.asset.location.entity.LocationStatus;
 import com.fixops.asset.location.entity.LocationType;
 import com.fixops.asset.location.repository.LocationRepository;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,9 +62,47 @@ public class LocationService {
     public LocationResponse update(Long id, Long organizationId, Long complexId,
                                    LocationUpdateRequest request) {
         Location location = findInScope(id, organizationId, complexId);
+        LocationStatus previousStatus = location.getStatus();
         location.update(request.code().trim(), request.name().trim(), request.status());
+
+        // 부모 위치 상태가 바뀌면 같은 범위의 모든 하위 위치에도 같은 상태를 적용한다.
+        if (previousStatus != request.status()) {
+            updateDescendantStatus(location, organizationId, complexId, request.status());
+        }
+
         locations.flush();
         return LocationResponse.from(location);
+    }
+
+    private void updateDescendantStatus(Location parent, Long organizationId, Long complexId,
+                                        LocationStatus status) {
+        List<Location> scopedLocations = complexId == null
+                ? locations.findAllByOrganizationIdAndComplexIdIsNullOrderById(organizationId)
+                : locations.findAllByOrganizationIdAndComplexIdOrderById(organizationId, complexId);
+
+        Map<Long, List<Location>> childrenByParentId = new HashMap<>();
+        for (Location candidate : scopedLocations) {
+            if (candidate.getParentId() != null) {
+                childrenByParentId.computeIfAbsent(candidate.getParentId(), ignored -> new ArrayList<>())
+                        .add(candidate);
+            }
+        }
+
+        ArrayDeque<Long> pendingParentIds = new ArrayDeque<>();
+        Set<Long> visitedIds = new HashSet<>();
+        pendingParentIds.add(parent.getId());
+        while (!pendingParentIds.isEmpty()) {
+            Long parentId = pendingParentIds.removeFirst();
+            if (!visitedIds.add(parentId)) {
+                continue;
+            }
+            for (Location child : childrenByParentId.getOrDefault(parentId, List.of())) {
+                if (child.getStatus() != status) {
+                    child.update(child.getCode(), child.getName(), status);
+                }
+                pendingParentIds.addLast(child.getId());
+            }
+        }
     }
 
     private Location findInScope(Long id, Long organizationId, Long complexId) {
