@@ -6,6 +6,7 @@ module. This keeps schema-only tooling independent of live LLM credentials.
 from pathlib import Path
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 # fixops 프로젝트 루트
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +29,16 @@ class Settings(BaseSettings):
     jwt_issuer: str
     # AI Service가 수신할 수 있는 토큰인지 검증
     jwt_audience: str
+
+    # 외부 AI 제공자 호출
+    llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    llm_max_retries: int = Field(default=1, ge=0, le=3)
+
+    # 사용할 Embedding 모델
+    embedding_model: str
+    embedding_dimensions: int = Field(default=1536, gt=0, le=2000)
+    embedding_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    embedding_max_retries: int = Field(default=1, ge=0, le=3)
 
     # env_file : 읽어 올 .env 파일 경로
     # env_file_encoding : 파일의 문자 인코딩
