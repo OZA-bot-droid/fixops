@@ -1,0 +1,76 @@
+package com.fixops.workorder.report.policy;
+
+import com.fixops.workorder.common.response.BusinessException;
+import com.fixops.workorder.common.response.ErrorCode;
+
+import com.fixops.workorder.common.security.dto.AuthorizationDecision;
+import com.fixops.workorder.common.security.service.MemberAuthorizationService;
+
+import com.fixops.workorder.report.domain.Report;
+
+import lombok.RequiredArgsConstructor;
+
+import org.springframework.stereotype.Component;
+
+import java.util.Objects;
+
+@Component
+@RequiredArgsConstructor
+public class ReportAuthorization {
+
+    private final MemberAuthorizationService authorizationService;
+
+
+    // 신고 등록 권한
+    public AuthorizationDecision requireCreate(String bearer, Long organizationId, Long complexId, Long locationId) {
+
+        return authorizationService.requireMember(bearer, organizationId, complexId, locationId);
+    }
+
+
+    // 관리자 신고 목록 접근 권한
+    public AuthorizationDecision requireAdmin(String bearer, Long organizationId, Long complexId) {
+
+        return authorizationService.requireAdmin(bearer, organizationId, complexId);
+    }
+
+
+    // 관리자 신고 상세 접근 권한
+    public AuthorizationDecision requireAdmin(String bearer, Report report) {
+
+        return requireAdmin(bearer, report.getOrganizationId(), report.getComplexId());
+    }
+
+
+    // 본인 신고 접근 권한
+    public AuthorizationDecision requireOwner(String bearer, Report report) {
+
+        AuthorizationDecision decision = requireCreate(bearer, report.getOrganizationId(), report.getComplexId(), report.getLocationId());
+
+        if (!Objects.equals(report.getReportedBy(), decision.memberId())) {
+
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+
+        return decision;
+    }
+
+
+    // 신고 수정 권한
+    public AuthorizationDecision requireUpdate(String bearer, Report report, Long newLocationId) {
+
+        AuthorizationDecision owner = requireOwner(bearer, report);
+
+        if (!Objects.equals(report.getLocationId(), newLocationId)) {
+
+            AuthorizationDecision target = requireCreate(bearer, report.getOrganizationId(), report.getComplexId(), newLocationId);
+
+            if (!Objects.equals(owner.memberId(), target.memberId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+        return owner;
+    }
+}

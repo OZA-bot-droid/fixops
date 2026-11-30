@@ -26,10 +26,10 @@ public class ScheduleProposalController {
 
     // 1. 대체 시간 제안 및 재제안
     @PostMapping
-    public ResponseEntity<String> createProposal(@RequestHeader("X-Member-Id") Long userId, @RequestHeader("Idempotency-Key") String requestKey,
+    public ResponseEntity<String> createProposal(@RequestHeader(value = "Authorization", required = false) String bearer, @RequestHeader("Idempotency-Key") String requestKey,
                                                  @PathVariable Long scheduleId, @Valid @RequestBody ScheduleProposalSaveDTO dto) {
 
-        BookingIdempotencyService.StoredResponse response = proposalService.createProposal(scheduleId, dto, userId, requestKey);
+        BookingIdempotencyService.StoredResponse response = proposalService.createProposal(scheduleId, dto, bearer, requestKey);
 
         return toResponseEntity(response);
     }
@@ -37,10 +37,10 @@ public class ScheduleProposalController {
 
     // 2. 현재 시간 제안 수락
     @PostMapping("/{proposalId}/accept")
-    public ResponseEntity<String> acceptProposal(@RequestHeader("X-Member-Id") Long userId, @RequestHeader("Idempotency-Key") String requestKey,
+    public ResponseEntity<String> acceptProposal(@RequestHeader(value = "Authorization", required = false) String bearer, @RequestHeader("Idempotency-Key") String requestKey,
                                                  @PathVariable Long scheduleId, @PathVariable Long proposalId) {
 
-        BookingIdempotencyService.StoredResponse response = proposalService.acceptProposal(scheduleId, proposalId, userId, requestKey);
+        BookingIdempotencyService.StoredResponse response = proposalService.acceptProposal(scheduleId, proposalId, bearer, requestKey);
 
         return toResponseEntity(response);
     }
@@ -48,10 +48,10 @@ public class ScheduleProposalController {
 
     // 3. 현재 시간 제안 거절
     @PostMapping("/{proposalId}/reject")
-    public ResponseEntity<String> rejectProposal(@RequestHeader("X-Member-Id") Long userId, @RequestHeader("Idempotency-Key") String requestKey,
+    public ResponseEntity<String> rejectProposal(@RequestHeader(value = "Authorization", required = false) String bearer, @RequestHeader("Idempotency-Key") String requestKey,
                                                  @PathVariable Long scheduleId, @PathVariable Long proposalId, @Valid @RequestBody ScheduleProposalRejectDTO dto) {
 
-        BookingIdempotencyService.StoredResponse response = proposalService.rejectProposal(scheduleId, proposalId, dto, userId, requestKey);
+        BookingIdempotencyService.StoredResponse response = proposalService.rejectProposal(scheduleId, proposalId, dto, bearer, requestKey);
 
         return toResponseEntity(response);
     }
@@ -65,9 +65,9 @@ public class ScheduleProposalController {
 
     // 전체 방문 일정 협의 이력 조회
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ScheduleProposalResponseDTO>>> getProposals(@RequestHeader("X-Member-Id") Long userId, @PathVariable Long scheduleId) {
+    public ResponseEntity<ApiResponse<List<ScheduleProposalResponseDTO>>> getProposals(@RequestHeader(value = "Authorization", required = false) String bearer, @PathVariable Long scheduleId) {
 
-        List<ScheduleProposalResponseDTO> response = scheduleQueryService.getProposals(scheduleId, userId);
+        List<ScheduleProposalResponseDTO> response = scheduleQueryService.getProposals(scheduleId, bearer);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

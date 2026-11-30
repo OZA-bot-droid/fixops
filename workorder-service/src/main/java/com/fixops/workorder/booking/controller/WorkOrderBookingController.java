@@ -22,9 +22,9 @@ public class WorkOrderBookingController {
 
     // 특정 WorkOrder의 전체 방문 예약 이력 조회
     @GetMapping("/{workOrderId}/schedules")
-    public ResponseEntity<ApiResponse<List<ScheduleReadDTO>>> getWorkOrderSchedules(@RequestHeader("X-Member-Id") Long userId, @PathVariable Long workOrderId) {
+    public ResponseEntity<ApiResponse<List<ScheduleReadDTO>>> getWorkOrderSchedules(@RequestHeader(value = "Authorization", required = false) String bearer, @PathVariable Long workOrderId) {
 
-        List<ScheduleReadDTO> response = scheduleQueryService.getWorkOrderSchedules(workOrderId, userId);
+        List<ScheduleReadDTO> response = scheduleQueryService.getWorkOrderSchedules(workOrderId, bearer);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }
@@ -32,9 +32,9 @@ public class WorkOrderBookingController {
 
     // 입주민 본인 신고의 방문 예약 가능 여부 조회
     @GetMapping("/report/my/{reportId}/booking-context")
-    public ResponseEntity<ApiResponse<ReportBookingContextDTO>> getReportBookingContext(@RequestHeader("X-Member-Id") Long userId, @PathVariable Long reportId) {
+    public ResponseEntity<ApiResponse<ReportBookingContextDTO>> getReportBookingContext(@RequestHeader(value = "Authorization", required = false) String bearer, @PathVariable Long reportId) {
 
-        ReportBookingContextDTO response = scheduleQueryService.getReportBookingContext(reportId, userId);
+        ReportBookingContextDTO response = scheduleQueryService.getReportBookingContext(reportId, bearer);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

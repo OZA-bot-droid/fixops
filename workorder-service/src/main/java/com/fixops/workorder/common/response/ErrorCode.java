@@ -42,11 +42,18 @@ public enum ErrorCode {
     // OTP·가입·조회 과다 - 429 Too Many Requests
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "요청 횟수가 제한을 초과했습니다."),
 
+    // 활성 인증 세션이 존재하지 않음
+    SESSION_NOT_ACTIVE(HttpStatus.UNAUTHORIZED, "SESSION_NOT_ACTIVE", "활성 인증 세션이 없습니다."),
+
+    // Redis 인증 세션 저장소 연결 실패
+    SESSION_STORE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "SESSION_STORE_UNAVAILABLE", "인증 세션 저장소에 연결할 수 없습니다."),
+
     // 외부 K-apt/내부 DB·gRPC 의존성 장애 - 503 Service Unavailable
     DEPENDENCY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "DEPENDENCY_UNAVAILABLE", "외부 또는 내부 서비스에 연결할 수 없습니다."),
 
     // LLM 응답 불가 - 503
     AI_PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI_PROVIDER_UNAVAILABLE", "AI 서비스에 연결할 수 없습니다.");
+
 
 
     private final HttpStatus status;

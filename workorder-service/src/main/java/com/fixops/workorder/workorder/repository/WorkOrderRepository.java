@@ -31,7 +31,7 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, Long> {
             FROM WorkOrder w
             WHERE w.organizationId = :organizationId
               AND (
-                  :complexId IS NULL
+                  (:complexId IS NULL AND w.complexId IS NULL)
                   OR w.complexId = :complexId
               )
               AND (

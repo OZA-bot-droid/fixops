@@ -11,6 +11,8 @@ import com.fixops.workorder.workorder.repository.WorkOrderAssignmentHistoryRepos
 import com.fixops.workorder.workorder.repository.WorkOrderHistoryRepository;
 import com.fixops.workorder.workorder.repository.WorkOrderRepository;
 import com.fixops.workorder.booking.service.BookingLifecycleService;
+import com.fixops.workorder.common.security.dto.AuthorizationDecision;
+import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,12 +34,19 @@ public class WorkOrderService {
     private final WorkOrderHistoryRepository workOrderHistoryRepository;
     private final WorkOrderAssignmentHistoryRepository workOrderAssignmentHistoryRepository;
     private final BookingLifecycleService bookingLifecycleService;
+    private final WorkOrderAuthorization workOrderAuthorization;
 
     // 작업지시 작성
-    public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, Long userId) {
+    public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
 
-        validateUserId(userId);
+        // 입력값 검증
         validateSaveFields(dto);
+
+        // ADMIN 인증 및 인가
+        AuthorizationDecision decision = workOrderAuthorization.requireAdmin(bearer, dto.getOrganizationId(), dto.getComplexId());
+
+        // 실제 관리자 ID 확보
+        Long userId = decision.memberId();
 
         Report report = null;
 
@@ -54,7 +63,6 @@ public class WorkOrderService {
 
         validateRelatedWorkOrder(dto.getRelatedWorkOrderId(), dto.getOrganizationId(), dto.getComplexId());
 
-        // TODO: Member - ADMIN 권한 및 단지 접근 검증
         // TODO: Asset - 장소 및 설비 유효성 검증
 
         WorkOrder workOrder = WorkOrder.builder()
@@ -86,10 +94,9 @@ public class WorkOrderService {
 
     // 조직·단지별 목록 조회
     @Transactional(readOnly = true)
-    public Page<WorkOrderResponseDTO> getWorkOrders(Long userId, Long organizationId, Long complexId,
+    public Page<WorkOrderResponseDTO> getWorkOrders(String bearer, Long organizationId, Long complexId,
                                                     Long locationId, Long assetId, String title, WorkOrderStatus status,
                                                     WorkOrderPriority priority, Long assignedTo, int page, int size) {
-        validateUserId(userId);
         validatePage(page, size);
 
         // 필수 조직 ID 검증
@@ -110,8 +117,8 @@ public class WorkOrderService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // TODO: Member 연동
-        // ADMIN 역할 및 조직·단지 접근 권한 검증
+        // ADMIN 및 조직·단지 접근 권한
+        workOrderAuthorization.requireAdmin(bearer, organizationId, complexId);
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
@@ -129,39 +136,39 @@ public class WorkOrderService {
 
     // 작업지시 상세 조회
     @Transactional(readOnly = true)
-    public WorkOrderResponseDTO getWorkOrder(Long id, Long userId) {
-        validateUserId(userId);
+    public WorkOrderResponseDTO getWorkOrder(Long id, String bearer) {
 
         WorkOrder workOrder = findWorkOrder(id);
 
-        // TODO: 요청자의 조직·단지 접근 권한 검증
-        // TODO: TECHNICIAN의 경우 본인 배정 작업인지 검증
+        // ADMIN 또는 해당 작업 담당 TECHNICIAN
+        workOrderAuthorization.requireRead(bearer, workOrder);
 
         return WorkOrderResponseDTO.fromEntity(workOrder);
     }
 
     // 작업자 배정 또는 재배정
-    public WorkOrderResponseDTO assignWorkOrder(Long id, WorkOrderAssignDTO dto, Long userId) {
+    public WorkOrderResponseDTO assignWorkOrder(Long id, WorkOrderAssignDTO dto, String bearer) {
 
         // 1. 기본 입력값 검증
-        validateUserId(userId);
         validateAssignFields(dto);
 
 
-        // 2. WorkOrder 비관적 락 조회
+        // 2. 기존 작업지시 잠금
         WorkOrder workOrder = findWorkOrderForUpdate(id);
+
+        // 관리자 인증 및 인가
+        AuthorizationDecision decision = workOrderAuthorization.requireAdmin(bearer, workOrder);
+
+        Long userId = decision.memberId();
 
 
         // 3. 버전 및 배정 가능한 상태 검증
         validateVersion(workOrder, dto.getExpectedVersion());
 
+        // 기존 배정 가능 상태 검증
         validateAssignableStatus(workOrder);
 
-
-        // TODO: Member 서비스 연동
-        // 요청자의 ADMIN 권한 검증
-        // 배정 대상 TECHNICIAN 역할 및 조직·단지 검증
-
+        // TODO: 배정 대상 기술자의 조직 및 단지 권한 검증
 
         // 4. 기존 담당 기술자 ID
         Long previousTechnicianId = workOrder.getAssignedTo();
@@ -216,28 +223,24 @@ public class WorkOrderService {
     }
 
     // 작업 상태 변경
-    public WorkOrderResponseDTO changeWorkOrderStatus(Long id, WorkOrderStatusDTO dto, Long userId) {
+    public WorkOrderResponseDTO changeWorkOrderStatus(Long id, WorkOrderStatusDTO dto, String bearer) {
 
         // 1. 기본 입력값 검증
-        validateUserId(userId);
         validateStatusFields(dto);
 
 
         // 2. WorkOrder 비관적 락 조회
         WorkOrder workOrder = findWorkOrderForUpdate(id);
 
+        // 역할 및 담당 기술자 관계 검증
+        AuthorizationDecision decision = workOrderAuthorization.requireStatusChange(bearer, workOrder, dto.getStatus());
+        Long userId = decision.memberId();
 
-        // 3. 버전 검증
+        // 3. 버전 검증(낙관적 락)
         validateVersion(workOrder, dto.getExpectedVersion());
-
 
         // 4. 상태 전이 가능 여부 검증
         validateStatusTransition(workOrder, dto.getStatus());
-
-
-        // TODO: Member 서비스 연동
-        // ADMIN / TECHNICIAN / 신고자 권한 검증
-        // 해당 작업의 조직·단지 및 배정 관계 검증
 
 
         // 5. 기존 상태와 변경할 상태
@@ -287,10 +290,12 @@ public class WorkOrderService {
 
     // 작업 상태 변경 이력 조회
     @Transactional(readOnly = true)
-    public List<WorkOrderHistoryResponseDTO> getWorkOrderHistory(Long id, Long userId) {
-        validateUserId(userId);
+    public List<WorkOrderHistoryResponseDTO> getWorkOrderHistory(Long id, String bearer) {
         WorkOrder workOrder = findWorkOrder(id);
-        // TODO: Member 연동 - 해당 작업지시 이력 조회 권한 검증
+
+        // 작업지시 조회 권한 검증
+        workOrderAuthorization.requireRead(bearer, workOrder);
+
         return workOrderHistoryRepository.findByWorkOrderIdOrderByCreatedAtAscIdAsc(workOrder.getId()).stream().map(WorkOrderHistoryResponseDTO::fromEntity).toList();
     }
 
@@ -308,13 +313,12 @@ public class WorkOrderService {
 
     // 작업자 배정·재배정 이력 조회
     @Transactional(readOnly = true)
-    public List<WorkOrderAssignmentHistoryResponseDTO> getAssignmentHistory(Long id, Long userId) {
-
-        validateUserId(userId);
+    public List<WorkOrderAssignmentHistoryResponseDTO> getAssignmentHistory(Long id, String bearer) {
 
         WorkOrder workOrder = findWorkOrder(id);
 
-        // TODO: ADMIN 및 해당 작업 조회 권한 검증
+        // 관리자 권한 확인
+        workOrderAuthorization.requireAdmin(bearer, workOrder);
 
         return workOrderAssignmentHistoryRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId())
                                                     .stream().map(WorkOrderAssignmentHistoryResponseDTO::fromEntity).toList();
@@ -322,11 +326,8 @@ public class WorkOrderService {
 
     // 작업자(TECHNICIAN) 본인에게 배정된 작업 조회
     @Transactional(readOnly = true)
-    public Page<WorkOrderResponseDTO> getMyWorkOrders(Long userId, Long organizationId, Long complexId, Long locationId,
+    public Page<WorkOrderResponseDTO> getMyWorkOrders(String bearer, Long organizationId, Long complexId, Long locationId,
                                                       Long assetId, String title, WorkOrderStatus status, WorkOrderPriority priority, int page, int size) {
-        // 사용자 ID 검증
-        validateUserId(userId);
-
         // 페이지 검증
         validatePage(page, size);
 
@@ -347,10 +348,11 @@ public class WorkOrderService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // TODO: Member 서비스 연동
-        // 1. TECHNICIAN 역할 검증
-        // 2. 조직 소속 검증
-        // 3. 승인된 단지 접근 범위 검증
+        // TECHNICIAN 역할 및 조직·단지 권한 확인
+        AuthorizationDecision decision = workOrderAuthorization.requireTechnician(bearer, organizationId, complexId);
+
+        // 인증된 기술자 ID
+        Long userId = decision.memberId();
 
         // 최신순 조회
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));

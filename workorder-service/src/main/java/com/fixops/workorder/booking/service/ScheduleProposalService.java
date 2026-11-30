@@ -53,10 +53,10 @@ public class ScheduleProposalService {
     private final Clock clock;
 
     // 현재 시간 제안 수락
-    public BookingIdempotencyService.StoredResponse acceptProposal(Long scheduleId, Long proposalId, Long userId, String requestKey) {
+    public BookingIdempotencyService.StoredResponse acceptProposal(Long scheduleId, Long proposalId, String bearer, String requestKey) {
 
         // 1. 기본 요청값 검증
-        validateRequest(scheduleId, proposalId, userId, requestKey);
+        validateRequest(scheduleId, proposalId, requestKey);
 
 
         // 2. 요청 Hash 생성
@@ -64,8 +64,10 @@ public class ScheduleProposalService {
 
 
         // 3. WorkOrder 및 Schedule 잠금
-        ProposalRequestContext context = prepareRequest(scheduleId, userId, BookingIdempotencyService.ACCEPT_PROPOSAL, requestKey, requestHash);
+        ProposalRequestContext context = prepareRequest(scheduleId, bearer, BookingIdempotencyService.ACCEPT_PROPOSAL, requestKey, requestHash);
 
+        // 검증된 사용자 ID
+        Long userId = context.userId();
 
         // 4. 기존 성공 요청이면 최초 응답 반환
         if (!context.claim().newlyCreated()) {
@@ -107,10 +109,10 @@ public class ScheduleProposalService {
 
 
     // 현재 시간 제안 거절
-    public BookingIdempotencyService.StoredResponse rejectProposal(Long scheduleId, Long proposalId, ScheduleProposalRejectDTO dto, Long userId, String requestKey) {
+    public BookingIdempotencyService.StoredResponse rejectProposal(Long scheduleId, Long proposalId, ScheduleProposalRejectDTO dto, String bearer, String requestKey) {
 
         // 1. 기본 입력값 검증
-        validateRequest(scheduleId, proposalId, userId, requestKey);
+        validateRequest(scheduleId, proposalId, requestKey);
 
 
         if (dto == null || dto.getReason() == null || dto.getReason().isBlank() || dto.getReason().length() > 1000) {
@@ -127,8 +129,9 @@ public class ScheduleProposalService {
 
 
         // 3. 공통 잠금 및 멱등성 검증
-        ProposalRequestContext context = prepareRequest(scheduleId, userId, BookingIdempotencyService.REJECT_PROPOSAL, requestKey, requestHash);
+        ProposalRequestContext context = prepareRequest(scheduleId, bearer, BookingIdempotencyService.REJECT_PROPOSAL, requestKey, requestHash);
 
+        Long userId = context.userId();
 
         // 4. 기존 성공 요청 반환
         if (!context.claim().newlyCreated()) {
@@ -165,12 +168,12 @@ public class ScheduleProposalService {
 
 
     // 대체 시간 제안 및 재제안
-    public BookingIdempotencyService.StoredResponse createProposal(Long scheduleId, ScheduleProposalSaveDTO dto, Long userId, String requestKey) {
+    public BookingIdempotencyService.StoredResponse createProposal(Long scheduleId, ScheduleProposalSaveDTO dto, String bearer, String requestKey) {
 
         // 1. 입력값 검증
         validateProposalInput(dto);
 
-        validateRequest(scheduleId, dto.getCurrentProposalId(), userId, requestKey);
+        validateRequest(scheduleId, dto.getCurrentProposalId(), requestKey);
 
 
         // 2. 요청 Hash 생성
@@ -178,8 +181,9 @@ public class ScheduleProposalService {
 
 
         // 3. 공통 잠금 및 멱등성 검증
-        ProposalRequestContext context = prepareRequest(scheduleId, userId, BookingIdempotencyService.CREATE_PROPOSAL, requestKey, requestHash);
+        ProposalRequestContext context = prepareRequest(scheduleId, bearer, BookingIdempotencyService.CREATE_PROPOSAL, requestKey, requestHash);
 
+        Long userId = context.userId();
 
         // 4. 기존 성공 요청 반환
         if (!context.claim().newlyCreated()) {
@@ -282,10 +286,10 @@ public class ScheduleProposalService {
     }
 
 
-    // 공통 요청 준비
-    private ProposalRequestContext prepareRequest(Long scheduleId, Long userId, String operation, String requestKey, String requestHash) {
+    // 예약 협의 요청 공통 처리
+    private ProposalRequestContext prepareRequest(Long scheduleId, String bearer, String operation, String requestKey, String requestHash) {
 
-        // WorkOrder 및 MaintenanceSchedule 순서대로 잠금
+        // 1. WorkOrder 및 Schedule 잠금
         BookingLockService.LockedSchedule locked = bookingLockService.lockSchedule(scheduleId);
 
 
@@ -294,16 +298,19 @@ public class ScheduleProposalService {
         MaintenanceSchedule schedule = locked.schedule();
 
 
-        // 해당 예약에 참여할 수 있는 사용자 확인
-        accessPolicy.validateNegotiationParticipant(schedule, userId);
+        // 2. Member 인증 및 협의 참여 권한 검증
+        Long userId = accessPolicy.requireNegotiationParticipant(bearer, workOrder, schedule);
 
 
-        // 멱등성 요청 키 등록
-        BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(), workOrder.getOrganizationId(), userId,
-                                                                                operation, requestKey, requestHash, currentTime());
+        // 3. 기존 멱등성 요청 확인
+        BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(),
+                                                                               workOrder.getOrganizationId(), userId,
+                                                                               operation, requestKey, requestHash,
+                                                                               clock.instant());
 
 
-        return new ProposalRequestContext(workOrder, schedule, claim);
+        // 4. 요청 처리에 필요한 정보 반환
+        return new ProposalRequestContext(workOrder, schedule, claim, userId);
     }
 
 
@@ -395,17 +402,14 @@ public class ScheduleProposalService {
 
 
     // 요청 기본 검증
-    private void validateRequest(Long scheduleId, Long proposalId, Long userId, String requestKey) {
-
-        accessPolicy.validateActor(userId);
-
-        idempotencyService.validateRequestKey(requestKey);
-
+    private void validateRequest(Long scheduleId, Long proposalId, String requestKey) {
 
         if (scheduleId == null || scheduleId <= 0 || proposalId == null || proposalId <= 0) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
+
+        idempotencyService.validateRequestKey(requestKey);
     }
 
 
@@ -476,6 +480,6 @@ public class ScheduleProposalService {
 
     // 공통 요청 처리 결과
     private record ProposalRequestContext(WorkOrder workOrder, MaintenanceSchedule schedule,
-                                          BookingIdempotencyService.ClaimResult claim) {
+                                          BookingIdempotencyService.ClaimResult claim, Long userId) {
     }
 }

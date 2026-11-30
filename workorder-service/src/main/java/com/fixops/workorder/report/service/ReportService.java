@@ -2,12 +2,14 @@ package com.fixops.workorder.report.service;
 
 import com.fixops.workorder.common.response.BusinessException;
 import com.fixops.workorder.common.response.ErrorCode;
+import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.report.domain.Report;
 import com.fixops.workorder.report.domain.ReportStatus;
 import com.fixops.workorder.report.dto.ReportRejectDTO;
 import com.fixops.workorder.report.dto.ReportResponseDTO;
 import com.fixops.workorder.report.dto.ReportSaveDTO;
 import com.fixops.workorder.report.dto.ReportUpdateDTO;
+import com.fixops.workorder.report.policy.ReportAuthorization;
 import com.fixops.workorder.report.repository.ReportRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,9 +30,22 @@ import java.util.Locale;
 public class ReportService {
 
     private final ReportRepository reportRepository;
+    private final ReportAuthorization reportAuthorization;
 
     // 유저 신고 등록
-    public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, Long userId) {
+    public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
+
+        // 입력값 검증
+        if (reportSaveDTO == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // Member 인증 및 인가 검증
+        AuthorizationDecision decision = reportAuthorization.requireCreate(bearer, reportSaveDTO.getOrganizationId(),
+                                                                        reportSaveDTO.getComplexId(), reportSaveDTO.getLocationId());
+
+        // 인증된 사용자 ID 확보
+        Long userId = decision.memberId();
 
         // dto 값 검증 및 권한 검증
         validateCreateReport(reportSaveDTO, userId);
@@ -44,16 +59,19 @@ public class ReportService {
 
     // 유저 신고 조회
     @Transactional(readOnly = true)
-    public Page<Report> getMyReport(Long userId, String title, String status, int page, int size) {
-        validateUserId(userId);
+    public Page<ReportResponseDTO> getMyReport(String bearer, Long organizationId, Long complexId, Long locationId, String title,
+                                    String status, int page, int size) {
+
+
+        validateId(organizationId);
+        validateOptionalId(complexId);
+        validateOptionalId(locationId);
+
 
         // 1. 페이지 검증
         if (page < 0 || size < 1 || size > 100) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-
-        // 2. 생성일 기준 내림차순(최신순) 정렬
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
         // 3. 제목 검색어 처리
         String keyword = title == null ? "" : title.trim();
@@ -70,30 +88,22 @@ public class ReportService {
         boolean hasStatus = reportStatus != null;
 
 
-        // 조건별 분기
-        // 5. 제목 + 상태
-        if (hasTitle && hasStatus) {
-            return reportRepository.findByReportedByAndTitleContainingIgnoreCaseAndStatus(userId, keyword, reportStatus, pageable);
-        }
+        // Member 권한 확인
+        AuthorizationDecision decision = reportAuthorization.requireCreate(bearer, organizationId, complexId, locationId);
 
-        // 6. 제목만
-        if (hasTitle) {
-            return reportRepository.findByReportedByAndTitleContainingIgnoreCase(userId, keyword, pageable);
-        }
+        Long userId = decision.memberId();
 
-        // 7. 상태만
-        if (hasStatus) {
-            return reportRepository.findByReportedByAndStatus(userId, reportStatus, pageable);
-        }
+        // 최신순 정렬
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(
+                Sort.by(Sort.Direction.DESC, "id")));
 
         // 8. 조건 없음 - 전체 조회
-        return reportRepository.findByReportedBy(userId, pageable);
+        return reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
+                                                     keyword, pageable).map(ReportResponseDTO::fromEntity);
     }
 
     // 신고 수정
-    public ReportResponseDTO updateReport(Long reportId, ReportUpdateDTO dto, Long userId) {
-        // 1. 사용자 및 신고 ID 검증
-        validateUserId(userId);
+    public ReportResponseDTO updateReport(Long reportId, ReportUpdateDTO dto, String bearer) {
         validateId(reportId);
 
         // 2. DTO null 검증
@@ -104,8 +114,18 @@ public class ReportService {
         // 3. DTO 입력값 검증
         validateReportFields(dto.getLocationId(), dto.getTitle());
 
-        // 4. 수정 가능한 신고인지 확인 및 비관적 락 획득
-        Report report = validateEditableReport(reportId, userId);
+        // 신고 잠금 획득
+        Report report = reportRepository.findForWorkOrderConversion(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
+
+        // 본인 신고 및 변경할 장소 접근 권한 검증
+        AuthorizationDecision decision = reportAuthorization.requireUpdate(bearer, report, dto.getLocationId());
+
+        Long userId = decision.memberId();
+
+        // 수정 가능 상태 검증
+        validateEditableReportState(report);
 
         // 5. 장소 소속 검증
         validateReportLocation(report.getOrganizationId(), report.getComplexId(), dto.getLocationId(), userId);
@@ -121,8 +141,17 @@ public class ReportService {
     }
 
     // 신고 취소
-    public ReportResponseDTO cancelReport(Long reportId, Long userId) {
-        Report report = validateEditableReport(reportId, userId);
+    public ReportResponseDTO cancelReport(Long reportId, String bearer) {
+        validateId(reportId);
+
+        Report report = reportRepository.findForWorkOrderConversion(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
+        // 본인 신고 권한 검증
+        reportAuthorization.requireOwner(bearer, report);
+
+        // 기존 취소 가능 상태 검증
+        validateEditableReportState(report);
 
         report.changeStatus(ReportStatus.CANCELLED);
 
@@ -134,21 +163,13 @@ public class ReportService {
 
     // 관리자 신고 목록 조회
     @Transactional(readOnly = true)
-    public Page<ReportResponseDTO> getAdminReports(Long userId, Long organizationId, Long complexId,
+    public Page<ReportResponseDTO> getAdminReports(String bearer, Long organizationId, Long complexId,
                                                    Long locationId, String title, String status,
                                                    int page, int size) {
         // 사용자 및 필수 조직 ID 검증
-        validateUserId(userId);
         validateId(organizationId);
-
-        // 선택적 검색 조건 검증
-        if (complexId != null) {
-            validateId(complexId);
-        }
-
-        if (locationId != null) {
-            validateId(locationId);
-        }
+        validateOptionalId(complexId);
+        validateOptionalId(locationId);
 
         // 페이지 검증
         if (page < 0 || size < 1 || size > 100) {
@@ -165,10 +186,8 @@ public class ReportService {
         // 상태값 변환
         ReportStatus reportStatus = parseReportStatus(status);
 
-        // TODO: Member 서비스 연동
-        // 1. 관리자 역할 확인
-        // 2. 요청 조직에 소속되어 있는지 확인
-        // 3. 접근 가능한 단지 범위 확인
+        // ADMIN 및 조직·단지 권한 검증
+        reportAuthorization.requireAdmin(bearer, organizationId, complexId);
 
         // TODO: Asset 서비스 연동
         // 요청 위치의 조직·단지 소속 검증
@@ -180,29 +199,37 @@ public class ReportService {
 
     // 신고 상세 조회
     @Transactional(readOnly = true)
-    public ReportResponseDTO getMyReportDetail(Long reportId, Long userId) {
-        validateUserId(userId);
+    public ReportResponseDTO getMyReportDetail(Long reportId, String bearer) {
         validateId(reportId);
 
-        Report report = reportRepository.findByIdAndReportedBy(reportId, userId).orElseThrow(()
-                -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        // 1. Report 조회
+        Report report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
+
+        // 2. Member 인증·인가 및 신고 소유권 검증
+        reportAuthorization.requireOwner(bearer, report);
+
 
         return ReportResponseDTO.fromEntity(report);
     }
 
     // 신고 반려
-    public ReportResponseDTO rejectReport(Long reportId, ReportRejectDTO dto, Long userId) {
-        validateUserId(userId);
+    public ReportResponseDTO rejectReport(Long reportId, ReportRejectDTO dto, String bearer) {
         validateId(reportId);
 
         if (dto == null || dto.getReason() == null || dto.getReason().isBlank() || dto.getReason().length() > 1000) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
+        // 기존 신고 잠금
         Report report = reportRepository.findForWorkOrderConversion(reportId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // TODO: ADMIN 및 조직·단지 권한 검증
+        // ADMIN 인증 및 인가
+        AuthorizationDecision decision = reportAuthorization.requireAdmin(bearer, report);
+        Long userId = decision.memberId();
 
+        // 상태 검증
         if (report.getStatus() != ReportStatus.REPORTED || report.getWorkOrderId() != null) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
@@ -216,17 +243,13 @@ public class ReportService {
 
     // 관리자 신고 상세 조회
     @Transactional(readOnly = true)
-    public ReportResponseDTO getAdminReportDetail(Long reportId, Long userId) {
-        validateUserId(userId);
+    public ReportResponseDTO getAdminReportDetail(Long reportId, String bearer) {
         validateId(reportId);
 
         Report report = reportRepository.findById(reportId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // TODO: Member 연동
-        // TODO: ADMIN 역할 검증
-        // TODO: 해당 조직 소속 검증
-        // report.getOrganizationId() 기준 조직 접근 권한 검증
-        // report.getComplexId() 기준 단지 접근 권한 검증
+        // 실제 신고의 조직 및 단지 권한 검증
+        reportAuthorization.requireAdmin(bearer, report);
 
         return ReportResponseDTO.fromEntity(report);
     }
@@ -352,31 +375,25 @@ public class ReportService {
         // TODO: 인증된 사용자 조직/세대 권한 검증
     }
 
-    // 수정·취소 가능한 신고인지 조회
-    private Report validateEditableReport(Long reportId, Long userId) {
+    // 신고 수정 및 취소 가능 상태 검증
+    private void validateEditableReportState(Report report) {
 
-        // 사용자 ID 검사
-        validateUserId(userId);
-
-        validateId(reportId);
-
-        // 본인 신고 조회
-        Report report = reportRepository.findEditableByIdAndReportedByForUpdate(reportId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-
-        // 작업지시로 전환된 신고는 수정·취소 불가
+        // 작업지시가 연결된 신고는 수정 및 취소 불가
         if (report.getWorkOrderId() != null) {
+
             throw new BusinessException(
                     ErrorCode.INVALID_STATE_TRANSITION
             );
         }
 
-        // REPORTED 상태에서만 수정·취소 가능
-        if (report.getStatus() != ReportStatus.REPORTED) {
-            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
-        }
 
-        return report;
+        // REPORTED 상태에서만 가능
+        if (report.getStatus() != ReportStatus.REPORTED) {
+
+            throw new BusinessException(
+                    ErrorCode.INVALID_STATE_TRANSITION
+            );
+        }
     }
 
 

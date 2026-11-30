@@ -111,6 +111,8 @@ services:
       DB_USER: workorder_app
       DB_PASSWORD: ${WORKORDER_DB_PASSWORD:?required}
       KAPT_SERVICE_KEY: ${KAPT_SERVICE_KEY}
+      MEMBER_SERVICE_URL: http://member:8081
+      WORKORDER_AUTHZ_KEY: ${WORKORDER_AUTHZ_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: on-failure

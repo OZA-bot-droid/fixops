@@ -38,15 +38,44 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     // 관리자 신고 상세 조회
     Optional<Report> findByIdAndOrganizationIdAndComplexId(Long id, Long organizationId, Long complexId);
 
+    // 본인 신고 목록 - 인증된 조직·단지·세대 범위
+    @Query("""
+            SELECT r
+            FROM Report r
+            WHERE r.reportedBy = :userId
+              AND r.organizationId = :organizationId
+              AND (
+                  (:complexId IS NULL AND r.complexId IS NULL)
+                  OR r.complexId = :complexId
+              )
+              AND (
+                  :locationId IS NULL
+                  OR r.locationId = :locationId
+              )
+              AND (
+                  :status IS NULL
+                  OR r.status = :status
+              )
+              AND (
+                  :keyword = ''
+                  OR LOWER(r.title) LIKE
+                     LOWER(CONCAT('%', :keyword, '%'))
+              )
+            """)
+    Page<Report> findMyReportsInScope(@Param("userId") Long userId, @Param("organizationId") Long organizationId,
+                                      @Param("complexId") Long complexId, @Param("locationId") Long locationId,
+                                      @Param("status") ReportStatus status, @Param("keyword") String keyword,
+                                      Pageable pageable);
 
     // 관리자용 신고 목록 조회
     // 조직 전체 및 필터별 신고 목록 조회 - 조직 조건은 항상 적용하고 나머지 조건은 입력된 경우에만 적용
+    // 아파트는 검증받은 단지만 조회하고, 공장은 complexId IS NULL인 데이터를 조회
     @Query("""
             SELECT r
             FROM Report r
             WHERE r.organizationId = :organizationId
               AND (
-                  :complexId IS NULL
+                  (:complexId IS NULL AND r.complexId IS NULL)
                   OR r.complexId = :complexId
               )
               AND (

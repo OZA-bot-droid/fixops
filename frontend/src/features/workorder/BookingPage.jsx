@@ -1,36 +1,88 @@
-import { useSearchParams } from 'react-router-dom';
-import { Alert, Button } from '../../components/ui';
-import { PageHeader } from '../../components/layout/AppLayout';
-import { useScope } from './hooks/useScope';
-import { ScopeText } from './components/ScopeText';
-import { BookingList } from './booking/BookingList';
-import { BookingDetail } from './booking/BookingDetail';
-import { ChooseOrder } from './booking/ChooseOrder';
-import { ReportTarget } from './booking/ReportTarget';
-import { OrderTarget } from './booking/OrderTarget';
-import { RequestForm } from './booking/RequestForm';
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Alert, Button } from "../../components/ui";
+import { PageHeader } from "../../components/layout/AppLayout";
+import { useScope } from "./hooks/useScope";
+import { ScopeText } from "./components/ScopeText";
+import { BookingList } from "./booking/BookingList";
+import { BookingDetail } from "./booking/BookingDetail";
+import { ChooseOrder } from "./booking/ChooseOrder";
+import { ReportTarget } from "./booking/ReportTarget";
+import { OrderTarget } from "./booking/OrderTarget";
+import { RequestForm } from "./booking/RequestForm";
+import { ResidentScopeField } from "./components/ResidentScopeField";
 
 export default function BookingPage() {
-    const ctx = useScope();
-    const [params, setParams] = useSearchParams();
-    const id = params.get('scheduleId'), wid = params.get('workOrderId'), rid = params.get('reportId'), choosing = params.get('view') === 'choose';
-    const onOpen = i => setParams({ scheduleId: String(i) });
-    const back = () => setParams({});
-    const creating = !!(wid || rid);
-    return <>
-        <PageHeader title={id ? '예약 상세' : creating ? '방문 예약 요청' : '예약 일정'} description="방문 예약 및 일정 협의를 관리합니다."/>
-        <div className="mb-5">
-            <ScopeText {...ctx}/>
+  const base = useScope();
+  const [residentLocationId, setResidentLocationId] = useState(null);
+  const ctx = { ...base, residentLocationId };
+  const needsResidentScope = ctx.role === "USER" && ctx.building;
+  const [params, setParams] = useSearchParams();
+  const id = params.get("scheduleId"),
+    wid = params.get("workOrderId"),
+    rid = params.get("reportId"),
+    choosing = params.get("view") === "choose";
+  const onOpen = (i) => setParams({ scheduleId: String(i) });
+  const back = () => setParams({});
+  const creating = !!(wid || rid);
+  return (
+    <>
+      <PageHeader
+        title={id ? "예약 상세" : creating ? "방문 예약 요청" : "예약 일정"}
+        description="방문 예약 및 일정 협의를 관리합니다."
+      />
+      <div className="mb-5">
+        <ScopeText {...ctx} />
+      </div>
+      {!id && !creating && needsResidentScope && (
+        <ResidentScopeField
+          value={residentLocationId}
+          onChange={setResidentLocationId}
+        />
+      )}
+      {id ? (
+        <BookingDetail key={id} id={id} ctx={ctx} onBack={back} />
+      ) : creating ? (
+        <div className="grid gap-4">
+          <div>
+            <Button variant="secondary" onClick={back}>
+              ← 예약 목록
+            </Button>
+          </div>
+          {ctx.role === "USER" && rid ? (
+            <ReportTarget ctx={ctx} reportId={rid}>
+              {(target) => (
+                <RequestForm key={target.id} target={target} onOpen={onOpen} />
+              )}
+            </ReportTarget>
+          ) : ctx.role === "ADMIN" && wid ? (
+            <OrderTarget ctx={ctx} id={wid} onOpen={onOpen}>
+              {(target) => (
+                <RequestForm key={target.id} target={target} onOpen={onOpen} />
+              )}
+            </OrderTarget>
+          ) : (
+            <Alert tone="error">
+              현재 역할에서는 해당 예약 요청 화면을 사용할 수 없습니다.
+            </Alert>
+          )}
         </div>
-        {id ? <BookingDetail key={id} id={id} ctx={ctx} onBack={back}/> : creating ? <div className="grid gap-4">
-            <div>
-                <Button variant="secondary" onClick={back}>← 예약 목록</Button>
-            </div>
-            {ctx.role === 'USER' && rid ? <ReportTarget ctx={ctx} reportId={rid}>
-                {target => <RequestForm key={target.id} target={target} onOpen={onOpen}/>}
-            </ReportTarget> : ctx.role === 'ADMIN' && wid ? <OrderTarget ctx={ctx} id={wid} onOpen={onOpen}>
-                {target => <RequestForm key={target.id} target={target} onOpen={onOpen}/>}
-            </OrderTarget> : <Alert tone="error">현재 역할에서는 해당 예약 요청 화면을 사용할 수 없습니다.</Alert>}
-        </div> : choosing && ctx.role === 'ADMIN' ? <ChooseOrder ctx={ctx} onChoose={i => setParams({ workOrderId: String(i) })} onBack={back}/> : <BookingList ctx={ctx} onOpen={onOpen} onCreate={() => setParams({ view: 'choose' })}/>}
-    </>;
+      ) : choosing && ctx.role === "ADMIN" ? (
+        <ChooseOrder
+          ctx={ctx}
+          onChoose={(i) => setParams({ workOrderId: String(i) })}
+          onBack={back}
+        />
+      ) : (
+        (!needsResidentScope || residentLocationId != null) && (
+          <BookingList
+            key={residentLocationId ?? "scope"}
+            ctx={ctx}
+            onOpen={onOpen}
+            onCreate={() => setParams({ view: "choose" })}
+          />
+        )
+      )}
+    </>
+  );
 }

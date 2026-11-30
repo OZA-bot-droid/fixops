@@ -21,6 +21,13 @@ management:
       exposure:
         include: health,info
 
+fixops:
+  member:
+    url: ${MEMBER_SERVICE_URL:http://127.0.0.1:8081}
+  internal:
+    workorder-authz-key: ${WORKORDER_AUTHZ_KEY}
+
+
 # 예약 정책
 booking:
 
@@ -65,3 +72,4 @@ booking:
     initial-delay-ms: 1000
     sync-interval-ms: 3600000
     prefetch-days: 2
+

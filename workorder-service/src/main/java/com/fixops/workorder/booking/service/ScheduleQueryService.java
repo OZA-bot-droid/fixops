@@ -37,6 +37,11 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.common.security.dto.AuthorizationDecision;
+import com.fixops.workorder.common.security.service.MemberAuthorizationService;
+import com.fixops.workorder.report.policy.ReportAuthorization;
+import org.springframework.data.jpa.domain.Specification;
 
 @Service
 @RequiredArgsConstructor
@@ -56,37 +61,32 @@ public class ScheduleQueryService {
 
     private final Clock clock;
 
+    private final MemberAuthorizationService authorizationService;
 
-    // =====================================
-    // 1. 관리자 예약 목록
-    // =====================================
+    private final ReportAuthorization reportAuthorization;
 
-    public Page<ScheduleReadDTO> getSchedules(ScheduleSearchDTO dto, Long userId) {
-
-        accessPolicy.validateActor(userId);
+    // 관리자 예약 목록
+    public Page<ScheduleReadDTO> getSchedules(ScheduleSearchDTO dto, String bearer) {
 
         Pageable pageable = validateSearch(dto);
 
 
-        // TODO: Member 서비스 연동
-        // 실제 ADMIN 역할 및 관리 가능한 조직·단지 검증
-
+        // ADMIN 역할 및 조직·단지 권한
+        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
+                                                                           dto.getComplexId());
+        Long userId = decision.memberId();
 
         // 현재는 자신이 생성한 WorkOrder의 예약만 조회
-        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(ScheduleSpecifications.search(dto, userId, dto.getTechnicianId(), null), pageable);
+        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(
+                ScheduleSpecifications.search(dto, userId, dto.getTechnicianId(), null), pageable);
 
 
         return mapPage(schedules, userId);
     }
 
 
-    // =====================================
-    // 2. 기술자 본인의 예약 목록
-    // =====================================
-
-    public Page<ScheduleReadDTO> getMySchedules(ScheduleSearchDTO dto, Long userId) {
-
-        accessPolicy.validateActor(userId);
+    // 기술자 본인의 예약 목록
+    public Page<ScheduleReadDTO> getMySchedules(ScheduleSearchDTO dto, String bearer) {
 
         Pageable pageable = validateSearch(dto);
 
@@ -97,28 +97,23 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
+        // ADMIN 역할 및 조직·단지 권한
+        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
+                                                                           dto.getComplexId());
+        Long userId = decision.memberId();
 
-        // TODO: Member 서비스 연동
-        // TECHNICIAN 역할 및 조직 접근 권한 검증
-
-
-        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(ScheduleSpecifications.search(dto, null, userId, null), pageable);
+        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(
+                ScheduleSpecifications.search(dto, null, userId, null), pageable);
 
 
         return mapPage(schedules, userId);
     }
 
 
-    // =====================================
-    // 3. 요청자 본인의 예약 목록
-    // =====================================
-
-    public Page<ScheduleReadDTO> getRequestedSchedules(ScheduleSearchDTO dto, Long userId) {
-
-        accessPolicy.validateActor(userId);
+    // 요청자 본인의 예약 목록
+    public Page<ScheduleReadDTO> getRequestedSchedules(ScheduleSearchDTO dto, String bearer) {
 
         Pageable pageable = validateSearch(dto);
-
 
         // 요청자용 목록에서는 기술자 ID 검색 미지원
         if (dto.getTechnicianId() != null) {
@@ -126,113 +121,96 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
+        // ADMIN 역할 및 조직·단지 권한
+        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
+                                                                           dto.getComplexId());
+        Long userId = decision.memberId();
 
-        // TODO: Member 서비스 연동
-        // 실제 조직 및 사용자 접근 권한 검증
+        Specification<MaintenanceSchedule> specification = ScheduleSpecifications.search(dto,
+                                                                                         decision.role() == MemberRole.ADMIN ? userId : null,
+                                                                                         null, userId);
 
+        if (decision.role() == MemberRole.USER) {
 
-        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(ScheduleSpecifications.search(dto, null, null, userId), pageable);
+            specification = specification.and(ScheduleSpecifications.reportOwner(userId));
+        }
 
+        Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(specification, pageable);
 
         return mapPage(schedules, userId);
     }
 
 
-    // =====================================
-    // 4. 예약 상세 조회
-    // =====================================
-
-    public ScheduleReadDTO getSchedule(Long scheduleId, Long userId) {
-
-        accessPolicy.validateActor(userId);
-
+    // 예약 상세 조회
+    public ScheduleReadDTO getSchedule(Long scheduleId, String bearer) {
 
         MaintenanceSchedule schedule = findSchedule(scheduleId);
 
-
         WorkOrder workOrder = findWorkOrder(schedule.getWorkOrderId());
 
-
-        accessPolicy.validateViewSchedule(workOrder, schedule, userId);
-
+        Long userId = accessPolicy.requireViewSchedule(bearer, workOrder, schedule);
 
         ScheduleProposal proposal = findCurrentProposal(schedule);
-
 
         return toReadDTO(schedule, workOrder, proposal, userId, clock.instant());
     }
 
 
-    // =====================================
-    // 5. 전체 일정 협의 이력 조회
-    // =====================================
-
-    public List<ScheduleProposalResponseDTO> getProposals(Long scheduleId, Long userId) {
-
-        accessPolicy.validateActor(userId);
-
+    // 전체 일정 협의 이력 조회
+    public List<ScheduleProposalResponseDTO> getProposals(Long scheduleId, String bearer) {
 
         MaintenanceSchedule schedule = findSchedule(scheduleId);
 
-
         WorkOrder workOrder = findWorkOrder(schedule.getWorkOrderId());
 
+        accessPolicy.requireViewSchedule(bearer, workOrder, schedule);
 
-        accessPolicy.validateViewSchedule(workOrder, schedule, userId);
-
-
-        return proposalRepository.findByScheduleIdOrderByCreatedAtAscIdAsc(scheduleId).stream().map(ScheduleProposalResponseDTO::fromEntity).toList();
+        return proposalRepository.findByScheduleIdOrderByCreatedAtAscIdAsc(scheduleId).stream().map(
+                ScheduleProposalResponseDTO::fromEntity).toList();
     }
 
 
-    // =====================================
-    // 6. WorkOrder별 전체 예약 이력 조회
-    // =====================================
-
-    public List<ScheduleReadDTO> getWorkOrderSchedules(Long workOrderId, Long userId) {
-
-        accessPolicy.validateActor(userId);
-
+    // WorkOrder별 전체 예약 이력 조회
+    public List<ScheduleReadDTO> getWorkOrderSchedules(Long workOrderId, String bearer) {
 
         WorkOrder workOrder = findWorkOrder(workOrderId);
 
+        Long userId = accessPolicy.requireWorkOrderSchedules(bearer, workOrder);
 
-        accessPolicy.validateViewWorkOrderSchedules(workOrder, userId);
-
-
-        List<MaintenanceSchedule> schedules = scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrderId);
-
+        List<MaintenanceSchedule> schedules = scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(
+                workOrderId);
 
         // 현재 Proposal 일괄 조회
         Map<Long, ScheduleProposal> proposals = loadProposals(schedules);
 
-
         Instant now = clock.instant();
 
-
-        return schedules.stream().map(schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId, now)).toList();
+        return schedules.stream().map(
+                schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId,
+                                      now)).toList();
     }
 
 
-    // =====================================
-    // 7. 입주민 신고 기반 예약 가능 여부 조회
-    // =====================================
-
-    public ReportBookingContextDTO getReportBookingContext(Long reportId, Long userId) {
-
-        accessPolicy.validateActor(userId);
+    // 입주민 신고 기반 예약 가능 여부 조회
+    public ReportBookingContextDTO getReportBookingContext(Long reportId, String bearer) {
 
         validateRequiredId(reportId);
 
+        // 실제 신고 조회
+        Report report = reportRepository.findById(reportId).orElseThrow(
+                () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // 본인이 등록한 신고만 조회
-        Report report = reportRepository.findByIdAndReportedBy(reportId, userId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        // Member 권한 및 신고 소유권 검증
+        AuthorizationDecision decision = reportAuthorization.requireOwner(bearer, report);
 
+
+        Long userId = decision.memberId();
 
         // 1. WorkOrder가 아직 생성되지 않은 경우
         if (report.getWorkOrderId() == null) {
 
-            return new ReportBookingContextDTO(report.getId(), report.getStatus(), null, null, null, false, null, false, "연결된 작업지시가 없습니다.");
+            return new ReportBookingContextDTO(report.getId(), report.getStatus(), null, null, null, false, null, false,
+                                               "연결된 작업지시가 없습니다.");
         }
 
 
@@ -240,47 +218,54 @@ public class ScheduleQueryService {
         WorkOrder workOrder = findWorkOrder(report.getWorkOrderId());
 
 
-        // 신고와 작업지시의 조직·단지 일치 확인
-        if (!Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId()) || !Objects.equals(report.getComplexId(), workOrder.getComplexId())) {
+        // 신고와 작업지시의 조직·단지·장소 일치 확인
+        if (!Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
+                || !Objects.equals(report.getComplexId(), workOrder.getComplexId())
+                || !Objects.equals(report.getLocationId(), workOrder.getLocationId())) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
 
 
         // 3. 해당 WorkOrder의 활성 예약 조회
-        Optional<MaintenanceSchedule> activeSchedule = scheduleRepository.findByWorkOrderIdAndStatusIn(workOrder.getId(), MaintenanceScheduleStatus.activeStatuses());
+        Optional<MaintenanceSchedule> activeSchedule = scheduleRepository.findByWorkOrderIdAndStatusIn(
+                workOrder.getId(), MaintenanceScheduleStatus.activeStatuses());
 
 
         boolean hasActiveSchedule = activeSchedule.isPresent();
 
 
         // 4. 현재 사용자가 조회할 수 있는 예약 ID만 반환
-        Long activeScheduleId = activeSchedule.filter(schedule -> accessPolicy.canViewSchedule(workOrder, schedule, userId)).map(MaintenanceSchedule::getId).orElse(null);
+        Long activeScheduleId = activeSchedule.filter(
+                schedule -> accessPolicy.canViewSchedule(workOrder, schedule, userId)).map(
+                MaintenanceSchedule::getId).orElse(null);
 
 
         // 5. 신규 방문 예약 가능 여부 판단
         String unavailableReason = null;
 
+        // 예약 요청 가능 역할 확인
+        boolean allowedRole = decision.role() == MemberRole.ADMIN || decision.role() == MemberRole.USER;
 
-        if (hasActiveSchedule) {
+        // 관리자라면 해당 WorkOrder의 생성자인지 확인
+        boolean allowedRequester = decision.role() == MemberRole.USER || (decision.role() == MemberRole.ADMIN && Objects.equals(
+                workOrder.getReportedBy(), userId));
+
+        if (!allowedRole) {
+
+            unavailableReason = "방문 예약을 요청할 수 있는 역할이 아닙니다.";
+
+        } else if (!allowedRequester) {
+
+            unavailableReason = "해당 작업지시의 예약 요청 권한이 없습니다.";
+
+        } else if (hasActiveSchedule) {
 
             unavailableReason = "이미 진행 중인 방문 예약이 존재합니다.";
 
         } else if (workOrder.getStatus() == WorkOrderStatus.REPORTED) {
 
             unavailableReason = "담당 기술자 배정을 기다리고 있습니다.";
-
-        } else if (!isBookableWorkOrder(workOrder)) {
-
-            unavailableReason = "현재 작업 상태에서는 방문 예약을 요청할 수 없습니다.";
-
-        } else if (workOrder.getAssignedTo() == null || workOrder.getAssignedTo() <= 0) {
-
-            unavailableReason = "배정된 담당 기술자가 없습니다.";
-
-        } else if (Objects.equals(workOrder.getAssignedTo(), userId)) {
-
-            unavailableReason = "본인에게 방문 예약을 요청할 수 없습니다.";
         }
 
 
@@ -480,14 +465,16 @@ public class ScheduleQueryService {
         }
 
 
-        return workOrderRepository.findAllById(ids).stream().collect(Collectors.toMap(WorkOrder::getId, Function.identity()));
+        return workOrderRepository.findAllById(ids).stream().collect(
+                Collectors.toMap(WorkOrder::getId, Function.identity()));
     }
 
 
     // 현재 Proposal ID를 모아 일괄 조회
     private Map<Long, ScheduleProposal> loadProposals(List<MaintenanceSchedule> schedules) {
 
-        Set<Long> ids = schedules.stream().map(MaintenanceSchedule::getCurrentProposalId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> ids = schedules.stream().map(MaintenanceSchedule::getCurrentProposalId).filter(
+                Objects::nonNull).collect(Collectors.toSet());
 
 
         if (ids.isEmpty()) {
@@ -496,7 +483,8 @@ public class ScheduleQueryService {
         }
 
 
-        return proposalRepository.findAllById(ids).stream().collect(Collectors.toMap(ScheduleProposal::getId, Function.identity()));
+        return proposalRepository.findAllById(ids).stream().collect(
+                Collectors.toMap(ScheduleProposal::getId, Function.identity()));
     }
 
 
@@ -522,7 +510,8 @@ public class ScheduleQueryService {
         validateRequiredId(scheduleId);
 
 
-        return scheduleRepository.findById(scheduleId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        return scheduleRepository.findById(scheduleId).orElseThrow(
+                () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
 
@@ -532,7 +521,8 @@ public class ScheduleQueryService {
         validateRequiredId(workOrderId);
 
 
-        return workOrderRepository.findById(workOrderId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        return workOrderRepository.findById(workOrderId).orElseThrow(
+                () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
 
@@ -545,7 +535,8 @@ public class ScheduleQueryService {
         }
 
 
-        return proposalRepository.findByIdAndScheduleId(schedule.getCurrentProposalId(), schedule.getId()).orElseThrow(() -> new IllegalStateException("현재 Proposal 연결 정보가 올바르지 않습니다."));
+        return proposalRepository.findByIdAndScheduleId(schedule.getCurrentProposalId(), schedule.getId()).orElseThrow(
+                () -> new IllegalStateException("현재 Proposal 연결 정보가 올바르지 않습니다."));
     }
 
     // =====================================
@@ -583,7 +574,8 @@ public class ScheduleQueryService {
         // 2. 응답 기한 경과 여부
         // Scheduler가 아직 상태를 EXPIRED로 변경하지
         // 않았더라도 기한 경과 시 응답 버튼 비활성화
-        boolean responseExpired = status.isNegotiating() && (!now.isBefore(schedule.getNegotiationExpiresAt()) || proposal.isExpired(now));
+        boolean responseExpired = status.isNegotiating() && (!now.isBefore(
+                schedule.getNegotiationExpiresAt()) || proposal.isExpired(now));
 
 
         // 3. 현재 WorkOrder와 예약 기술자 일치 여부
@@ -591,15 +583,22 @@ public class ScheduleQueryService {
 
 
         // 4. 수락·거절·재제안 가능 여부
-        boolean canRespond = status.isNegotiating() && proposal.getStatus().isPending() && !responseExpired && isBookableWorkOrder(workOrder) && currentTechnicianMatches && Objects.equals(expectedResponderId, userId) && !Objects.equals(proposal.getProposedBy(), userId);
+        boolean canRespond = status.isNegotiating() && proposal.getStatus().isPending() && !responseExpired && isBookableWorkOrder(
+                workOrder) && currentTechnicianMatches && Objects.equals(expectedResponderId,
+                                                                         userId) && !Objects.equals(
+                proposal.getProposedBy(), userId);
 
 
         // 5. 예약 취소 가능 여부
-        boolean canCancel = status.isActive() && !responseExpired && accessPolicy.canCancelSchedule(workOrder, schedule, userId);
+        boolean canCancel = status.isActive() && !responseExpired && accessPolicy.canCancelSchedule(workOrder, schedule,
+                                                                                                    userId);
 
 
         // 6. 방문 완료 가능 여부
-        boolean canComplete = status == MaintenanceScheduleStatus.CONFIRMED && isBookableWorkOrder(workOrder) && !now.isBefore(schedule.getStartAt()) && accessPolicy.canCompleteSchedule(workOrder, schedule, userId);
+        boolean canComplete = status == MaintenanceScheduleStatus.CONFIRMED && isBookableWorkOrder(
+                workOrder) && !now.isBefore(schedule.getStartAt()) && accessPolicy.canCompleteSchedule(workOrder,
+                                                                                                       schedule,
+                                                                                                       userId);
 
 
         // 7. 조회 응답 생성

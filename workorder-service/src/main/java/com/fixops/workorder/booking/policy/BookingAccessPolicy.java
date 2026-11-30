@@ -8,15 +8,21 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
+
 import com.fixops.workorder.booking.domain.MaintenanceSchedule;
 import com.fixops.workorder.booking.domain.ScheduleProposal;
+import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.common.security.dto.AuthorizationDecision;
+import com.fixops.workorder.common.security.service.MemberAuthorizationService;
+
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
 public class BookingAccessPolicy {
 
     private final ReportRepository reportRepository;
-
+    private final MemberAuthorizationService authorizationService;
 
     // 인증 사용자 ID 검증
     public void validateActor(Long userId) {
@@ -39,8 +45,8 @@ public class BookingAccessPolicy {
 
 
         // 연결된 신고의 최초 신고자 확인
-        boolean reportOwner = reportRepository.findByWorkOrderId(workOrder.getId()).map(report ->
-                                                        Objects.equals(report.getReportedBy(), userId)).orElse(false);
+        boolean reportOwner = reportRepository.findByWorkOrderId(workOrder.getId()).map(
+                report -> Objects.equals(report.getReportedBy(), userId)).orElse(false);
 
 
         // 현재 DB에서 확인 가능한 요청자만 허용
@@ -193,7 +199,8 @@ public class BookingAccessPolicy {
         boolean requester = Objects.equals(schedule.getRequestedBy(), userId);
 
 
-        boolean technician = Objects.equals(schedule.getTechnicianId(), userId) && Objects.equals(workOrder.getAssignedTo(), userId);
+        boolean technician = Objects.equals(schedule.getTechnicianId(), userId) && Objects.equals(
+                workOrder.getAssignedTo(), userId);
 
 
         boolean creatorAdmin = Objects.equals(workOrder.getReportedBy(), userId);
@@ -216,5 +223,221 @@ public class BookingAccessPolicy {
 
 
         return scheduleTechnician && assignedTechnician;
+    }
+
+    // 예약에 연결된 WorkOrder 범위 인증 및 인가
+    public AuthorizationDecision requireScope(String bearer, WorkOrder workOrder, Set<MemberRole> roles) {
+
+        return authorizationService.require(bearer, workOrder.getOrganizationId(), workOrder.getComplexId(),
+                                            workOrder.getLocationId(), roles);
+    }
+
+
+    // 최초 예약 요청 및 가용 시간 조회 권한
+    public Long requireCreateSchedule(String bearer, WorkOrder workOrder) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder, Set.of(MemberRole.ADMIN, MemberRole.USER));
+
+
+        Long userId = decision.memberId();
+
+
+        // 역할과 실제 요청자 관계 연결
+        if (decision.role() == MemberRole.ADMIN) {
+
+            if (!Objects.equals(workOrder.getReportedBy(), userId)) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+
+        } else {
+
+            requireReportOwner(workOrder, userId);
+        }
+
+
+        // 기존 권한 검증 유지
+        validateCreateSchedule(workOrder, userId);
+
+
+        return userId;
+    }
+
+
+    // 예약 조회 권한
+    public Long requireViewSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder,
+                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+
+
+        Long userId = decision.memberId();
+
+
+        validateScheduleRole(decision, workOrder, schedule);
+
+
+        validateViewSchedule(workOrder, schedule, userId);
+
+
+        return userId;
+    }
+
+
+    // 예약 협의 참여 권한
+    public Long requireNegotiationParticipant(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder,
+                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+
+
+        Long userId = decision.memberId();
+
+
+        validateScheduleRole(decision, workOrder, schedule);
+
+
+        validateNegotiationParticipant(schedule, userId);
+
+
+        if (decision.role() == MemberRole.TECHNICIAN && !Objects.equals(workOrder.getAssignedTo(), userId)) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+
+        return userId;
+    }
+
+
+    // 예약 취소 권한
+    public Long requireCancelSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder,
+                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+
+
+        Long userId = decision.memberId();
+
+
+        validateScheduleRole(decision, workOrder, schedule);
+
+
+        validateCancelSchedule(workOrder, schedule, userId);
+
+
+        return userId;
+    }
+
+
+    // 방문 완료 권한
+    public Long requireCompleteSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder, Set.of(MemberRole.TECHNICIAN));
+
+
+        Long userId = decision.memberId();
+
+
+        validateCompleteSchedule(workOrder, schedule, userId);
+
+
+        return userId;
+    }
+
+
+    // 작업지시의 전체 예약 이력 조회 권한
+    public Long requireWorkOrderSchedules(String bearer, WorkOrder workOrder) {
+
+        AuthorizationDecision decision = requireScope(bearer, workOrder,
+                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN));
+
+
+        Long userId = decision.memberId();
+
+
+        boolean allowed = switch (decision.role()) {
+
+            case ADMIN -> Objects.equals(workOrder.getReportedBy(), userId);
+
+            case TECHNICIAN -> Objects.equals(workOrder.getAssignedTo(), userId);
+
+            default -> false;
+        };
+
+
+        if (!allowed) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+
+        validateViewWorkOrderSchedules(workOrder, userId);
+
+
+        return userId;
+    }
+
+
+    // 실제 조직 역할과 예약 관계 검증
+    private void validateScheduleRole(AuthorizationDecision decision, WorkOrder workOrder,
+                                      MaintenanceSchedule schedule) {
+
+        Long userId = decision.memberId();
+
+
+        switch (decision.role()) {
+
+            case ADMIN -> {
+
+                if (!Objects.equals(workOrder.getReportedBy(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+            }
+
+            case TECHNICIAN -> {
+
+                if (!Objects.equals(schedule.getTechnicianId(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+            }
+
+            case USER -> {
+
+                if (!Objects.equals(schedule.getRequestedBy(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+
+                requireReportOwner(workOrder, userId);
+            }
+        }
+    }
+
+
+    // 연결된 신고의 실제 소유권 검증
+    private void requireReportOwner(WorkOrder workOrder, Long userId) {
+
+        boolean allowed = reportRepository.findByWorkOrderId(workOrder.getId())
+
+                .map(report ->
+
+                             Objects.equals(report.getReportedBy(), userId)
+
+                                     && Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
+
+                                     && Objects.equals(report.getComplexId(), workOrder.getComplexId())
+
+                                     && Objects.equals(report.getLocationId(), workOrder.getLocationId()))
+
+                .orElse(false);
+
+
+        if (!allowed) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
     }
 }
