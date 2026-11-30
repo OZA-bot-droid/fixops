@@ -78,6 +78,16 @@ public class RosterService {
         long org=scope(actor,complex);
         return previewInternal(org,complex,job,page,size);
     }
+    @Transactional
+    public Map<String,Object> errors(long actor,long complex,long job,int page,int size){
+        long org=scope(actor,complex);
+        var result=previewInternal(org,complex,job,0,1);
+        if(!"INVALID".equals(result.get("status")))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+        Long total=db.queryForObject("select count(*) from roster_staging_rows where import_job_id=? and validation_status='INVALID'",Long.class,job);
+        var rows=db.queryForList("select row_no,error_code from roster_staging_rows where import_job_id=? and validation_status='INVALID' order by row_no limit ? offset ?",job,size,(long)page*size);
+        return Map.of("total",total,"rows",rows);
+    }
     private Map<String,Object> previewInternal(long org,long complex,long job,int page,int size){
         var rows=db.queryForList("select j.id,j.mode,j.status,j.row_count,j.base_version,j.created_at,j.committed_at from roster_import_jobs j join resident_rosters r on r.id=j.roster_id where j.id=? and j.organization_id=? and r.organization_id=? and r.complex_id=?",job,org,org,complex);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");

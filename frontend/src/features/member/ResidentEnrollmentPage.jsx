@@ -159,7 +159,8 @@ export default function ResidentEnrollmentPage() {
           {methodsError && <Alert>인증 방식 정보를 조회하지 못했습니다. 등록 코드로 진행할 수 있습니다.</Alert>}
           {!smsEnabled || method === "REGISTRATION_CODE" ? <form className="grid gap-4" onSubmit={redeem}>
             <Alert>관리사무소에서 본인 확인 후 발급받은 일회용 등록 코드를 입력해 주세요.</Alert>
-            <Field label="등록 코드 32자리" required maxLength={32} autoComplete="off" spellCheck={false} value={registrationCode} disabled={busy} onChange={e => setRegistrationCode(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, "").slice(0,32))} />
+            <Field label="등록 코드 32자리" required autoComplete="off" spellCheck={false} value={registrationCode} disabled={busy} onChange={e => setRegistrationCode(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, "").slice(0,32))} />
+            <p className="text-xs text-fixops-muted" aria-live="polite">{registrationCode.length}/32자 · 공백·하이픈은 자동으로 제거됩니다.</p>
             <Button type="submit" disabled={busy || !complex || registrationCode.length !== 32}>{busy ? "확인 중…" : "등록 코드 인증"}</Button>
           </form> : <form className="grid gap-4" onSubmit={issue}>
             <Field label="동" required maxLength={40} value={buildingNo} disabled={busy} onChange={e => setBuildingNo(e.target.value)} />

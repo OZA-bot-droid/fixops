@@ -51,7 +51,7 @@ export default function OrganizationJoinPage() {
   }
   function showHistory(org) { setHistoryPage(0); setHistory({ ...org }); }
   return <>
-    <PageHeader title="조직 가입·초대 수락" description="활성 조직을 검색하고 가입을 신청하거나 초대 코드를 수락하세요." />
+    <PageHeader title="조직 가입·초대 수락" description="활성 조직을 검색하고 가입을 신청하거나 초대 코드를 수락하세요." action={<Link to="/member/applications" className="text-sm font-semibold text-fixops-primary">내 신청 내역 →</Link>} />
     {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
     <div className="grid items-start gap-6 xl:grid-cols-[2fr_1fr]">

@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
 import OnboardingGuard from "../components/guards/OnboardingGuard";
+import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
@@ -103,6 +104,7 @@ export default function App() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/email-verification" element={<EmailVerificationPage />} />
             <Route element={<Protected verified><Outlet /></Protected>}>
+            <Route path="/member/applications" element={<MyApplicationsPage />} />
             <Route element={<OnboardingGuard feature="apply"/>}><Route path="/organizations/apply" element={<OrganizationApply/>} /></Route>
             <Route element={<OnboardingGuard feature="join"/>}><Route path="/organizations/join" element={<OrganizationJoinPage/>} /></Route>
             <Route element={<OnboardingGuard feature="resident"/>}><Route path="/residents/enroll" element={<ResidentEnrollmentPage/>} /></Route>

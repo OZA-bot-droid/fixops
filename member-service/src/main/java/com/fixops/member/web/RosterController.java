@@ -25,6 +25,12 @@ public class RosterController {
         if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.preview(actor(token),complexId,jobId,page,size)));
     }
+    @GetMapping("/{jobId}/errors")
+    public ResponseEntity<Map<String,Object>> errors(@PathVariable long complexId,@PathVariable long jobId,
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.errors(actor(token),complexId,jobId,page,size)));
+    }
     @PostMapping("/{jobId}/commit")
     public Map<String,Object> commit(@PathVariable long complexId,@PathVariable long jobId,
             @RequestParam(defaultValue="false") boolean acknowledgeMissing,JwtAuthenticationToken token){

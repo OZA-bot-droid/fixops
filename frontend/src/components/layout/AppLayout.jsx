@@ -24,7 +24,16 @@ const nav = [
   { name: "구성원 관리", url: "/members/manage", icon: "♙", roles: ["ADMIN"] },
   { name: "감사 로그", url: "/audit", icon: "≡", roles: ["ADMIN"] },
 ];
+const navigationGroups = [
+  { title: "홈", urls: ["/member"] },
+  { title: "시설 운영", urls: ["/workorder", "/asset", "/booking", "/inventory", "/ai"] },
+  { title: "조직·구성원", urls: ["/organizations/apply", "/organizations/join", "/complexes/manage", "/members/manage", "/complexes/access"] },
+  { title: "입주자 관리", urls: ["/residents/enroll", "/roster", "/residents/registration-codes", "/residents/review"] },
+  { title: "시스템 관리", urls: ["/audit"] },
+];
+const roleLabels = { ADMIN: "조직 관리자", TECHNICIAN: "현장 기술자", USER: "일반 사용자", PLATFORM_ADMIN: "플랫폼 관리자" };
 const titles = {
+  "/member/applications": "내 신청 내역",
   "/member": "내 대시보드",
   "/organizations/apply": "서비스 도입 신청",
   "/organizations/join": "조직 가입·초대 수락",
@@ -86,10 +95,15 @@ function LayoutContent() {
           FACILITY OPERATIONS
         </p>
         <nav
-          className="mt-8 flex min-h-0 flex-1 flex-col gap-[13px] overflow-y-auto"
+          className="mt-8 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
           aria-label="주요 메뉴"
         >
-          {visibleNav.map((item) => (
+          {navigationGroups.map(group => {
+            const items = group.urls.map(url => visibleNav.find(item => item.url === url)).filter(Boolean);
+            if (!items.length) return null;
+            return <section key={group.title} aria-label={group.title} className="grid gap-1">
+              <p className="px-4 pt-2 text-xs font-semibold text-[#a8b6cc]">{group.title}</p>
+              {items.map((item) => (
             <NavLink
               onClick={() => setOpen(false)}
               key={item.url}
@@ -103,8 +117,11 @@ function LayoutContent() {
               </span>
               {item.name}
             </NavLink>
-          ))}
+              ))}
+            </section>;
+          })}
           <div className="mt-3 border-t border-white/10 pt-3">
+            {user?.emailVerified === true && !user?.platformAdmin && <NavLink to="/member/applications" onClick={() => setOpen(false)} className={({isActive}) => `block rounded-lg px-4 py-3 text-sm ${isActive ? "bg-fixops-sidebar-active font-semibold text-white" : "text-[#b2bed1] hover:bg-fixops-sidebar-active"}`}>내 신청 내역</NavLink>}
             <NavLink
               to="/profile"
               className="block rounded-lg px-4 py-3 text-sm text-[#b2bed1] hover:bg-fixops-sidebar-active"
@@ -131,8 +148,7 @@ function LayoutContent() {
             {user?.name || "FixOps 사용자"}
           </p>
           <p className="mt-1 text-[11px] text-[#a8b6cc]">
-            {activeRole ||
-              (user?.platformAdmin ? "PLATFORM_ADMIN" : "조직 미소속")}
+            {roleLabels[activeRole] || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </p>
           <button
             type="button"
@@ -159,7 +175,7 @@ function LayoutContent() {
           <div className="flex flex-wrap items-center gap-3">
           {user?.platformAdmin !== true && <><OrganizationSelector/><ComplexSelector/></>}
           <span className="rounded-full bg-fixops-background px-5 py-2.5 text-[13px] font-semibold">
-            {activeRole || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
+            {roleLabels[activeRole] || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </span>
           </div>
         </header>

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import * as api from "./organizationApi";
 import { explainError, errorCode } from "../../api/errors";
-import { Alert, Button, Card, Field, Modal } from "../../components/ui";
+import { Alert, Button, Card, Field, Modal, StatusBadge, EmptyState } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
+const ROLE_LABELS = { ADMIN: "조직 관리자", TECHNICIAN: "현장 기술자", USER: "일반 사용자" };
 function usePage(load, orgId, revision) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
@@ -33,7 +34,10 @@ export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();
   const { activeOrganizationId: orgId, activeOrganizationName } = useOrganization();
   const [revision, setRevision] = useState(0);
-  const members = usePage(api.listMembers, orgId, revision);
+  const [draftQuery, setDraftQuery] = useState("");
+  const [filters, setFilters] = useState({ q: "", role: "", status: "ACTIVE" });
+  const loadMembers = useCallback((id, page, size, signal) => api.listMembers(id, page, size, signal, filters), [filters]);
+  const members = usePage(loadMembers, orgId, revision);
   const requests = usePage(api.pendingJoinRequests, orgId, revision);
   const [action, setAction] = useState(null);
   const [role, setRole] = useState("USER");
@@ -84,21 +88,31 @@ export default function MemberManagementPage() {
         <div className="flex items-center justify-between"><h2 className="font-bold">가입 승인 대기</h2><Button variant="secondary" disabled={busy} onClick={() => setRevision(v => v + 1)}>새로고침</Button></div>
         {requests.loading && <p role="status">조회 중…</p>}
         {requests.error && <Alert tone="error">{requests.error}</Alert>}
-        {!requests.loading && !requests.error && !requests.items.length && <p>승인 대기 신청이 없습니다.</p>}
+        {!requests.loading && !requests.error && !requests.items.length && <EmptyState title="승인 대기 신청이 없습니다." />}
         {requests.items.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
-          <span>회원 #{item.member_id} · 신청 #{item.id}</span>
+          <div className="min-w-0"><p className="font-semibold">{item.display_name || `회원 #${item.member_id}`}</p><p className="break-all text-xs text-fixops-muted">{item.email || ""} · 신청 #{item.id}</p></div>
           <div className="flex gap-2"><Button disabled={busy} onClick={() => open({ type: "decision", item, approve: true })}>승인</Button><Button variant="secondary" disabled={busy} onClick={() => open({ type: "decision", item, approve: false })}>거절</Button></div>
         </div>)}
         <Pager data={requests} busy={busy} />
       </Card>
       <Card className="grid gap-4 p-6">
-        <h2 className="font-bold">활성 구성원</h2>
+        <h2 className="font-bold">구성원 조회</h2>
+        <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]" onSubmit={e => { e.preventDefault(); members.setPage(0); setFilters(f => ({ ...f, q: draftQuery.trim() })); }}>
+          <Field label="이름 또는 이메일" value={draftQuery} maxLength={200} onChange={e => setDraftQuery(e.target.value)} />
+          <Field label="역할" as="select" value={filters.role} onChange={e => { members.setPage(0); setFilters(f => ({ ...f, role: e.target.value })); }}>
+            <option value="">전체 역할</option>{Object.entries(ROLE_LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </Field>
+          <Field label="상태" as="select" value={filters.status} onChange={e => { members.setPage(0); setFilters(f => ({ ...f, status: e.target.value })); }}>
+            <option value="ACTIVE">활성</option><option value="INACTIVE">비활성</option><option value="ALL">전체</option>
+          </Field>
+          <div className="flex flex-wrap items-end gap-2"><Button type="submit" disabled={busy}>검색</Button><Button type="button" variant="secondary" disabled={busy} onClick={() => { setDraftQuery(""); members.setPage(0); setFilters({ q: "", role: "", status: "ACTIVE" }); }}>초기화</Button></div>
+        </form>
         {members.loading && <p role="status">조회 중…</p>}
         {members.error && <Alert tone="error">{members.error}</Alert>}
-        {!members.loading && !members.error && !members.items.length && <p>구성원이 없습니다.</p>}
+        {!members.loading && !members.error && !members.items.length && <EmptyState title="검색 결과가 없습니다." message="검색어 또는 필터 조건을 변경해 주세요." />}
         {members.items.map(item => <div key={item.membership_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
-          <div className="min-w-0"><p className="font-semibold">{item.display_name} · {item.role}</p><p className="break-all text-xs text-fixops-muted">{item.email}</p></div>
-          <div className="flex gap-2"><Button variant="secondary" disabled={busy} onClick={() => open({ type: "role", item }, item.role)}>역할 변경</Button><Button variant="danger" disabled={busy || String(item.member_id) === String(user.id)} onClick={() => open({ type: "remove", item })}>비활성화</Button></div>
+          <div className="min-w-0"><p className="font-semibold">{item.display_name} · {ROLE_LABELS[item.role] || item.role} <StatusBadge status={item.status} /></p><p className="break-all text-xs text-fixops-muted">{item.email}</p></div>
+          <div className="flex gap-2">{item.status === "ACTIVE" && <><Button variant="secondary" disabled={busy} onClick={() => open({ type: "role", item }, item.role)}>역할 변경</Button><Button variant="danger" disabled={busy || String(item.member_id) === String(user.id)} onClick={() => open({ type: "remove", item })}>비활성화</Button></>}</div>
         </div>)}
         <Pager data={members} busy={busy} />
       </Card>
@@ -110,8 +124,8 @@ export default function MemberManagementPage() {
           <Field label="초대 코드" value={invitation.token || ""} readOnly />
           <Button variant="secondary" onClick={() => { navigator.clipboard?.writeText(invitation.token).then(() => setNotice("초대 코드를 복사했습니다.")).catch(() => setError("직접 선택하여 복사해 주세요.")); }}>복사</Button>
           {notice && <Alert tone="success">{notice}</Alert>}
-        </> : <><Field label="초대 이메일" type="email" maxLength={255} required value={email} onChange={e => setEmail(e.target.value)} /><Field label="역할" as="select" value={role} onChange={e => setRole(e.target.value)}><option value="USER">USER</option><option value="TECHNICIAN">TECHNICIAN</option></Field></>)}
-        {action.type === "role" && <><p>{action.item.display_name}</p><Field label="새 역할" as="select" value={role} onChange={e => setRole(e.target.value)}>{["ADMIN","TECHNICIAN","USER"].map(r => <option key={r}>{r}</option>)}</Field><Alert>역할 변경 시 기존 단지 및 세대 권한이 회수되며 재로그인이 필요합니다.</Alert></>}
+        </> : <><Field label="초대 이메일" type="email" maxLength={255} required value={email} onChange={e => setEmail(e.target.value)} /><Field label="역할" as="select" value={role} onChange={e => setRole(e.target.value)}><option value="USER">일반 사용자</option><option value="TECHNICIAN">현장 기술자</option></Field></>)}
+        {action.type === "role" && <><p>{action.item.display_name}</p><Field label="새 역할" as="select" value={role} onChange={e => setRole(e.target.value)}>{["ADMIN","TECHNICIAN","USER"].map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</Field><Alert>역할 변경 시 기존 단지 및 세대 권한이 회수되며 재로그인이 필요합니다.</Alert></>}
         {action.type === "remove" && <Alert>해당 구성원의 조직 소속 및 관련 접근 권한을 회수합니다.</Alert>}
         {action.type === "decision" && <Alert>{action.approve ? "승인 시 USER 역할을 부여합니다. 단지 권한은 별도 절차로 설정합니다." : "가입 신청을 거절합니다."}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}

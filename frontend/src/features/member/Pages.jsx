@@ -3,6 +3,7 @@ import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
 import { explainError as explain } from "../../api/errors";
@@ -254,60 +255,9 @@ export function PasswordResetPage() {
   );
 }
 export function MemberHome() {
-  const { user } = useAuth();
-  return (
-    <>
-      <PageHeader
-        title="대시보드"
-        description="조직 운영과 내 계정 상태를 한눈에 확인하세요."
-      />
-      {user?.emailVerified !== true && !user?.platformAdmin && (
-        <div className="mb-5"><Alert>이메일 인증이 필요합니다. <Link to="/email-verification" className="font-semibold underline">이메일 인증하기</Link></Alert></div>
-      )}
-      <div className="grid gap-5 lg:grid-cols-3">
-        {[
-          { name: "내 조직 수", value: user?.memberships?.length || 0 },
-          {
-            name: "플랫폼 권한",
-            value: user?.platformAdmin ? "PLATFORM_ADMIN" : "일반 계정",
-          },
-          { name: "계정 이메일", value: user?.email || "—" },
-        ].map((x) => (
-          <Card key={x.name} className="p-7">
-            <p className="text-sm text-fixops-muted">{x.name}</p>
-            <p className="mt-5 break-all text-xl font-bold">{x.value}</p>
-          </Card>
-        ))}
-      </div>
-      <div className="mt-6 grid gap-5 lg:grid-cols-2">
-        {canApplyOrganization(user) && <Card className="p-7">
-          <h2 className="text-lg font-semibold">서비스 도입</h2>
-          <p className="mt-3 text-sm text-fixops-muted">
-            조직 개설 신청과 내 신청 상태를 관리할 수 있습니다.
-          </p>
-          <Link
-            to="/organizations/apply"
-            className="mt-5 inline-block text-sm font-semibold text-fixops-primary"
-          >
-            서비스 도입 신청 →
-          </Link>
-        </Card>}
-        <Card className="p-7">
-          <h2 className="text-lg font-semibold">계정 설정</h2>
-          <p className="mt-3 text-sm text-fixops-muted">
-            내 프로필과 연결된 조직 정보를 확인합니다.
-          </p>
-          <Link
-            to="/profile"
-            className="mt-5 inline-block text-sm font-semibold text-fixops-primary"
-          >
-            프로필 보기 →
-          </Link>
-        </Card>
-      </div>
-    </>
-  );
+  return <MemberDashboardPage />;
 }
+
 export function OrganizationApply() {
   const { user } = useAuth();
   const navigate = useNavigate();

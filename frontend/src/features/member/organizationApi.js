@@ -21,5 +21,5 @@ export const deactivateMember = async (id, memberId) =>
 export const leaveOrganization = async (id) =>
   unwrap(await api.delete(`/organizations/${id}/members/me`));
 
-export const listMembers = async (id, page = 0, size = 20, signal) =>
-  unwrap(await api.get(`/organizations/${id}/members`, { params: { page, size }, signal }));
+export const listMembers = async (id, page = 0, size = 20, signal, filters = {}) =>
+  unwrap(await api.get(`/organizations/${id}/members`, { params: { page, size, q: filters.q || "", role: filters.role || "", status: filters.status || "ACTIVE" }, signal }));

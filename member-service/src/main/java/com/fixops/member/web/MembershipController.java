@@ -55,8 +55,10 @@ public class MembershipController {
         return Api.ok(service.accept(actor(token),req.token()));
     }
     @GetMapping("/organizations/{id}/members")
-    public Map<String,Object> members(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token) {
-        page(page,size); return Api.ok(service.listMembers(id,actor(token),page,size));
+    public Map<String,Object> members(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+            @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String role,
+            @RequestParam(defaultValue="ACTIVE") String status,JwtAuthenticationToken token) {
+        page(page,size); return Api.ok(service.listMembers(id,actor(token),page,size,q.trim(),role,status));
     }
     @DeleteMapping("/organizations/{id}/members/{memberId}")
     public Map<String,Object> deactivate(@PathVariable long id,@PathVariable long memberId,JwtAuthenticationToken token){

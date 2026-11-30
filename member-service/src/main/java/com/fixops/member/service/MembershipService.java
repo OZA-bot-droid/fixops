@@ -53,13 +53,22 @@ public class MembershipService {
     }
     @Transactional
     public List<Map<String,Object>> listMembers(long org,long actor,int page,int size) {
+        return listMembers(org, actor, page, size, "", "", "ACTIVE");
+    }
+    @Transactional
+    public List<Map<String,Object>> listMembers(long org,long actor,int page,int size,String q,String role,String status) {
         lockOrg(org); admin(org,actor);
+        if (q.length()>200 || !Set.of("", "ADMIN", "TECHNICIAN", "USER").contains(role)
+                || !Set.of("ACTIVE", "INACTIVE", "ALL").contains(status))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return db.queryForList("""
             select om.id as membership_id, om.member_id, m.display_name, m.email, om.role, om.status
             from organization_members om join members m on m.id=om.member_id
-            where om.organization_id=? and om.status='ACTIVE'
+            where om.organization_id=? and (?='ALL' or om.status=?)
+              and (?='' or om.role=?)
+              and (?='' or position(lower(?) in lower(m.display_name))>0 or position(lower(?) in lower(m.email))>0)
             order by om.id limit ? offset ?
-            """,org,size,(long)page*size);
+            """,org,status,status,role,role,q,q,q,size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> request(long org,long actor) {
@@ -75,7 +84,12 @@ public class MembershipService {
     @Transactional
     public List<Map<String,Object>> pending(long org,long actor,int page,int size) {
         lockOrg(org); admin(org,actor);
-        return db.queryForList("select id,member_id,status,created_at from join_requests where organization_id=? and status='PENDING_APPROVAL' order by id limit ? offset ?",org,size,(long)page*size);
+        return db.queryForList("""
+            select j.id,j.member_id,j.status,j.created_at,m.display_name,m.email
+            from join_requests j join members m on m.id=j.member_id
+            where j.organization_id=? and j.status='PENDING_APPROVAL'
+            order by j.id limit ? offset ?
+            """,org,size,(long)page*size);
     }
     @Transactional
     public List<Map<String,Object>> mine(long org,long actor,int page,int size) {

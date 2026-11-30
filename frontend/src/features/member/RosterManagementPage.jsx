@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
 import { uploadRoster, previewRoster, commitRoster } from "./rosterApi";
+import RosterErrorsPanel from "./RosterErrorsPanel";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -76,7 +77,7 @@ function ImportJob({ complexId, initial }) {
     {job.status === "COMPLETE" ? <Alert tone="success">명부 반영이 완료되었습니다. {job.version != null ? "버전 " + job.version : ""}</Alert> : <>
       {loading && <p role="status">검증 결과 조회 중…</p>}
       {error && <><Alert tone="error">{error}</Alert><Button variant="secondary" disabled={busy || loading} onClick={() => { setReviewedPages([]); reviewSignature.current = null; setRevision(v => v + 1); }}>상태 다시 조회</Button></>}
-      {job.status === "INVALID" && <Alert tone="error">유효성 오류가 있는 명부는 확정할 수 없습니다. 원본의 오류 행을 수정해 다시 업로드해 주세요.</Alert>}
+      {job.status === "INVALID" && <><Alert tone="error">유효성 오류가 있는 명부는 확정할 수 없습니다. 원본의 오류 행을 수정해 다시 업로드해 주세요.</Alert><RosterErrorsPanel key={`${complexId}:${jobId}`} complexId={complexId} jobId={jobId} /></>}
       {job.status === "PREVIEW" && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Object.entries(labels).map(([key, label]) => <div key={key} className="rounded-lg border border-fixops-border p-4"><p className="text-xs text-fixops-muted">{label}</p><p className="mt-2 text-2xl font-bold">{counts[key] || 0}</p></div>)}
       </div>}
