@@ -41,12 +41,19 @@ SELECT m.id AS movement_id, m.operation_key
    AND u.operation_key   = m.operation_key
  WHERE m.movement_type = 'USAGE' AND u.id IS NULL;
 
-\echo '참고) 이번 확인으로 만든 부품들의 잔액과 원장 합 (CC- 로 시작하는 SKU)'
+\echo '6) 반납 합계가 사용 수량보다 많은 사용 기록 (D14, 0 이어야 함)'
+SELECT u.id AS usage_id, u.quantity AS used, SUM(r.quantity_delta) AS returned
+  FROM part_usage u
+  JOIN stock_movement r ON r.usage_id = u.id AND r.movement_type = 'STOCK_RETURN'
+ GROUP BY u.id, u.quantity
+HAVING SUM(r.quantity_delta) > u.quantity;
+
+\echo '참고) 이번 확인으로 만든 부품들의 잔액과 원장 합 (CC-·E2E- 로 시작하는 SKU)'
 SELECT p.sku, b.quantity AS balance, COALESCE(SUM(m.quantity_delta), 0) AS ledger_sum, COUNT(m.id) AS movements
   FROM part p
   JOIN stock_balance b ON b.part_id = p.id
   LEFT JOIN stock_movement m ON m.part_id = p.id
- WHERE p.sku LIKE 'CC-%'
+ WHERE p.sku LIKE 'CC-%' OR p.sku LIKE 'E2E-%'
  GROUP BY p.sku, b.quantity
  ORDER BY p.sku DESC
  LIMIT 20;
