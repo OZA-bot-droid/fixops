@@ -97,9 +97,10 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // ADMIN 역할 및 조직·단지 권한
-        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
-                                                                           dto.getComplexId());
+        // TECHNICIAN 역할 및 조직·단지 권한 검증
+        AuthorizationDecision decision = authorizationService.requireTechnician(bearer, dto.getOrganizationId(),
+                                                                                dto.getComplexId());
+
         Long userId = decision.memberId();
 
         Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(
@@ -121,9 +122,11 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // ADMIN 역할 및 조직·단지 권한
-        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
-                                                                           dto.getComplexId());
+        // ADMIN 및 USER 역할과 조직·단지·세대 권한 검증
+        AuthorizationDecision decision = authorizationService.require(bearer, dto.getOrganizationId(),
+                                                                      dto.getComplexId(), dto.getLocationId(),
+                                                                      Set.of(MemberRole.ADMIN, MemberRole.USER));
+
         Long userId = decision.memberId();
 
         Specification<MaintenanceSchedule> specification = ScheduleSpecifications.search(dto,
@@ -219,9 +222,9 @@ public class ScheduleQueryService {
 
 
         // 신고와 작업지시의 조직·단지·장소 일치 확인
-        if (!Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
-                || !Objects.equals(report.getComplexId(), workOrder.getComplexId())
-                || !Objects.equals(report.getLocationId(), workOrder.getLocationId())) {
+        if (!Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId()) || !Objects.equals(
+                report.getComplexId(), workOrder.getComplexId()) || !Objects.equals(report.getLocationId(),
+                                                                                    workOrder.getLocationId())) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
