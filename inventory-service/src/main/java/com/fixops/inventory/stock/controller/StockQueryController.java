@@ -1,5 +1,6 @@
 package com.fixops.inventory.stock.controller;
 
+import com.fixops.inventory.common.exception.auth.OrgAccessDeniedException;
 import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.response.PageResult;
 import com.fixops.inventory.common.security.CurrentMember;
@@ -40,7 +41,10 @@ public class StockQueryController {
     }
 
     /**
-     * 재고 변동 이력 (ADMIN 만).
+     * 재고 변동 이력.
+     *   ADMIN      : 조직 전체 (partId 없이도)
+     *   TECHNICIAN : 부품 하나의 이력만 (partId 필수, 2026-12-01). 부품 사용 화면에서 SKU·부품명을 눌러 본다.
+     *                partId 없이 조직 전체 원장을 보려 하면 403
      * 예) GET /api/inventory/movements?partId=92&type=USAGE&page=0&size=20
      *     GET /api/inventory/movements?q=볼트   (SKU·부품명 검색, 2026-11-30: 화면 쪽 번호 때문에 서버에서 거름)
      */
@@ -55,7 +59,10 @@ public class StockQueryController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        if (!member.isAdmin() && partId == null) {
+            throw new OrgAccessDeniedException();   // 기술자는 부품별 이력만
+        }
 
         return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, q, page, size));   // 200
     }
