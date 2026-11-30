@@ -1,24 +1,34 @@
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
+
 from app.api.routes.chat import router
 from app.core.exception_handlers import (
     ai_provider_exception_handler,
     mcp_connection_exception_handler,
 )
+from app.db.connection import (
+    open_database_pool,
+    close_database_pool,
+)
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
-
-from app.api.routes.chat import router
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI의 시작 및 종료 생명주기."""
+    """FastAPI의 시작 및 종료 생명주기"""
+
+    # 시작: PostgreSQL Connection Pool 생성
+    await run_in_threadpool(open_database_pool)
 
     try:
         yield
     finally:
-        await run_in_threadpool(shutdown_telemetry)
+        try:
+            # 종료: PostgreSQL Connection Pool 정리
+            await run_in_threadpool(close_database_pool)
+        finally:
+            await run_in_threadpool(shutdown_telemetry)
 
 app = FastAPI(
     title="FixOps AI",

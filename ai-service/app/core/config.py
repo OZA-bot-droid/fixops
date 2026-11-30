@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
     embedding_max_retries: int = Field(default=1, ge=0, le=3)
 
+    db_pool_min_size: int = Field(default=1, ge=1)
+    db_pool_max_size: int = Field(default=8, ge=1)
+    db_pool_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
     # env_file : 읽어 올 .env 파일 경로
     # env_file_encoding : 파일의 문자 인코딩
     # extra : 정의하지 않은 추가 환경변수를 어떻게 처리할지 지정
