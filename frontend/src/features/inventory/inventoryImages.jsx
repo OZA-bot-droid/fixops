@@ -261,3 +261,25 @@ export function PartCover({ part }) {
     </div>
   );
 }
+
+/**
+ * 부품 요청의 첨부 사진을 양식의 사진칸으로 불러온다 (요청 관리 → [입고 등록 →] 으로 왔을 때).
+ *   image: { requestId, imageId, fileName } 또는 null. 받은 사진은 File 로 바꿔 onLoaded([file]) 로 넘긴다.
+ *   요청 사진은 보낼 때 이미 줄여 둔 것이라 다시 줄이지 않는다. 못 받아도 양식은 그대로 쓸 수 있다
+ */
+export function usePrefillRequestImage(image, onLoaded) {
+  const requestId = image?.requestId;
+  const imageId = image?.imageId;
+  useEffect(() => {
+    if (!requestId || !imageId) return undefined;
+    const ctrl = new AbortController();
+    fetchPartRequestImage(requestId, imageId, ctrl.signal)
+      .then((blob) => {
+        const ext = EXT[blob.type] || "jpg";
+        const base = (image.fileName || `부품요청${requestId}`).replace(/\.[^.]+$/, "");
+        onLoaded([new File([blob], `${base}.${ext}`, { type: blob.type || "image/jpeg" })]);
+      })
+      .catch(() => { /* 사진을 못 불러와도 입고는 할 수 있다 */ });
+    return () => ctrl.abort();
+  }, [requestId, imageId]); // eslint-disable-line react-hooks/exhaustive-deps
+}

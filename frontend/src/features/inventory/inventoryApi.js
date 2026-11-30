@@ -37,6 +37,11 @@ export async function createPart(values, key, image = null) {
   return unwrap(await api.post("/inventory/parts", form, { ...idem(key), timeout: 60000 }));
 }
 
+/** 부품 하나 + 현재 수량 (GET /inventory/parts/{id}). 재고 변동 이력에서 부품을 눌러 상세 이력을 열 때 */
+export async function getPart(partId, signal) {
+  return unwrap(await api.get(`/inventory/parts/${partId}`, { params: withScope(), signal }));
+}
+
 /** 이미 있는 부품의 사진 넣기·바꾸기 (PUT /inventory/parts/{id}/image, ADMIN). 부품 하나에 1장이라 있으면 바뀐다 */
 export async function uploadPartImage(partId, image) {
   const form = new FormData();
