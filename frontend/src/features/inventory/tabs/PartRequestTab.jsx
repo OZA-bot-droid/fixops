@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { createPartRequest, inventoryErrorMessage, listPartRequests, listParts } from "../inventoryApi";
-import { RequestBadge, Table, formatTime } from "../inventoryUi";
+import { createPartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
+import { Pagination, RequestBadge, Table, formatTime } from "../inventoryUi";
 import { ImagePicker, RequestImageThumbs } from "../inventoryImages";
-import useLoad from "./useLoad";
+import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 
 /**
  * TECHNICIAN · 부품 요청
@@ -30,7 +30,9 @@ export default function PartRequestTab({ prefill }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const requests = useLoad(() => listPartRequests(), [notice]);
+  const [page, setPage, fixEmpty] = usePage(notice);   // 새로 요청하면 1쪽(최신)으로
+  const requests = useLoad((signal) => listPartRequestsPage({ page, size: PAGE_SIZE }, signal), [notice, page]);
+  useEffect(() => fixEmpty(requests.data), [requests.data, fixEmpty]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const list = parts.data?.content || [];
   const selected = list.find((p) => String(p.id) === form.partId);
@@ -114,7 +116,8 @@ export default function PartRequestTab({ prefill }) {
         <Card className="p-6">
           <h2 className="mb-4 text-[16px] font-bold">내 요청 내역</h2>
           {requests.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-            : <Table columns={columns} rows={requests.data || []} rowKey={(r) => r.requestId} empty="요청 내역이 없습니다." />}
+            : <Table columns={columns} rows={requests.data?.items || []} rowKey={(r) => r.requestId} empty="요청 내역이 없습니다." />}
+          {!requests.loading && requests.data && <Pagination page={page} size={PAGE_SIZE} total={requests.data.total} onChange={setPage} />}
           <p className="mt-3 text-[12px] text-fixops-muted">관리자가 승인하면 입고 후 [부품 사용]에서 사용할 수 있습니다.</p>
         </Card>
       </div>

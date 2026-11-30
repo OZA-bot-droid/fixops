@@ -33,7 +33,7 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
 
   return (
     <Modal open={open} onClose={onClose} title="부품 사용 등록"
-      description="진행 중(IN_PROGRESS)인 작업에만 사용할 수 있습니다. 사용하면 재고가 바로 차감됩니다."
+      description="진행 중인 작업에만 사용할 수 있습니다. 사용하면 재고가 바로 차감됩니다."
       footer={<><Button variant="secondary" onClick={onClose}>취소</Button><Button onClick={submit} disabled={saving}>{saving ? "처리 중…" : "사용 등록"}</Button></>}>
       <div className="grid gap-4">
         {error && <Alert tone="error">{error}</Alert>}
