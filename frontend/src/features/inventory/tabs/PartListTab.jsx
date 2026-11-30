@@ -47,6 +47,8 @@ export default function PartListTab({ onNavigate }) {
 
   return (
     <>
+      {/* 부품별 변동 이력을 보는 동안에는 검색·필터 카드를 숨긴다 (값은 그대로 남아 [← 목록으로] 때 다시 보임) */}
+      {!selected && (
       <Card className="mb-5 scroll-mt-4 p-5" ref={top}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid flex-1 gap-3">
@@ -67,6 +69,7 @@ export default function PartListTab({ onNavigate }) {
           <Button onClick={() => onNavigate("receive")}>+ 신규 등록</Button>
         </div>
       </Card>
+      )}
       {/* 같은 카드 자리에서 "목록 표" ↔ "선택한 부품의 변동 이력"을 바꿔 보여 준다 */}
       <Card className="p-3">
         {selected ? (

@@ -38,6 +38,8 @@ export default function StockHistoryTab() {
 
   return (
     <>
+      {/* 부품별 변동 이력을 보는 동안에는 검색·구분 카드를 숨긴다 (값은 그대로 남아 [← 목록으로] 때 다시 보임) */}
+      {!selectedId && (
       <Card className="mb-5 p-5">
         <div className="flex flex-wrap items-center gap-3">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="⌕ SKU, 부품명 검색"
@@ -46,6 +48,7 @@ export default function StockHistoryTab() {
             options={[{ value: "ALL", label: "전체" }, { value: "RECEIPT", label: "입고" }, { value: "USAGE", label: "사용" }, { value: "STOCK_RETURN", label: "반납" }, { value: "ADJUSTMENT", label: "조정" }]} />
         </div>
       </Card>
+      )}
       <Card className="p-3">
         {selectedId ? (
           selected.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
