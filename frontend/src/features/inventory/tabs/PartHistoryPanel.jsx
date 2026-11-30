@@ -78,7 +78,7 @@ export default function PartHistoryPanel({ part, onBack, onChanged }) {
         <div className="flex gap-2">
           <Button className="min-h-9 px-4" variant="secondary"
             onClick={() => { setFormMode((m) => (m === "adjust" ? null : "adjust")); setNotice(""); }}>
-            {form === "adjust" ? "조정 닫기" : "재고 조정"}
+            {form === "adjust" ? "조정 닫기" : "- 재고 조정"}
           </Button>
           <Button className="min-h-9 px-4" variant={receiving ? "secondary" : "primary"} disabled={inactive}
             title={inactive ? "비활성 부품에는 입고할 수 없습니다" : undefined}
