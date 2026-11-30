@@ -209,6 +209,32 @@ def e11_adjust_needs_reason(api: Api, rep: Report):
               "400 INVALID_INPUT, 재고 5", f"{status} {err(body)}, 재고 {q}")
 
 
+def e12_inactive_part(api: Api, rep: Report):
+    """사용 중지(2026-12-01): 중지하면 입고·사용·요청은 409 PART_INACTIVE, 반납·조정은 됨. 다시 사용하면 사용 가능.
+    재고 10 → 사용 3 (7) → 중지 → 입고·사용·요청 거부 → 반납 1 (8) → 조정 -1 (7) → 다시 사용 → 사용 2 (5)."""
+    part = new_part(api, "e12")
+    api.receive(part, 10, f"e2e-{RUN}-e12-in")
+    _, used = api.use(part, 3, f"e2e-{RUN}-e12-use")
+    usage_id = used["data"]["usageId"]
+    sd, bd = api.call("POST", f"/inventory/parts/{part}/deactivate")
+    sr, br = api.receive(part, 1, f"e2e-{RUN}-e12-in2")
+    su, bu = api.use(part, 1, f"e2e-{RUN}-e12-use2")
+    sq, bq = api.call("POST", "/inventory/part-requests", {"partId": part, "quantity": 1})
+    sret, _ = ret(api, usage_id, 1, f"e2e-{RUN}-e12-ret")
+    sadj, _ = adj(api, part, -1, f"e2e-{RUN}-e12-adj")
+    sa, ba = api.call("POST", f"/inventory/parts/{part}/activate")
+    su2, _ = api.use(part, 2, f"e2e-{RUN}-e12-use3")
+    q = api.quantity(part)
+    blocked = [(sr, err(br)), (su, err(bu)), (sq, err(bq))]
+    ok = (sd == 200 and bd["data"]["status"] == "INACTIVE"
+          and all(x == (409, "PART_INACTIVE") for x in blocked)
+          and sret == 201 and sadj == 201
+          and sa == 200 and ba["data"]["status"] == "ACTIVE" and su2 == 201 and q == 5)
+    rep.check("E12 사용 중지 (입고·사용·요청 막힘, 반납·조정 됨, 다시 사용)", ok,
+              "중지 200, 입고·사용·요청 409 PART_INACTIVE, 반납·조정 201, 다시 사용 200 → 사용 201, 재고 5",
+              f"중지 {sd}, 입고·사용·요청 {blocked}, 반납 {sret}, 조정 {sadj}, 다시 사용 {sa} → 사용 {su2}, 재고 {q}")
+
+
 def t13_workorder_down(api: Api, rep: Report):
     """T13: WorkOrder 가 응답하지 않으면 503, 차감하지 않음. 같은 키로 다시 보내도 503 (키가 저장되지 않음)."""
     part = new_part(api, "t13")
@@ -287,6 +313,7 @@ def main():
         e9_return_exceeds(api, rep, part, usage_id)
         e10_adjust(api, rep)
         e11_adjust_needs_reason(api, rep)
+        e12_inactive_part(api, rep)                     # 사용 중지 (2026-12-01)
 
     print("\n" + "=" * 60)
     print(f"결과: {len(rep.rows) - rep.failed} / {len(rep.rows)} 통과")
