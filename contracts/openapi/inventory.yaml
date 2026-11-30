@@ -237,6 +237,67 @@ paths:
         '403': { $ref: '#/components/responses/OrgAccessDenied' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /inventory/parts/{partId}/deactivate:
+    parameters:
+      - { $ref: '#/components/parameters/OrganizationId' }
+      - { $ref: '#/components/parameters/ComplexId' }
+    post:
+      tags: [parts]
+      summary: 사용 중지 (비활성)
+      description: |
+        2026-12-01. ADMIN·TECHNICIAN (되돌리기 activate 는 ADMIN 만). 재고가 남아 있어도 바꿀 수 있다. 비활성이면 입고·사용·요청은 409 PART_INACTIVE, 반납·조정·정보 수정은 된다.
+        상태는 재고 수량이 아니므로 원장에 남기지 않는다. 이미 비활성이면 그대로 200.
+      operationId: deactivatePart
+      parameters:
+        - name: partId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: 바뀐 부품 (이미 그 상태면 그대로)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Part' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OrgAccessDenied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /inventory/parts/{partId}/activate:
+    parameters:
+      - { $ref: '#/components/parameters/OrganizationId' }
+      - { $ref: '#/components/parameters/ComplexId' }
+    post:
+      tags: [parts]
+      summary: 다시 사용 (활성)
+      description: |
+        2026-12-01. ADMIN. 재고 수량은 그대로. 이미 활성이면 그대로 200.
+      operationId: activatePart
+      parameters:
+        - name: partId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: 바뀐 부품 (이미 그 상태면 그대로)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Part' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OrgAccessDenied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /inventory/parts/{partId}:
     parameters:
       - { $ref: '#/components/parameters/OrganizationId' }
@@ -532,7 +593,9 @@ paths:
         '403': { $ref: '#/components/responses/OrgAccessDenied' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: DUPLICATE_SKU (새 부품인데 이미 등록된 SKU)
+          description: |
+            DUPLICATE_SKU : 새 부품인데 이미 등록된 SKU.
+            PART_INACTIVE : 사용 중지된 부품은 요청할 수 없음 (2026-12-01).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
@@ -644,7 +707,8 @@ paths:
       tags: [stock]
       summary: 재고 변동 이력 (원장) 조회
       description: |
-        D12. 호출자 조직의 원장(stock_movement)을 최신순으로 반환한다. ADMIN 만.
+        D12. 호출자 조직의 원장(stock_movement)을 최신순으로 반환한다.
+        ADMIN 은 조직 전체, TECHNICIAN 은 partId 를 줄 때만 (부품별 이력, 2026-12-01). TECHNICIAN 이 partId 없이 부르면 403.
         balanceAfter 는 저장값이 아니라 같은 부품의 원장을 시간 순으로 더한 값이다 (재고 = 원장의 합).
       operationId: listMovements
       parameters:
@@ -772,6 +836,7 @@ paths:
             INSUFFICIENT_STOCK         : 재고 부족
             IDEMPOTENCY_KEY_REUSE      : 같은 operationKey 로 다른 내용
             WORK_ORDER_NOT_IN_PROGRESS : 작업이 진행 중(IN_PROGRESS)이 아님
+            PART_INACTIVE              : 사용 중지된 부품 (2026-12-01)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
