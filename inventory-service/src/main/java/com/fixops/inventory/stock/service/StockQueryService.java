@@ -42,8 +42,9 @@ public class StockQueryService {
      *
      * @param partId 주면 그 부품 하나만 (부품 목록에서 SKU·부품명을 눌렀을 때). null 이면 전체
      * @param type   RECEIPT / USAGE / STOCK_RETURN / ADJUSTMENT. null 이면 전체
+     * @param q      SKU 나 부품명에 이 글자가 들어간 것만 (대소문자 무시). null·빈칸이면 전체
      */
-    public PageResult<MovementResult> movements(long organizationId, Long partId, String type, int page, int size) {
+    public PageResult<MovementResult> movements(long organizationId, Long partId, String type, String q, int page, int size) {
         if (type != null && !MOVEMENT_TYPES.contains(type)) {
             throw new IllegalArgumentException("type 은 RECEIPT, USAGE, STOCK_RETURN, ADJUSTMENT 중 하나여야 합니다.");
         }
@@ -62,11 +63,22 @@ public class StockQueryService {
             inner.append(" AND m.part_id = ?");
             args.add(partId);
         }
-        String from = " FROM (" + inner + ") m JOIN part p ON p.id = m.part_id"
-                + (type != null ? " WHERE m.movement_type = ?" : "");
+        // 구분·검색은 그 시점 재고를 계산한 뒤(바깥)에 건다. 검색도 안쪽에서 거르면 다른 부품 기록은 원래 빠지므로
+        // 결과는 같지만, 구분 필터와 같은 자리에 모아 둔다
+        List<String> where = new ArrayList<>();
         if (type != null) {
+            where.add("m.movement_type = ?");
             args.add(type);
         }
+        if (q != null && !q.isBlank()) {
+            // % 와 _ 는 LIKE 의 특수 문자라 글자 그대로 찾도록 \ 를 붙인다
+            String like = "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            where.add("(p.sku ILIKE ? ESCAPE '\\' OR p.name ILIKE ? ESCAPE '\\')");
+            args.add(like);
+            args.add(like);
+        }
+        String from = " FROM (" + inner + ") m JOIN part p ON p.id = m.part_id"
+                + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where));
 
         Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class, args.toArray());
 
@@ -115,12 +127,15 @@ public class StockQueryService {
         pageArgs.add(size);
         pageArgs.add((long) page * size);
         List<UsageHistoryResult> content = jdbc.query(
-                "SELECT u.id, u.work_order_id, u.part_id, p.sku, p.name, u.quantity, u.status, m.created_by, u.created_at"
+                "SELECT u.id, u.work_order_id, u.part_id, p.sku, p.name, u.quantity, u.status, m.created_by, u.created_at, "
+                        + "(SELECT COALESCE(SUM(r.quantity_delta), 0) FROM stock_movement r "
+                        + " WHERE r.usage_id = u.id AND r.movement_type = 'STOCK_RETURN') AS returned"   // D14 반납 합계
                         + from + " ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new UsageHistoryResult(
                         rs.getLong("id"), rs.getLong("work_order_id"), rs.getLong("part_id"), rs.getString("sku"),
                         rs.getString("name"), rs.getInt("quantity"), rs.getString("status"),
-                        nullableLong(rs, "created_by"), toInstant(rs.getObject("created_at", OffsetDateTime.class))),
+                        nullableLong(rs, "created_by"), toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        rs.getInt("returned")),
                 pageArgs.toArray());
 
         return new PageResult<>(content, page, size, total == null ? 0 : total);

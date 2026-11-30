@@ -7,6 +7,8 @@ import com.fixops.inventory.part.exception.PartInactiveException;
 import com.fixops.inventory.part.exception.PartNotFoundException;
 import com.fixops.inventory.request.exception.PartRequestAlreadyDecidedException;
 import com.fixops.inventory.request.exception.PartRequestNotFoundException;
+import com.fixops.inventory.stock.exception.ReturnExceedsUsageException;
+import com.fixops.inventory.stock.exception.UsageNotFoundException;
 import com.fixops.inventory.stock.exception.IdempotencyKeyReuseException;
 import com.fixops.inventory.stock.exception.InsufficientStockException;
 import com.fixops.inventory.stock.exception.StockNotFoundException;
@@ -70,9 +72,15 @@ public class GlobalExceptionHandler {
 
     // 404: 부품 없음, 재고 행 없음, 작업 없음 (예외 여러 개를 한 메서드에서 처리)
     @ExceptionHandler({PartNotFoundException.class, StockNotFoundException.class, WorkOrderNotFoundException.class,
-            PartRequestNotFoundException.class})
+            PartRequestNotFoundException.class, UsageNotFoundException.class})
     public ResponseEntity<ErrorResponse> handleNotFound(RuntimeException e) {
         return respond(ErrorCode.RESOURCE_NOT_FOUND, null, e);
+    }
+
+    // 409: 사용한 수량보다 많이 반납 (D14)
+    @ExceptionHandler(ReturnExceedsUsageException.class)
+    public ResponseEntity<ErrorResponse> handleReturnExceeds(ReturnExceedsUsageException e) {
+        return respond(ErrorCode.RETURN_QUANTITY_EXCEEDED, null, e);
     }
 
     // 409: 재고 부족
