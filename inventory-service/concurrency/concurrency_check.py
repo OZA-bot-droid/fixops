@@ -39,8 +39,13 @@ class Api:
     """D13: 헤더(X-Member-Id 등) 대신 로그인 JWT + ?organizationId=&complexId= 로 보낸다.
     서버가 Member 에 "이 토큰의 주인이 이 조직의 ADMIN 인가"를 확인한다 (화면과 같은 방식)."""
 
-    def __init__(self, base_url: str, token: str, org_id: int, complex_id: int | None = None):
+    def __init__(self, base_url: str, token: str, org_id: int, complex_id: int | None = None,
+                 work_order_id: int = 811):
         self.base = base_url.rstrip("/")
+        # 부품 사용에 쓸 작업지시 번호 (D15: --work-order-id 로 바꿀 수 있게)
+        #   가짜 WorkOrder: 아무 번호나 "진행 중" (9001·9004·9503 제외). 기본 811 은 시험용으로 정한 번호
+        #   실제 WorkOrder: 내 조직의 진행 중(IN_PROGRESS) 작업지시 번호를 넘겨야 한다
+        self.work_order_id = work_order_id
         token = token.removeprefix("Bearer ").strip()
         self.headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         self.scope = f"organizationId={org_id}" + (f"&complexId={complex_id}" if complex_id else "")
@@ -76,9 +81,12 @@ class Api:
         return self.call("POST", "/inventory/receipts",
                          {"partId": part_id, "quantity": qty, "operationKey": key}, key=key)
 
-    def use(self, part_id: int, qty: int, key: str, work_order_id: int = 811):
+    def use(self, part_id: int, qty: int, key: str, work_order_id: int | None = None):
+        """부품 사용. work_order_id 를 안 넘기면 실행할 때 고른 번호(--work-order-id)를 쓴다.
+        파이썬은 같은 이름 함수를 여러 개 둘 수 없어서(오버로딩 없음), 번호는 기본값·인자로 바꾼다."""
+        wo = work_order_id if work_order_id is not None else self.work_order_id
         return self.call("POST", "/inventory/usages",
-                         {"workOrderId": work_order_id, "partId": part_id, "quantity": qty,
+                         {"workOrderId": wo, "partId": part_id, "quantity": qty,
                           "operationKey": key}, key=key)
 
     def quantity(self, part_id: int) -> int:
@@ -230,11 +238,26 @@ def preflight(api: Api):
     part = api.create_part("pre")
     api.receive(part, 1, f"cc-{RUN}-pre-in")
     status, body = api.use(part, 1, f"cc-{RUN}-pre-use")
-    if status == 503:
-        raise SystemExit("부품 사용이 503 입니다. 가짜 WorkOrder 가 꺼져 있습니다.\n"
-                         '  PowerShell:  $env:WORKORDER_FAKE="true"; python scripts/dev.py run inventory')
+    explain_usage_failure(api, status, body)
     if status != 201:
         raise SystemExit(f"부품 사용 사전 확인 실패 ({status}): {body}")
+
+
+def explain_usage_failure(api: Api, status: int, body) -> None:
+    """부품 사용 사전 확인이 실패했을 때 원인을 알려 준다 (가짜·실제 WorkOrder 둘 다)."""
+    code = (body.get("error") or {}).get("code") if isinstance(body, dict) else None
+    wo = api.work_order_id
+    if status == 503:
+        raise SystemExit(
+            f"부품 사용이 503 입니다. 작업지시 {wo} 를 확인할 WorkOrder 에 연결할 수 없습니다.\n"
+            '  가짜로 시험:  $env:WORKORDER_FAKE="true"; python scripts/dev.py run inventory\n'
+            "  실제로 시험:  WorkOrder(8083) 가 떠 있는지 확인")
+    if status == 404:
+        raise SystemExit(f"작업지시 {wo} 가 없거나 다른 조직 것입니다 (404). --work-order-id 를 확인하세요.")
+    if status == 409 and code == "WORK_ORDER_NOT_IN_PROGRESS":
+        raise SystemExit(f"작업지시 {wo} 가 진행 중(IN_PROGRESS)이 아닙니다. 작업을 시작한 작업지시 번호를 넘기세요.")
+    if status == 403:
+        raise SystemExit(f"작업지시 {wo} 에 부품을 쓸 권한이 없습니다 (403). ADMIN 토큰인지 확인하세요.")
 
 
 def main():
@@ -248,10 +271,12 @@ def main():
     ap.add_argument("--org-id", type=int, required=True, help="상단에서 고른 조직 번호")
     ap.add_argument("--complex-id", type=int, default=None, help="BUILDING 조직이면 단지 번호 (FACTORY 면 생략)")
     ap.add_argument("-n", type=int, default=20, help="한 시나리오에서 동시에 보낼 요청 수")
+    ap.add_argument("--work-order-id", type=int, default=811,
+                    help="부품 사용에 쓸 작업지시 번호 (가짜면 아무 번호, 실제면 진행 중인 작업지시)")
     args = ap.parse_args()
 
-    api = Api(args.base_url, args.token, args.org_id, args.complex_id)
-    print(f"대상: {api.base}  /  동시 요청: {args.n}건  /  실행 번호: {RUN}")
+    api = Api(args.base_url, args.token, args.org_id, args.complex_id, args.work_order_id)
+    print(f"대상: {api.base}  /  동시 요청: {args.n}건  /  작업지시: {api.work_order_id}  /  실행 번호: {RUN}")
     preflight(api)
 
     rep = Report()

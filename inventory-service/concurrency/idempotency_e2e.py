@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True   # 같은 폴더에 __pycache__ 를 만들지 않는다
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from concurrency_check import Api, Report, codes, fire_together   # noqa: E402  같은 폴더의 도우미를 다시 쓴다
+from concurrency_check import Api, Report, codes, explain_usage_failure, fire_together   # noqa: E402  같은 폴더의 도우미를 다시 쓴다
 
 RUN = str(int(time.time() * 1000))
 
@@ -241,6 +241,16 @@ def preflight(api: Api):
         raise SystemExit(hints.get(status, f"부품 목록 조회가 {status} 입니다: {body}"))
 
 
+def preflight_usage(api: Api):
+    """부품 사용이 되는지 먼저 확인한다 (작업지시 번호가 맞는지, WorkOrder 에 연결되는지)."""
+    part = new_part(api, "pre")
+    api.receive(part, 1, f"e2e-{RUN}-pre-in")
+    status, body = api.use(part, 1, f"e2e-{RUN}-pre-use")
+    explain_usage_failure(api, status, body)
+    if status != 201:
+        raise SystemExit(f"부품 사용 사전 확인 실패 ({status}): {body}")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -250,13 +260,17 @@ def main():
     ap.add_argument("--token", required=True, help="ADMIN 계정의 로그인 JWT")
     ap.add_argument("--org-id", type=int, required=True)
     ap.add_argument("--complex-id", type=int, default=None, help="BUILDING 조직이면 단지 번호")
+    ap.add_argument("--work-order-id", type=int, default=811,
+                    help="부품 사용에 쓸 작업지시 번호 (가짜면 아무 번호, 실제면 진행 중인 작업지시)")
     ap.add_argument("--workorder-down", action="store_true",
                     help="T13 만 확인 (inventory 를 가짜 없이 실행하고 WorkOrder 를 끈 상태)")
     args = ap.parse_args()
 
-    api = Api(args.base_url, args.token, args.org_id, args.complex_id)
-    print(f"대상: {api.base}  /  실행 번호: {RUN}")
+    api = Api(args.base_url, args.token, args.org_id, args.complex_id, args.work_order_id)
+    print(f"대상: {api.base}  /  작업지시: {api.work_order_id}  /  실행 번호: {RUN}")
     preflight(api)
+    if not args.workorder_down:
+        preflight_usage(api)
 
     rep = Report()
     if args.workorder_down:
