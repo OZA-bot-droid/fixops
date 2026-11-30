@@ -28,11 +28,14 @@ public class AssetService {
     private final AssetRepository assets;
     private final AssetCategoryRepository categories;
     private final LocationRepository locations;
+    private final AssetCategoryInitializationService categoryInitialization;
 
-    public AssetService(AssetRepository assets, AssetCategoryRepository categories, LocationRepository locations) {
+    public AssetService(AssetRepository assets, AssetCategoryRepository categories, LocationRepository locations,
+                        AssetCategoryInitializationService categoryInitialization) {
         this.assets = assets;
         this.categories = categories;
         this.locations = locations;
+        this.categoryInitialization = categoryInitialization;
     }
 
     public List<AssetResponse> list(Long organizationId, Long complexId) {
@@ -42,7 +45,10 @@ public class AssetService {
         return result.stream().map(AssetResponse::from).toList();
     }
 
+    @Transactional
     public List<AssetCategoryResponse> categories(Long organizationId, IndustryType industryType) {
+        // First category lookup also repairs organizations created after the database migration ran.
+        categoryInitialization.initialize(organizationId, industryType);
         return categories.findAllByOrganizationIdAndIndustryTypeOrderByName(organizationId, industryType).stream()
                 .map(AssetCategoryResponse::from).toList();
     }

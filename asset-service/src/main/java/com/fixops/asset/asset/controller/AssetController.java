@@ -54,8 +54,10 @@ public class AssetController {
     public List<AssetCategoryResponse> categories(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @RequestParam @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
             @RequestParam IndustryType industryType) {
-        authorization.requireRead(bearer, organizationId, null);
+        // 공동주택은 Member가 단지 관리 범위까지 확인하므로 선택된 complexId를 전달한다.
+        authorization.requireRead(bearer, organizationId, complexId);
         return assets.categories(organizationId, industryType);
     }
 
