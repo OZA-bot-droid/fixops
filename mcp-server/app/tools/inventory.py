@@ -43,6 +43,15 @@ def _delegated_headers() -> dict[str, str] | None:
     ⏳ 미정 — 빈 자리. 서비스 신원 + 위임 컨텍스트를 어떤 형식으로 넘길지(위임 JWT? 서명된 헤더?)는
        팀장님(MCP 보안 담당)·하진철님과 정한 뒤 이 함수 하나만 채운다. 도구 3개는 고치지 않는다.
 
+    채울 때 함께 넘겨야 하는 것 (2026-11-27 Inventory 인증 변경, Asset 과 같은 방식):
+      1) 헤더  Authorization: Bearer <사용자를 대신하는 JWT>
+      2) 쿼리  ?organizationId=<조직>  (+ BUILDING 조직이면 &complexId=<단지>)
+         → Inventory 는 이 둘을 Member(/internal/authorization/check)에 보내 "이 사람이 이 조직의 ADMIN/TECHNICIAN 인지" 확인한다.
+           organizationId 가 없으면 400, 토큰이 없으면 401 이다.
+      그래서 헤더만으로는 부족하다. 조직·단지 번호도 도구 입력이 아니라 위임 컨텍스트에서 꺼내
+      _call() 의 params 에 합쳐야 한다 (예: 이 함수가 headers 와 scope 를 함께 돌려주게 바꾸기).
+      예전 방식(X-Member-Id, X-User-Role, X-Org-Id 헤더)은 Inventory 가 더 이상 읽지 않는다.
+
     지금은 항상 None 을 돌려준다 → 모든 도구가 UNAUTHENTICATED 로 거부한다.
     "정보가 없으니 아무 단지로 일단 조회"는 절대 하지 않는다 (남의 단지 재고가 보일 수 있다).
 
