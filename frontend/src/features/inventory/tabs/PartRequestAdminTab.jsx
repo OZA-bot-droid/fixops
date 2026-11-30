@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../../components/ui";
-import { decidePartRequest, inventoryErrorMessage, listPartRequests } from "../inventoryApi";
-import { Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
+import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage } from "../inventoryApi";
+import { Pagination, Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
 import { RequestImageThumbs } from "../inventoryImages";
-import useLoad from "./useLoad";
+import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 
 /**
  * ADMIN · 부품 요청 관리
@@ -17,8 +17,10 @@ export default function PartRequestAdminTab({ onNavigate }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [rejecting, setRejecting] = useState(null);   // 반려 사유를 입력할 요청
-  const { loading, data, reload } = useLoad(() => listPartRequests({ status }), [status]);
-  const rows = data || [];
+  const [page, setPage, fixEmpty] = usePage(status);   // 상태 필터를 바꾸면 1쪽부터
+  const { loading, data, reload } = useLoad((signal) => listPartRequestsPage({ status, page, size: PAGE_SIZE }, signal), [status, page]);
+  useEffect(() => fixEmpty(data), [data, fixEmpty]);   // 승인·반려로 이 쪽이 비면 앞 쪽으로
+  const rows = data?.items || [];
 
   async function decide(req, approve, rejectReason) {
     setError(""); setNotice("");
@@ -54,7 +56,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
         </>}
         {r.status === "APPROVED" && (
           <Button className="min-h-8 px-3 text-[12px]" variant="secondary"
-            onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity })}>
+            onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
+              // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다
+              image: r.images?.[0] ? { requestId: r.requestId, imageId: r.images[0].imageId, fileName: r.images[0].fileName } : null })}>
             입고 등록 →
           </Button>
         )}
@@ -74,6 +78,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
       <Card className="p-3">
         {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
           : <Table columns={columns} rows={rows} rowKey={(r) => r.requestId} empty="해당하는 요청이 없습니다." />}
+        {!loading && data && <Pagination page={page} size={PAGE_SIZE} total={data.total} onChange={setPage} />}
       </Card>
       {rejecting && <RejectModal request={rejecting} onClose={() => setRejecting(null)} onSubmit={(reason) => decide(rejecting, false, reason)} />}
     </>

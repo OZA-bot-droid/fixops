@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock } from "../inventoryApi";
-import { ImagePicker } from "../inventoryImages";
+import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, uploadPartImage } from "../inventoryApi";
+import { ImagePicker, PartImage, usePrefillRequestImage } from "../inventoryImages";
 import useLoad from "./useLoad";
 
 /**
  * ADMIN · 부품 등록·입고 (Figma 25)
  *   신규 부품: POST /inventory/parts → (입고 수량이 있으면) POST /inventory/receipts
  *   기존 부품: POST /inventory/receipts
- *   부품 사진: 신규 등록할 때만 1장 (선택). 부품과 같은 요청(multipart)으로 저장한다
+ *   부품 사진 (선택, 1장)
+ *     신규 부품: 부품과 같은 요청(multipart)으로 저장
+ *     기존 부품: 입고 전에 PUT /inventory/parts/{id}/image 로 넣거나 바꾼다 (있던 사진은 새 사진으로 바뀜)
+ *   부품 요청 관리의 [입고 등록 →] 으로 오면 요청에 첨부된 사진을 사진칸으로 불러온다 (필요 없으면 × 로 뺀다)
  * 멱등 키는 폼마다 하나. 실패 후 다시 저장하면 같은 키로 재시도, 성공하면 새 키.
  */
 export default function PartReceiveTab({ prefill }) {
@@ -57,6 +60,8 @@ function NewPartForm({ onDone, prefill }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const fromRequest = !!(prefill && !prefill.partId && prefill.image);
+  usePrefillRequestImage(prefill && !prefill.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
     e.preventDefault();
@@ -90,22 +95,27 @@ function NewPartForm({ onDone, prefill }) {
         <Field label="최초 입고 수량" type="number" min="0" value={form.initialQuantity} onChange={set("initialQuantity")} hint="0이면 등록만 합니다" />
       </div>
       <ImagePicker files={images} onChange={setImages} onError={setError} disabled={saving}
-        label="부품 사진 (선택, 1장)" hint="부품 모양이나 라벨 사진을 붙이면 기술자가 찾기 쉽습니다." />
+        label="부품 사진 (선택, 1장)"
+        hint={fromRequest && images.length ? "부품 요청에 첨부된 사진을 불러왔습니다. 필요 없으면 × 로 빼세요." : "부품 모양이나 라벨 사진을 붙이면 기술자가 찾기 쉽습니다."} />
       <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : "저장 및 계속"}</Button></div>
     </form>
   );
 }
 
 function ExistingReceiptForm({ onDone, prefill }) {
-  const { data } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
+  const { data, reload } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const parts = data?.content || [];
   const [form, setForm] = useState(() => prefill?.partId
     ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}` }
     : { partId: "", quantity: 1, note: "" });
   const [key, setKey] = useState(() => newOperationKey("receipt"));
+  const [images, setImages] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const selected = parts.find((p) => String(p.id) === form.partId);
+  const fromRequest = !!(prefill?.partId && prefill.image);
+  usePrefillRequestImage(prefill?.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
     e.preventDefault();
@@ -113,10 +123,14 @@ function ExistingReceiptForm({ onDone, prefill }) {
     if (!form.partId || Number(form.quantity) < 1) return setError("부품과 입고 수량을 확인해 주세요.");
     setSaving(true);
     try {
+      // 사진을 먼저 넣는다. 사진은 "바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
+      if (images[0]) await uploadPartImage(Number(form.partId), images[0]);
       const r = await receiveStock({ partId: Number(form.partId), quantity: Number(form.quantity), note: form.note }, key);
-      onDone(`입고했습니다. 현재 재고 ${r.remainingQuantity}`);
+      onDone(`입고했습니다. 현재 재고 ${r.remainingQuantity}${images[0] ? " (부품 사진 저장)" : ""}`);
       setForm({ partId: "", quantity: 1, note: "" });
+      setImages([]);
       setKey(newOperationKey("receipt"));
+      if (images[0]) reload();   // 부품 목록의 hasImage 새로 고침
     } catch (err) {
       setError(inventoryErrorMessage(err));
     } finally {
@@ -133,6 +147,17 @@ function ExistingReceiptForm({ onDone, prefill }) {
       </Field>
       <Field label="입고 수량" type="number" min="1" value={form.quantity} onChange={set("quantity")} />
       <Field label="메모" placeholder="예: 11월 정기 입고" value={form.note} onChange={set("note")} />
+      {selected?.hasImage && (
+        <div className="flex items-center gap-3 rounded-xl bg-fixops-background p-3">
+          <PartImage part={selected} className="h-14 w-14" />
+          <p className="text-[12px] text-fixops-muted">지금 부품 사진입니다. 아래에 새 사진을 넣으면 이 사진이 바뀝니다.</p>
+        </div>
+      )}
+      <ImagePicker files={images} onChange={setImages} onError={setError} disabled={saving || !form.partId}
+        label={selected?.hasImage ? "부품 사진 바꾸기 (선택, 1장)" : "부품 사진 (선택, 1장)"}
+        hint={!form.partId ? "부품을 먼저 선택하세요."
+          : fromRequest && images.length ? "부품 요청에 첨부된 사진을 불러왔습니다. 저장하면 부품 사진으로 저장됩니다. 필요 없으면 × 로 빼세요."
+          : "부품 모양이나 라벨 사진을 붙이면 기술자가 찾기 쉽습니다."} />
       <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : "입고 등록"}</Button></div>
     </form>
   );

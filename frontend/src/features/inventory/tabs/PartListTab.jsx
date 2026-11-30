@@ -3,7 +3,8 @@ import { Alert, Button, Card } from "../../../components/ui";
 import { listParts } from "../inventoryApi";
 import { Pagination, Pills, StockBadge, Table } from "../inventoryUi";
 import PartHistoryPanel from "./PartHistoryPanel";
-import { PartCover, PartImage } from "../inventoryImages";
+import { PartImage } from "../inventoryImages";
+import PartGrid, { VIEW_OPTIONS, useViewMode } from "./PartGrid";
 import useLoad from "./useLoad";
 
 /**
@@ -27,8 +28,7 @@ export default function PartListTab({ onNavigate }) {
   const filter = (setter) => (v) => { setter(v); setPage(0); };
   const goPage = (n) => { setPage(n); top.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const [selected, setSelected] = useState(null);   // 이력을 볼 부품
-  const [view, setView] = useState(() => readView()); // "card" | "table" (마지막으로 고른 방식을 기억)
-  const changeView = (v) => { setView(v); saveView(v); };
+  const [view, changeView] = useViewMode("fixops.inventory.partView");   // "card" | "table" (마지막으로 고른 방식을 기억)
   const { loading, error, data, reload } = useLoad((signal) => listParts({ q, status, lowStockOnly, page, size: PAGE_SIZE }, signal), [q, status, lowStockOnly, page]);
   const parts = data?.content || [];
 
@@ -52,7 +52,7 @@ export default function PartListTab({ onNavigate }) {
           <div className="grid flex-1 gap-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-[14px] font-semibold">전체 항목 <span className="text-fixops-muted">{data ? data.totalElements : ""}</span></p>
-              <Pills value={view} onChange={changeView} options={[{ value: "card", label: "카드" }, { value: "table", label: "표" }]} />
+              <Pills value={view} onChange={changeView} options={VIEW_OPTIONS} />
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <input value={q} onChange={(e) => filter(setQ)(e.target.value)} placeholder="⌕ SKU, 부품명 검색"
@@ -84,52 +84,6 @@ export default function PartListTab({ onNavigate }) {
       {!selected && <p className="mt-3 text-[12px] text-fixops-muted">{view === "card" ? "카드를" : "SKU 또는 부품명을"} 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다.</p>}
     </>
   );
-}
-
-/**
- * 카드 격자 (쇼핑몰 검색 결과 형식)
- *   휴대폰 2칸 → 작은 태블릿 3칸 → 태블릿 4칸 → PC 5칸 (한 쪽 20개 = PC 에서 5 × 4)
- *   카드: [사진] → SKU → 부품명(2줄까지) → 현재 재고(크게) → 안전 재고 → 상태·분류 배지
- */
-function PartGrid({ parts, onOpen }) {
-  if (!parts.length) return <p className="p-8 text-center text-fixops-muted">조건에 맞는 부품이 없습니다.</p>;
-  return (
-    <ul className="grid grid-cols-2 gap-3 p-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {parts.map((p) => {
-        const low = p.status === "ACTIVE" && p.quantity < p.safetyStock;
-        return (
-          <li key={p.id}>
-            <button type="button" onClick={() => onOpen(p)} title="재고 변동 이력 보기"
-              className={`group flex h-full w-full flex-col overflow-hidden rounded-xl border bg-white text-left transition hover:-translate-y-0.5 hover:shadow-md ${p.status === "INACTIVE" ? "opacity-60" : ""} ${low ? "border-amber-200" : "border-fixops-border"}`}>
-              <PartCover part={p} />
-              <div className="flex flex-1 flex-col gap-1 p-3">
-                <p className="text-[11px] font-semibold text-fixops-muted">{p.sku}</p>
-                <p className="line-clamp-2 min-h-[2.5em] text-[13px] font-medium leading-[1.25] group-hover:text-fixops-primary">{p.name}</p>
-                <p className="mt-1 text-[18px] font-bold leading-none">
-                  {p.quantity.toLocaleString()}<span className="ml-1 text-[12px] font-semibold text-fixops-muted">{p.unit || "EA"}</span>
-                </p>
-                <p className={`text-[11px] ${low ? "font-semibold text-amber-700" : "text-fixops-muted"}`}>
-                  안전 재고 {p.safetyStock}{low && ` · ${p.safetyStock - p.quantity}개 부족`}
-                </p>
-                <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                  <StockBadge part={p} />
-                  {p.category && <span className="rounded-full bg-fixops-background px-2.5 py-1 text-[11px] text-fixops-muted">{p.category}</span>}
-                </div>
-              </div>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-// 보기 방식 기억 (브라우저 저장소. 못 쓰는 환경이면 기본값 "카드")
-function readView() {
-  try { return localStorage.getItem("fixops.inventory.partView") === "table" ? "table" : "card"; } catch { return "card"; }
-}
-function saveView(v) {
-  try { localStorage.setItem("fixops.inventory.partView", v); } catch { /* 저장 못 해도 화면은 동작 */ }
 }
 
 /** 표 안의 클릭 가능한 글자 (밑줄 → 이력 열기) */
