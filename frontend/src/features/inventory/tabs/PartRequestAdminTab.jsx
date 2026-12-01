@@ -51,11 +51,11 @@ export default function PartRequestAdminTab({ onNavigate }) {
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
-          <Button className="min-h-8 px-3 text-[12px]" onClick={() => decide(r, true)}>승인</Button>
-          <Button className="min-h-8 px-3 text-[12px]" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
+          <Button size="sm" onClick={() => decide(r, true)}>승인</Button>
+          <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
         </>}
         {r.status === "APPROVED" && (
-          <Button className="min-h-8 px-3 text-[12px]" variant="secondary"
+          <Button size="sm" variant="secondary"
             onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
               // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다
               image: r.images?.[0] ? { requestId: r.requestId, imageId: r.images[0].imageId, fileName: r.images[0].fileName } : null })}>

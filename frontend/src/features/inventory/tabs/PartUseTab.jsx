@@ -64,14 +64,14 @@ export default function PartUseTab({ onNavigate }) {
     ) },
     { key: "quantity", label: "재고", render: (p) => <span><b>{p.quantity}</b> <span className="text-fixops-muted">{p.unit || ""}</span></span> },
     { key: "status", label: "상태", render: (p) => <StockBadge part={p} /> },
-    { key: "actions", label: "", className: "text-right", render: (p) => <div className="flex justify-end gap-2">{actionButtons(p, "px-3")}</div> },
+    { key: "actions", label: "", className: "text-right", render: (p) => <div className="flex justify-end gap-2">{actionButtons(p)}</div> },
   ];
   // [사용] [요청] — 표의 줄 끝과 카드 맨 아래에서 같이 쓴다
-  function actionButtons(p, size) {
+  function actionButtons(p, compact = false) {
     return (
       <>
-        <Button className={`min-h-8 min-w-0 flex-1 whitespace-nowrap ${size} text-[12px]`} disabled={p.quantity === 0} onClick={() => setUsePart(p)}>사용</Button>
-        <Button className={`min-h-8 min-w-0 flex-1 whitespace-nowrap ${size} text-[12px]`} variant={isShort(p) ? "primary" : "secondary"}
+        <Button size={compact ? "none" : "sm"} className={`min-w-0 flex-1 whitespace-nowrap ${compact ? "min-h-9 px-1 text-xs" : ""}`} disabled={p.quantity === 0} onClick={() => setUsePart(p)}>사용</Button>
+        <Button size={compact ? "none" : "sm"} className={`min-w-0 flex-1 whitespace-nowrap ${compact ? "min-h-9 px-1 text-xs" : ""}`} variant={isShort(p) ? "primary" : "secondary"}
           onClick={() => onNavigate("request", { partId: p.id, partName: `${p.sku} · ${p.name}`, quantity: Math.max(p.safetyStock - p.quantity, 1) })}>
           요청
         </Button>
@@ -85,7 +85,7 @@ export default function PartUseTab({ onNavigate }) {
     { key: "quantity", label: "수량", render: (u) => <UsedQuantity usage={u} /> },
     { key: "occurredAt", label: "시각", render: (u) => formatTime(u.occurredAt) },
     { key: "actions", label: "", className: "text-right", render: (u) => canReturn(u)
-      ? <Button variant="secondary" className="min-h-8 px-3 text-[12px]" onClick={() => setReturning(u)}>반납</Button> : null },
+      ? <Button variant="secondary" size="sm" onClick={() => setReturning(u)}>반납</Button> : null },
   ];
 
   return (
@@ -120,7 +120,7 @@ export default function PartUseTab({ onNavigate }) {
         </div>
         {parts.error && <Alert tone="error">{parts.error}</Alert>}
         {parts.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-          : view === "card" ? <PartGrid parts={pageItems} onOpen={setSelected} actions={(p) => actionButtons(p, "px-1")} />
+          : view === "card" ? <PartGrid parts={pageItems} onOpen={setSelected} actions={(p) => actionButtons(p, true)} />
           : <Table columns={columns} rows={pageItems} rowKey={(p) => p.id} empty="조건에 맞는 부품이 없습니다." />}
         {!parts.loading && <Pagination page={shownPage} size={PAGE_SIZE} total={list.length} onChange={goPage} />}
         <p className="mt-3 text-[12px] text-fixops-muted">SKU·부품명(카드는 사진)을 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다. 재고가 없거나 부족하면 [요청]으로 관리자에게 부품을 요청하세요.</p>

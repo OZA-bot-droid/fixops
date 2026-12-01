@@ -28,7 +28,7 @@ export default function UsageByWorkOrderTab() {
     { key: "memberName", label: "사용자" },
     { key: "occurredAt", label: "사용 시각", render: (u) => formatTime(u.occurredAt) },
     { key: "actions", label: "", className: "text-right", render: (u) => canReturn(u)
-      ? <Button variant="secondary" className="min-h-8 px-3 text-[12px]" onClick={() => setReturning(u)}>반납</Button> : null },
+      ? <Button variant="secondary" size="sm" onClick={() => setReturning(u)}>반납</Button> : null },
   ];
 
   return (

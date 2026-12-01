@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Field, CustomSelect } from "../../components/ui";
 
 import {
   getRagDocuments,
@@ -7,6 +8,11 @@ import {
   reindexRagDocument,
   updateRagDocumentVisibility,
 } from "./chatApi";
+
+const VISIBILITY_OPTIONS = [
+  { value: "RESTRICTED", label: "비공개" },
+  { value: "COMPLEX", label: "공개" },
+];
 
 // FixOps 공통 오류 응답 메시지 추출
 function getErrorMessage(error, fallback) {
@@ -375,29 +381,15 @@ export default function RagDocumentPanel({
           />
 
           <div className="space-y-2">
-              <label
-                htmlFor="ai-document-visibility"
-                className="block text-sm font-semibold text-fixops-text"
-              >
-                AI 검색 공개 범위
-              </label>
-
-              <select
+              <Field
                 id="ai-document-visibility"
+                label="AI 검색 공개 범위"
+                as="select"
                 value={visibility}
-                onChange={(event) =>
-                  setVisibility(event.target.value)
-                }
+                onChange={event => setVisibility(event.target.value)}
                 disabled={busy || !validScope}
-                className="w-full rounded-lg border border-fixops-border bg-white p-3 text-sm text-fixops-text"
-              >
-                <option value="RESTRICTED">
-                  비공개
-                </option>
-                <option value="COMPLEX">
-                  공개
-                </option>
-              </select>
+                options={VISIBILITY_OPTIONS}
+              />
 
               <p className="text-xs text-fixops-muted">
                 {visibility === "COMPLEX"
@@ -407,13 +399,12 @@ export default function RagDocumentPanel({
             </div>
 
           <div className="flex justify-end">
-            <button
+            <Button variant="primary" size="md"
               type="submit"
               disabled={!file || !validScope || busy}
-              className="min-h-10 rounded-lg bg-[#3169F5] px-6 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {uploading ? "업로드 중..." : "PDF 업로드"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -472,26 +463,23 @@ export default function RagDocumentPanel({
 
                   {canManage && (
                       <div className="mt-3 flex items-center gap-2">
-                        <select
-                          aria-label={`${document.filename} 공개 범위`}
-                          value={
-                            visibilityDrafts[document.document_id] ??
-                            document.visibility
-                          }
-                          onChange={(event) =>
-                            setVisibilityDrafts((previous) => ({
-                              ...previous,
-                              [document.document_id]: event.target.value,
-                            }))
-                          }
-                          disabled={busy || !validScope}
-                          className="min-w-0 flex-1 rounded-md border border-fixops-border bg-white px-3 py-2 text-xs"
-                        >
-                          <option value="RESTRICTED">비공개</option>
-                          <option value="COMPLEX">공개</option>
-                        </select>
+                        <div className="min-w-0 flex-1">
+                          <CustomSelect
+                            label={`${document.filename} 공개 범위`}
+                            variant="compact"
+                            value={visibilityDrafts[document.document_id] ?? document.visibility}
+                            options={VISIBILITY_OPTIONS}
+                            disabled={busy || !validScope}
+                            onValueChange={value =>
+                              setVisibilityDrafts(previous => ({
+                                ...previous,
+                                [document.document_id]: value,
+                              }))
+                            }
+                          />
+                        </div>
 
-                        <button
+                        <Button variant="primary" size="sm"
                           type="button"
                           onClick={() => handleVisibilityChange(document)}
                           disabled={
@@ -500,41 +488,38 @@ export default function RagDocumentPanel({
                             (visibilityDrafts[document.document_id] ??
                               document.visibility) === document.visibility
                           }
-                          className="rounded-md bg-[#3169F5] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
                         >
                           {processingId === document.document_id &&
                           processingType === "visibility"
                             ? "변경 중..."
                             : "변경"}
-                        </button>
+                        </Button>
                       </div>
                     )}
 
                   {canManage && (
                     <div className="mt-3 flex justify-end gap-2">
-                      <button
+                      <Button variant="secondary" size="sm"
                         type="button"
                         disabled={busy || !validScope}
                         onClick={() => handleReindex(document)}
-                        className="rounded-md border border-fixops-border bg-white px-3 py-2 text-xs font-semibold text-fixops-text disabled:opacity-50"
                       >
                         {processing &&
                         processingType === "reindex"
                           ? "재색인 중..."
                           : "재색인"}
-                      </button>
+                      </Button>
 
-                      <button
+                      <Button variant="danger" size="sm"
                         type="button"
                         disabled={busy || !validScope}
                         onClick={() => handleDelete(document)}
-                        className="rounded-md border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-600 disabled:opacity-50"
                       >
                         {processing &&
                         processingType === "delete"
                           ? "삭제 중..."
                           : "삭제"}
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </li>

@@ -102,7 +102,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       <Field label="등록할 단지 루트" hint={roots.length===1?"활성 루트가 하나여서 자동 선택되었습니다.":undefined} as="select" value={effectiveRoot} disabled={busy||roots.length===1} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected(preview.units.map(u=>u.recordId));setConfirmed(false);}}>전체 후보 선택</Button><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected([]);setConfirmed(false);}}>선택 해제</Button></div>
       <div className="grid gap-3 rounded-xl border border-fixops-border p-3">
-        <Field label="동별 조회" as="select" value={buildingFilter} disabled={busy} onChange={e=>{setBuildingFilter(e.target.value);setPage(0);}}>
+        <Field label="동별 조회" as="select" searchable value={buildingFilter} disabled={busy} onChange={e=>{setBuildingFilter(e.target.value);setPage(0);}}>
           <option value="">전체 동 ({groups.length}개)</option>
           {groups.map(g=><option key={g.code} value={g.code}>{g.code}동 · {g.units.length}세대</option>)}
         </Field>

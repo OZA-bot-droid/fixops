@@ -30,6 +30,8 @@ export function TechnicianField({ scope, value, onChange, disabled }) {
       <Field
         label={building ? "단지 접근 권한이 있는 기술자" : "활성 조직 기술자"}
         as="select"
+        searchable
+        hint="현재 조회한 구성원 페이지 내에서 검색합니다."
         required
         value={techs.some((x) => sameId(x.member_id, value)) ? value : ""}
         disabled={disabled}

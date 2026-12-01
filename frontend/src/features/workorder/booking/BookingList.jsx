@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Button, Card, Field } from "../../../components/ui";
+import { Button, Card, Field, LinkButton } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
 import { BOOK_STATES, labels } from "../utils/constants";
 import { listScope, assertListScope } from "../utils/queryScope";
@@ -78,12 +77,9 @@ export function BookingList({ ctx, onOpen, onCreate }) {
               )}
 
               {ctx.role === "USER" && (
-                <Link
-                  to="/workorder"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] bg-fixops-primary px-5 text-[13px] font-semibold text-white! transition-colors hover:bg-fixops-primary-hover"
-                >
+                <LinkButton to="/workorder" variant="primary" arrow={false} className="whitespace-nowrap">
                   예약 요청
-                </Link>
+                </LinkButton>
               )}
             </div>
           </div>
