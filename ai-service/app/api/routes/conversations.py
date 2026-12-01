@@ -229,6 +229,7 @@ async def get_conversation_detail(
                 member_id=user.member_id,
                 organization_id=user.organization_id,
                 complex_id=current["complex_id"],
+                role=user.role,
             )
 
             safe_messages = mask_inaccessible_messages(

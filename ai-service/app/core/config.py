@@ -13,10 +13,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 class DatabaseSettings(BaseSettings):
-    db_host: str = Field(default="localhost")
+    db_host: str = Field(default="127.0.0.1")
     db_port: int = Field(default=5432, gt=0, le=65535)
     db_name: str = Field(default="ai_db")
-    db_user: str = Field(default="ai_user")
+    db_user: str = Field(default="ai_app")
     db_password: str = Field(validation_alias="AI_DB_PASSWORD")
 
     model_config = SettingsConfigDict(
@@ -50,10 +50,6 @@ class Settings(BaseSettings):
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
-
-    # Agent에 노출할 업무 Tool 이름 (쉼표 구분)
-    mcp_allowed_tools: str = ""
-    mcp_user_allowed_tools: str = ""
 
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)

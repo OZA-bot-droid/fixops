@@ -446,7 +446,11 @@ class PgVectorStore:
         organization_id: int,
         complex_id: int | None,
         top_k: int = 3,
+        role: str,
     ) -> list[SearchResult]:
+
+        if role not in ("ADMIN", "TECHNICIAN"):
+            raise ValueError("Invalid document search role")
 
         # 회원, 조직, 검색 개수는 양수 정수여야 한다.
         for value in (member_id, organization_id, top_k):
@@ -486,16 +490,17 @@ class PgVectorStore:
               AND d.complex_id IS NOT DISTINCT FROM %s
               AND d.is_active = TRUE
               AND (
-                  d.visibility = 'COMPLEX'
-                  OR (
-                      d.visibility = 'RESTRICTED'
-                      AND EXISTS (
-                          SELECT 1
-                          FROM rag_document_grants AS g
-                          WHERE g.document_id = d.id
-                            AND g.member_id = %s
-                      )
-                  )
+                %s = 'ADMIN'
+                OR d.visibility = 'COMPLEX'
+                OR (
+                    d.visibility = 'RESTRICTED'
+                    AND EXISTS (
+                        SELECT 1
+                        FROM rag_document_grants AS g
+                        WHERE g.document_id = d.id
+                        AND g.member_id = %s
+                    )
+                )
               )
               AND vector_dims(c.embedding) = %s
             ORDER BY c.embedding <=> %s::vector
@@ -505,6 +510,7 @@ class PgVectorStore:
                 vector,
                 organization_id,
                 complex_id,
+                role,
                 member_id,
                 len(query_embedding),
                 vector,
