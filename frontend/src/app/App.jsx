@@ -8,6 +8,7 @@ import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
+import InventoryPage from "../features/inventory/InventoryPage";
 import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
 import ResidentRegistrationCodePage from "../features/member/ResidentRegistrationCodePage";
 import ResidentReviewPage from "../features/member/ResidentReviewPage";
@@ -124,11 +125,11 @@ export default function App() {
               <Route path="/audit" element={<AuditLogPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
-              <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
               <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex />}>
               <Route path="/asset" element={<LocationManagementPage />} />
+              <Route path="/inventory" element={<InventoryPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN", "USER"]} requireComplex />}>
               <Route path="/workorder" element={<ComingSoon name="작업 관리" />} />
