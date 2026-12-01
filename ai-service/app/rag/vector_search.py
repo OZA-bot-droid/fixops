@@ -4,7 +4,7 @@ from dataclasses import dataclass
 # Python에서 객체가 갖춰야 할 메서드와 속성의 형태를 정의하는 데 사용하는 기능
 from typing import Protocol
 
-from app.rag.schemas import DocumentChunk
+from app.rag.document_models import DocumentChunk
 
 
 # 임베딩 모델의 인터페이스 정의
