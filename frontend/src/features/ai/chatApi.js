@@ -1,46 +1,5 @@
 import api from "../../api/client.js";
 
-export async function sendChatMessage(message, organizationId) {
-
-  const response = await api.post(
-    "/ai/chat",
-    { message },
-    {
-      timeout: 60000,
-      headers: {
-        "X-Organization-Id": organizationId,
-      },
-    },
-  );
-
-  const body = response.data?.data ?? response.data;
-
-  return body.answer;
-}
-
-export async function sendRagQuery({
-  query,
-  organizationId,
-  complexId,
-}) {
-  const response = await api.post(
-    "/ai/rag/query",
-    {
-      query,
-      complex_id: complexId,
-      top_k: 3,
-    },
-    {
-      headers: {
-        "X-Organization-Id": organizationId,
-      },
-      timeout: 60000,
-    },
-  );
-
-  return response.data;
-}
-
 export async function uploadRagDocument({
   file,
   organizationId,

@@ -392,10 +392,10 @@ export default function RagDocumentPanel({
                 className="w-full rounded-lg border border-fixops-border bg-white p-3 text-sm text-fixops-text"
               >
                 <option value="RESTRICTED">
-                  RESTRICTED - 제한 문서
+                  비공개
                 </option>
                 <option value="COMPLEX">
-                  COMPLEX - 조직·단지 공유
+                  공개
                 </option>
               </select>
 
@@ -470,10 +470,6 @@ export default function RagDocumentPanel({
                     문서 ID: {document.document_id}
                   </p>
 
-                  <p className="mt-1 text-xs text-fixops-muted">
-                    공개 범위: {document.visibility}
-                  </p>
-
                   {canManage && (
                       <div className="mt-3 flex items-center gap-2">
                         <select
@@ -491,8 +487,8 @@ export default function RagDocumentPanel({
                           disabled={busy || !validScope}
                           className="min-w-0 flex-1 rounded-md border border-fixops-border bg-white px-3 py-2 text-xs"
                         >
-                          <option value="RESTRICTED">제한 문서</option>
-                          <option value="COMPLEX">조직·단지 공유</option>
+                          <option value="RESTRICTED">비공개</option>
+                          <option value="COMPLEX">공개</option>
                         </select>
 
                         <button
