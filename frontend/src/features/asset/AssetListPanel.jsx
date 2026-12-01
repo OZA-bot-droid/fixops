@@ -97,7 +97,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, locati
               </thead>
               <tbody>
                 {assets.map(asset => (
-                  <tr key={asset.id} className="border-t border-fixops-border align-top">
+                  <tr key={asset.id} className="border-t border-fixops-border align-middle">
                     <td className="px-4 py-3 font-medium">{asset.assetCode}</td>
                     <td className="px-4 py-3">
                       <p className="font-semibold">{asset.name}</p>

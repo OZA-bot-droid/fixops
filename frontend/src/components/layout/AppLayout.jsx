@@ -157,7 +157,7 @@ function LayoutContent() {
             FixOps <span className="mx-2">/</span> {title}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-          {user?.platformAdmin !== true && <><OrganizationSelector/><ComplexSelector/></>}
+          {user?.platformAdmin !== true && <div className="flex flex-wrap items-start gap-3"><OrganizationSelector/><ComplexSelector/></div>}
           <span className="rounded-full bg-fixops-background px-5 py-2.5 text-[13px] font-semibold">
             {activeRole || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </span>
