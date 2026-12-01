@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { listAssetCategories } from "./assetApi";
-import { flattenLocations, LOCATION_LABELS, locationForest } from "./locationRules";
+import { flattenLocations, locationForest, locationPathMap } from "./locationRules";
 
 export default function AssetFormModal({
   organizationId,
@@ -27,6 +27,7 @@ export default function AssetFormModal({
   const pending = useRef(false);
   const activeLocations = locations.filter(location => location.status === "ACTIVE");
   const locationOptions = flattenLocations(locationForest(activeLocations));
+  const locationPaths = useMemo(() => locationPathMap(locations), [locations]);
 
   useEffect(() => {
     if (asset) return undefined;
@@ -72,7 +73,7 @@ export default function AssetFormModal({
     }
   }
 
-  const selectedLocation = locations.find(location => String(location.id) === String(asset?.locationId));
+  const selectedLocationPath = locationPaths.get(String(asset?.locationId));
 
   return (
     <Modal
@@ -89,7 +90,7 @@ export default function AssetFormModal({
             <Field label="카테고리" value={asset.categoryName || "—"} disabled readOnly />
             <Field
               label="설치 위치"
-              value={selectedLocation ? `${LOCATION_LABELS[selectedLocation.locationType] || selectedLocation.locationType} · ${selectedLocation.name}` : `위치 #${asset.locationId}`}
+              value={selectedLocationPath || `위치 #${asset.locationId}`}
               disabled
               readOnly
             />
@@ -130,7 +131,7 @@ export default function AssetFormModal({
               <option value="">설치 위치 선택</option>
               {locationOptions.map(location => (
                 <option key={location.id} value={String(location.id)}>
-                  {"\u00a0\u00a0".repeat(Math.max(0, location.depth - 1))}{LOCATION_LABELS[location.locationType] || location.locationType} · {location.name} ({location.code})
+                  {locationPaths.get(String(location.id)) || location.name} ({location.code})
                 </option>
               ))}
             </Field>

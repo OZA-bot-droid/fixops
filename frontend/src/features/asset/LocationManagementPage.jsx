@@ -4,7 +4,7 @@ import { Alert, Button, Card, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 import { explainError } from "../../api/errors";
 import { listLocations, createLocation, updateLocation } from "./locationApi";
-import { allowedTypes, LOCATION_LABELS } from "./locationRules";
+import { allowedTypes, displayLocationName, LOCATION_LABELS } from "./locationRules";
 import LocationTree from "./LocationTree";
 import LocationFormModal from "./LocationFormModal";
 import BuildingUnitImport from "./BuildingUnitImport";
@@ -83,10 +83,10 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
             <h2 className="font-bold">위치 상세</h2>
             {!selected || loading ? <p className="text-sm text-fixops-muted">위치를 선택해 주세요.</p> : <>
               <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
-                <dt>위치명</dt><dd className="break-words">{selected.name}</dd>
+                <dt>위치명</dt><dd className="break-words">{displayLocationName(selected)}</dd>
                 <dt>유형</dt><dd>{LOCATION_LABELS[selected.locationType]}</dd>
                 <dt>코드</dt><dd className="break-words">{selected.code}</dd>
-                <dt>상위 위치</dt><dd>{parent?.name || "—"}</dd>
+                <dt>상위 위치</dt><dd>{parent ? displayLocationName(parent) : "—"}</dd>
                 <dt>상태</dt><dd><StatusBadge status={selected.status} /></dd>
               </dl>
               {writable ? <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setForm({ item: selected })}>위치 수정</Button><Button disabled={!allowedTypes(kind, selected).length} onClick={() => setForm({ parent: selected })}>하위 위치 추가</Button></div> : <Alert>현장 기술자는 위치 정보를 조회할 수 있습니다.</Alert>}

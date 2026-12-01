@@ -26,6 +26,33 @@ export function flattenLocations(nodes, depth = 0) {
   ]);
 }
 
+// 위치명은 그대로 두고 화면에 보여줄 때만 동·호 접미사를 보완한다.
+export function displayLocationName(location) {
+  const name = String(location?.name ?? "").trim();
+  const suffix = location?.locationType === "BUILDING" ? "동" : location?.locationType === "UNIT" ? "호" : "";
+  return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
+}
+
+// 설비 목록과 수정 화면에서 위치의 마지막 이름만 보이지 않도록 전체 상위 경로를 만든다.
+export function locationPathMap(locations) {
+  const byId = new Map(locations.map(location => [String(location.id), location]));
+  const paths = new Map();
+
+  for (const location of locations) {
+    const names = [];
+    const visited = new Set();
+    let current = location;
+    while (current && !visited.has(String(current.id)) && names.length < 32) {
+      visited.add(String(current.id));
+      names.unshift(displayLocationName(current));
+      current = current.parentId == null ? null : byId.get(String(current.parentId));
+    }
+    paths.set(String(location.id), names.join(" > "));
+  }
+
+  return paths;
+}
+
 const locationRank = type => type === "BUILDING" || type === "UNIT" ? 0 : type === "COMMON_AREA" ? 1 : 0;
 
 function sortLocationSiblings(nodes) {

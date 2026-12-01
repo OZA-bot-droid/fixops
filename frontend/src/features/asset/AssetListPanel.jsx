@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { createAsset, listAssets, updateAsset } from "./assetApi";
+import { locationPathMap } from "./locationRules";
 import AssetFormModal from "./AssetFormModal";
 
 export default function AssetListPanel({ organizationId, complexId, kind, locations, locationsLoading, locationsError, writable }) {
@@ -11,8 +12,8 @@ export default function AssetListPanel({ organizationId, complexId, kind, locati
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
-  const locationNames = useMemo(
-    () => new Map(locations.map(location => [String(location.id), location.name])),
+  const locationPaths = useMemo(
+    () => locationPathMap(locations),
     [locations],
   );
 
@@ -103,7 +104,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, locati
                       {asset.description && <p className="mt-1 text-xs text-fixops-muted">{asset.description}</p>}
                     </td>
                     <td className="px-4 py-3">{asset.categoryName || "—"}</td>
-                    <td className="px-4 py-3">{locationNames.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td>
+                    <td className="px-4 py-3">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td>
                     <td className="px-4 py-3"><StatusBadge status={asset.status} /></td>
                     {writable && <td className="px-4 py-3"><Button
                       variant="secondary"
