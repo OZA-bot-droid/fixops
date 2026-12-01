@@ -9,8 +9,8 @@ import java.time.Instant;
 import java.util.*;
 @Service
 public class OrganizationService {
- private final OrganizationRepository orgs;private final OrganizationMemberRepository memberships;private final MemberRepository members;private final AuditLogRepository audit; private final AuthService auth; private final org.springframework.jdbc.core.JdbcTemplate db;
- public OrganizationService(OrganizationRepository o,OrganizationMemberRepository om,MemberRepository m,AuditLogRepository a,AuthService auth,org.springframework.jdbc.core.JdbcTemplate db){orgs=o;memberships=om;members=m;audit=a;this.auth=auth;this.db=db;}
+ private final OrganizationRepository orgs;private final OrganizationMemberRepository memberships;private final MemberRepository members;private final AuditLogRepository audit; private final AuthService auth; private final org.springframework.jdbc.core.JdbcTemplate db; private final org.springframework.context.ApplicationEventPublisher events;
+ public OrganizationService(OrganizationRepository o,OrganizationMemberRepository om,MemberRepository m,AuditLogRepository a,AuthService auth,org.springframework.jdbc.core.JdbcTemplate db,org.springframework.context.ApplicationEventPublisher events){orgs=o;memberships=om;members=m;audit=a;this.auth=auth;this.db=db;this.events=events;}
  @Transactional public Organization apply(Long memberId,String name,String kind){
   Member member=members.findById(memberId).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
   db.queryForList("select id from members where id=? for update",memberId);
@@ -42,7 +42,9 @@ public class OrganizationService {
    db.update("update complex_managements set status='REJECTED',reviewed_by=?,review_reason=?,reviewed_at=now() where organization_id=? and status='PENDING_APPROVAL'",platformAdminId,reason,orgId);
    db.update("update complex_managements set status='ENDED',ended_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now() where organization_id=? and status='ACTIVE'",platformAdminId,reason,orgId);
   }
-  return orgs.save(org);
+  Organization saved=orgs.save(org);
+  if(approve) events.publishEvent(new OrganizationApprovedEvent(saved.id,saved.kind));
+  return saved;
  }
  @Transactional public void activateInvitedBuilding(Long actor,Long orgId){
   if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_onboarding_invitations where organization_id=? and accepted_at is not null)",Boolean.class,orgId))){

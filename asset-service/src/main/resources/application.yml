@@ -28,4 +28,5 @@ fixops:
     url: ${MEMBER_SERVICE_URL:http://127.0.0.1:8081}
   internal:
     asset-authz-key: ${ASSET_AUTHZ_KEY:}
+    asset-provision-key: ${ASSET_PROVISION_KEY:}
     member-unit-key: ${MEMBER_UNIT_INTERNAL_KEY:}

@@ -11,12 +11,14 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
+import com.fixops.asset.common.enums.IndustryType;
 
+/** Gateway가 인증 후 전달한 사용자 ID·역할·조직 범위로 Asset 도메인 접근 권한을 확인한다. */
 @Component
-public class LocationAuthorization {
+public class AssetAuthorization {
     private final RestClient client;
     private final String key;
-    public LocationAuthorization(@Value("${fixops.member.url:http://127.0.0.1:8081}") String url,
+    public AssetAuthorization(@Value("${fixops.member.url:http://127.0.0.1:8081}") String url,
                                  @Value("${fixops.internal.asset-authz-key:}") String key) {
         this.key=key;
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
@@ -24,15 +26,32 @@ public class LocationAuthorization {
         this.client=RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }
     public record Scope(Long organizationId,Long complexId,Long locationId){}
-    public record Decision(Long memberId,Long membershipId,Long organizationId,String role,Boolean allowed){}
+    public record Decision(Long memberId,Long membershipId,Long organizationId,String organizationKind,String role,Boolean allowed){}
     public record Envelope(Boolean success,Decision data){}
-    public void requireRead(String bearer,Long org,Long complex){
-        require(bearer,org,complex,Set.of("ADMIN","TECHNICIAN"));
+    public Decision requireRead(String bearer,Long org,Long complex){
+        return require(bearer,org,complex,Set.of("ADMIN","TECHNICIAN"));
     }
-    public void requireWrite(String bearer,Long org,Long complex){
-        require(bearer,org,complex,Set.of("ADMIN"));
+    public Decision requireWrite(String bearer,Long org,Long complex){
+        return require(bearer,org,complex,Set.of("ADMIN"));
     }
-    private void require(String bearer,Long org,Long complex,Set<String> roles){
+    /** 단지에 종속되지 않는 조직 단위 변경 권한을 확인한다. */
+    public Decision requireOrganizationWrite(String bearer,Long org){
+        return require(bearer,org,null,Set.of("ADMIN"));
+    }
+    public void requireIndustry(Decision decision,IndustryType requestedIndustry){
+        if(decision==null||decision.organizationKind()==null)
+            throw unavailable();
+        if(!requestedIndustry.name().equals(decision.organizationKind()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORGANIZATION_INDUSTRY_MISMATCH");
+    }
+    public IndustryType organizationIndustry(Decision decision){
+        try {
+            return IndustryType.valueOf(decision.organizationKind());
+        } catch (RuntimeException exception) {
+            throw unavailable();
+        }
+    }
+    private Decision require(String bearer,Long org,Long complex,Set<String> roles){
         if(bearer==null||!bearer.startsWith("Bearer ")||bearer.length()<=7)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
         if(key.length()<43)throw unavailable();
@@ -50,7 +69,8 @@ public class LocationAuthorization {
         }catch(RestClientException ex){throw unavailable();}
         if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)throw unavailable();
         var d=response.data();
-        if(!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0||!org.equals(d.organizationId())||d.role()==null||!roles.contains(d.role()))throw denied();
+        if(!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0||!org.equals(d.organizationId())||d.organizationKind()==null||d.role()==null||!roles.contains(d.role()))throw denied();
+        return d;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}

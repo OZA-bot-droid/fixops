@@ -63,6 +63,6 @@ public class InternalAuthorizationController {
             }
         }else if(!"FACTORY".equals(row.get("kind"))||scope.complexId()!=null)throw denied();
         // This proves membership scope only; callers must check operation, assignment and resource ownership.
-        return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"role",role,"allowed",true));
+        return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"organizationKind",row.get("kind"),"role",role,"allowed",true));
     }
 }

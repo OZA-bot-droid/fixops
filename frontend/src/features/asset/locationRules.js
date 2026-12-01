@@ -17,16 +17,49 @@ export function allowedTypes(kind, parent) {
 const locationCollator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
 const compareText = (a, b) => locationCollator.compare(String(a ?? ""), String(b ?? ""))
   || String(a ?? "").localeCompare(String(b ?? ""), "ko");
+
+// Flatten the sorted tree in parent-first order so each building stays beside its units.
+export function flattenLocations(nodes, depth = 0) {
+  return nodes.flatMap(node => [
+    { ...node, depth },
+    ...flattenLocations(node.children, depth + 1),
+  ]);
+}
+
+// 위치명은 그대로 두고 화면에 보여줄 때만 동·호 접미사를 보완한다.
+export function displayLocationName(location) {
+  const name = String(location?.name ?? "").trim();
+  const suffix = location?.locationType === "BUILDING" ? "동" : location?.locationType === "UNIT" ? "호" : "";
+  return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
+}
+
+// 설비 목록과 수정 화면에서 위치의 마지막 이름만 보이지 않도록 전체 상위 경로를 만든다.
+export function locationPathMap(locations) {
+  const byId = new Map(locations.map(location => [String(location.id), location]));
+  const paths = new Map();
+
+  for (const location of locations) {
+    const names = [];
+    const visited = new Set();
+    let current = location;
+    while (current && !visited.has(String(current.id)) && names.length < 32) {
+      visited.add(String(current.id));
+      names.unshift(displayLocationName(current));
+      current = current.parentId == null ? null : byId.get(String(current.parentId));
+    }
+    paths.set(String(location.id), names.join(" > "));
+  }
+
+  return paths;
+}
+
 const locationRank = type => type === "BUILDING" || type === "UNIT" ? 0 : type === "COMMON_AREA" ? 1 : 0;
 
 function sortLocationSiblings(nodes) {
-  // Keep unrelated factory/root siblings in their original order.
-  if (nodes.some(node => ["BUILDING", "UNIT", "COMMON_AREA"].includes(node.locationType))) {
-    nodes.sort((a, b) => locationRank(a.locationType) - locationRank(b.locationType)
-      || compareText(a.code, b.code)
-      || compareText(a.name, b.name)
-      || compareText(a.id, b.id));
-  }
+  nodes.sort((a, b) => locationRank(a.locationType) - locationRank(b.locationType)
+    || compareText(a.code, b.code)
+    || compareText(a.name, b.name)
+    || compareText(a.id, b.id));
   for (const node of nodes) sortLocationSiblings(node.children);
 }
 
