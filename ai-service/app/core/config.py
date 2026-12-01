@@ -11,6 +11,31 @@ from pydantic import Field
 # fixops 프로젝트 루트
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
+class DatabaseSettings(BaseSettings):
+    db_host: str = Field(default="localhost")
+    db_port: int = Field(default=5432, gt=0, le=65535)
+    db_name: str = Field(default="ai_db")
+    db_user: str = Field(default="ai_user")
+    db_password: str
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        extra="ignore",
+        env_file_encoding="utf-8",
+    )
+
+
+class TelemetrySettings(BaseSettings):
+    otel_enabled: bool = Field(default=False)
+    otel_exporter_otlp_traces_endpoint: str = Field(default="http://localhost:4318/v1/traces")
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        extra="ignore",
+        env_file_encoding="utf-8",
+    )
+    
+
 # BaseSettings : 환경변수에서 값을 읽어 Python 객체로 만들어 주는 클래스
 class Settings(BaseSettings):
     # OpenAI
@@ -64,3 +89,13 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+@lru_cache
+def get_database_settings() -> DatabaseSettings:
+    return DatabaseSettings()
+
+
+@lru_cache
+def get_telemetry_settings() -> TelemetrySettings:
+    return TelemetrySettings()
