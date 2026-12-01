@@ -92,4 +92,12 @@ public class ComplexController {
     public Map<String,Object> access(@PathVariable long id,@PathVariable long complexId,@PathVariable long memberId,@Valid @RequestBody Access req,JwtAuthenticationToken token){
         return Api.ok(service.access(actor(token),id,complexId,memberId,req.grant()));
     }
+
+    // 로그인한 사용자의 본인 세대 정보 조회
+    @GetMapping("/organizations/{id}/complexes/{complexId}/resident-units/mine")
+    public Map<String, Object> findMyResidentUnits(@PathVariable long id, @PathVariable long complexId,
+                                                   JwtAuthenticationToken token) {
+
+        return Api.ok(service.findMyResidentUnits(actor(token), id, complexId));
+    }
 }
