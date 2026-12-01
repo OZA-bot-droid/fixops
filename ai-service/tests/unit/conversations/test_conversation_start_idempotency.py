@@ -1,0 +1,166 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+
+from app.conversations import service
+from app.db.repositories.idempotency_repository import (
+    IdempotencyConflict,
+    IdempotencyKeyReuse,
+)
+from app.schemas.conversation import ConversationStartRequest
+
+
+def make_params():
+    """테스트용 최초 채팅 요청 파라미터."""
+
+    return {
+        "body": ConversationStartRequest(
+            message="펌프 점검 방법",
+            complex_id=None,
+            top_k=3,
+        ),
+        "user": SimpleNamespace(
+            member_id=10,
+            organization_id=1,
+            role="ADMIN",
+        ),
+        "access_token": "test-token",
+        "request_key": uuid4(),
+    }
+
+
+def mock_claim(monkeypatch, result):
+    """DB의 요청 선점 함수를 Mock으로 교체."""
+
+    claim = Mock(return_value=result)
+
+    monkeypatch.setattr(
+        service,
+        "claim_request",
+        claim,
+    )
+
+    return claim
+
+
+@pytest.mark.asyncio
+async def test_completed_request_returns_cached_response(
+    monkeypatch,
+):
+    """완료된 동일 요청은 AI를 다시 실행하지 않는다."""
+
+    cached = {
+        "conversation": {"id": str(uuid4())},
+        "user_message": {"content": "펌프 점검 방법"},
+        "assistant_message": {"content": "점검 답변"},
+    }
+
+    mock_claim(monkeypatch, (None, cached))
+
+    # Cached responses are re-authorized against the current document ACL.
+    monkeypatch.setattr(
+        service, "connect_database", lambda: nullcontext(object())
+    )
+    monkeypatch.setattr(
+        service, "mask_cached_response",
+        lambda response, connection, **kwargs: response,
+    )
+
+    run_chat = AsyncMock()
+    monkeypatch.setattr(service, "run_chat", run_chat)
+
+    result = await service.start_conversation_message(
+        **make_params()
+    )
+
+    assert result == cached
+    run_chat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reused_key_with_different_payload_returns_409(
+    monkeypatch,
+):
+    """같은 키를 다른 요청에 사용하면 409를 반환한다."""
+
+    claim = Mock(side_effect=IdempotencyKeyReuse())
+
+    monkeypatch.setattr(
+        service,
+        "claim_request",
+        claim,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await service.start_conversation_message(
+            **make_params()
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "IDEMPOTENCY_KEY_REUSE"
+
+
+@pytest.mark.asyncio
+async def test_processing_request_returns_409(monkeypatch):
+    """이미 처리 중인 요청은 중복 실행하지 않는다."""
+
+    claim = Mock(side_effect=IdempotencyConflict())
+
+    monkeypatch.setattr(
+        service,
+        "claim_request",
+        claim,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await service.start_conversation_message(
+            **make_params()
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Request already processing"
+
+
+@pytest.mark.asyncio
+async def test_llm_failure_releases_request(monkeypatch):
+    """AI 실행 실패 시 소유한 요청의 선점을 해제한다."""
+
+    owner_token = uuid4()
+    claim = mock_claim(monkeypatch, (owner_token, None))
+
+    monkeypatch.setattr(
+        service,
+        "create_document_tools",
+        Mock(return_value=[]),
+    )
+
+    run_chat = AsyncMock(
+        side_effect=RuntimeError("LLM unavailable")
+    )
+    monkeypatch.setattr(service, "run_chat", run_chat)
+
+    release = Mock()
+    monkeypatch.setattr(service, "release_request", release)
+
+    params = make_params()
+
+    with pytest.raises(
+        RuntimeError,
+        match="LLM unavailable",
+    ):
+        await service.start_conversation_message(**params)
+
+    claim.assert_called_once()
+    run_chat.assert_awaited_once()
+
+    release.assert_called_once_with(
+        member_id=10,
+        organization_id=1,
+        operation="START",
+        request_key=params["request_key"],
+        owner_token=owner_token,
+    )

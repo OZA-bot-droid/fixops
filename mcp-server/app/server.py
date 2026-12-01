@@ -8,14 +8,10 @@ import os
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from app.tools.dev import register_dev_tools
 
 mcp = MCPServer("FixOps MCP Server")
-
-
-@mcp.tool()
-def mcp_server_ping(message: str = "hello") -> dict[str, str]:
-    return {"reply": message, "source": "mcp_server_ping"}
-
+register_dev_tools(mcp)
 
 def main() -> None:
     # Limit access at the Compose/Docker network boundary as well.

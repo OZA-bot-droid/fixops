@@ -18,7 +18,7 @@ import ComplexManagementPage from "../features/member/ComplexManagementPage";
 import ComplexAccessPage from "../features/member/ComplexAccessPage";
 import PlatformComplexReviewPage from "../features/member/PlatformComplexReviewPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
-import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
+import AppLayout from "../components/layout/AppLayout";
 import {
   LoginPage,
   SignupPage,
@@ -28,6 +28,7 @@ import {
   PlatformOrganizations,
   ProfilePage,
 } from "../features/member/Pages";
+import AIChatPage from "../features/ai/AIChatPage";
 
 // WorkOrder 및 Booking 페이지
 import WorkOrderPage from "../features/workorder/WorkOrderPage";
@@ -211,7 +212,7 @@ export default function App() {
                 <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
                   <Route
                     path="/ai"
-                    element={<ComingSoon name="AI 점검센터" />}
+                    element={<AIChatPage name="AI 점검센터" />}
                   />
                 </Route>
                 <Route
