@@ -2,15 +2,20 @@ from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
 
-from app.api.routes.chat import router
-from app.core.exception_handlers import (
+
+from app.api.exception_handlers import (
     ai_provider_exception_handler,
+    database_pool_exception_handler,
+    http_exception_handler,
     mcp_connection_exception_handler,
+    unexpected_exception_handler,
+    validation_exception_handler,
 )
 from app.db.connection import (
     open_database_pool,
     close_database_pool,
 )
+from app.api.routes.chat import router
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
@@ -44,8 +49,13 @@ app.include_router(router)
 app.include_router(document_router)
 app.include_router(conversations_router)
 
+# add_exception_handler : 특정 오류가 발생했을 때 사용할 처리 함수를 등록하는 메서드
 app.add_exception_handler(AIProviderUnavailableError, ai_provider_exception_handler)
 app.add_exception_handler(MCPConnectionError, mcp_connection_exception_handler)
+app.add_exception_handler(PoolTimeout, database_pool_exception_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(Exception, unexpected_exception_handler)
 
 
 @app.get("/health")
