@@ -1,0 +1,415 @@
+"""대화 조회, Agent 실행, 메시지 저장을 조율한다."""
+
+import logging
+from uuid import UUID
+
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
+
+from app.agent.service import run_chat
+from app.agent.tools.document_tools import create_document_tools
+from app.conversations.access import (
+    filter_history_messages,
+    get_allowed_document_ids,
+    mask_cached_response,
+    referenced_document_ids,
+)
+from app.conversations.history import (
+    build_conversation_history,
+    count_history_tokens,
+    trim_history_by_tokens,
+)
+from app.core.config import get_settings
+from app.db.connection import connect_database
+from app.db.repositories import conversation_repository as repo
+from app.db.repositories.conversation_repository import ConversationConflictError
+from app.db.repositories.idempotency_repository import (
+    IdempotencyConflict,
+    IdempotencyKeyReuse,
+    claim_request,
+    release_request,
+    request_hash,
+)
+from app.schemas.auth import VerifiedUserContext
+from app.schemas.conversation import ConversationStartRequest, MessageCreate
+
+logger = logging.getLogger(__name__)
+
+# 대화 소유권과 최근 메시지를 한 연결로 조회
+def _load_conversation_context(
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+) -> tuple[dict | None, list[dict]]:
+    """대화방 소유권과 이전 메시지를 조회한다."""
+
+    with connect_database() as connection:
+        conversation = repo.get_conversation(
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
+        )
+
+        if conversation is None:
+            return None, []
+
+        messages = repo.get_recent_chat_messages(
+            connection,
+            conversation_id=conversation_id,
+            limit=20,
+        )
+
+        # 과거 답변이 참조한 문서 ID 확인
+        document_ids = referenced_document_ids(messages)
+
+        # 현재 회원의 문서 접근권한을 DB에서 확인
+        allowed_ids = get_allowed_document_ids(
+            connection,
+            document_ids=document_ids,
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=conversation["complex_id"],
+        )
+
+        # 권한이 회수된 문서의 과거 대화 쌍 제거
+        safe_messages = filter_history_messages(
+            messages,
+            allowed_ids,
+        )
+
+        return conversation, safe_messages
+
+
+# Agent 결과 저장용 별도 연결 생성
+def _save_conversation_messages(
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    message: str,
+    answer: str,
+    sources: list[dict],
+    expected_next_message_seq: int,
+    request_key: UUID,
+    owner_token: UUID,
+) -> tuple[dict, dict]:
+    """Agent 실행 결과를 하나의 트랜잭션으로 저장한다."""
+
+    with connect_database() as connection:
+        return repo.save_message_pair(
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
+            message=message,
+            answer=answer,
+            sources=sources,
+            expected_next_message_seq=expected_next_message_seq,
+            request_key=request_key,
+            owner_token=owner_token,
+        )
+
+
+# 조회 -> Agent 실행 -> 저장 흐름 관리
+async def send_conversation_message(
+    *,
+    conversation_id: UUID,
+    body: MessageCreate,
+    user: VerifiedUserContext,
+    access_token: str,
+    request_key: UUID,
+) -> dict:
+    """멱등성 검증 후 AI를 실행하고 결과를 저장한다."""
+
+    # 1. 대화방 소유권과 기존 대화 조회
+    conversation, previous_messages = await run_in_threadpool(
+        _load_conversation_context,
+        conversation_id=conversation_id,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+    )
+
+    if conversation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found",
+        )
+
+    # 2. 요청 내용의 해시 계산
+    payload_hash = request_hash(
+        operation="MESSAGE",
+        conversation_id=conversation_id,
+        complex_id=conversation["complex_id"],
+        message=body.message,
+        top_k=body.top_k,
+    )
+
+    # 3. DB에서 멱등성 요청 선점
+    try:
+        owner_token, previous_result = await run_in_threadpool(
+            claim_request,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            operation="MESSAGE",
+            request_key=request_key,
+            payload_hash=payload_hash,
+            conversation_id=conversation_id,
+        )
+
+    except IdempotencyKeyReuse as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="IDEMPOTENCY_KEY_REUSE",
+        ) from exc
+
+    except IdempotencyConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Request already processing",
+        ) from exc
+
+    # 동일 요청이 이미 완료되었다면 LLM을 실행하지 않음
+    if previous_result is not None:
+        def sanitize_cached():
+            with connect_database() as connection:
+                return mask_cached_response(
+                    previous_result,
+                    connection,
+                    member_id=user.member_id,
+                    organization_id=user.organization_id,
+                    complex_id=conversation["complex_id"],
+                )
+
+        return await run_in_threadpool(sanitize_cached)
+
+    if owner_token is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Invalid idempotency state",
+        )
+
+    # 요청 선점 이후에는 실행 실패를 정리해야 한다.
+    try:
+        # 4. 기존 대화 이력 구성
+        raw_history = build_conversation_history(
+            previous_messages
+        )
+
+        settings = get_settings()
+
+        history = trim_history_by_tokens(
+            raw_history,
+            token_budget=settings.agent_history_token_budget,
+            model_name=settings.openai_model,
+        )
+
+        estimated_tokens = count_history_tokens(
+            history,
+            model_name=settings.openai_model,
+        )
+
+        logger.info(
+            "[AI HISTORY] messages=%d/%d "
+            "estimated_tokens=%d budget=%d",
+            len(history),
+            len(raw_history),
+            estimated_tokens,
+            settings.agent_history_token_budget,
+        )
+
+        # 5. RAG 도구 생성
+        sources: list[dict] = []
+
+        document_tools = create_document_tools(
+            user=user,
+            complex_id=conversation["complex_id"],
+            access_token=access_token,
+            top_k=body.top_k,
+            sources=sources,
+        )
+
+        expected_next_message_seq = (
+            conversation["next_message_seq"]
+        )
+
+        # 6. Agent 실행
+        # 이 구간에서는 DB 연결을 점유하지 않는다.
+        answer = await run_chat(
+            body.message,
+            user,
+            history,
+            extra_tools=document_tools,
+        )
+
+        # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
+        user_message, assistant_message = await run_in_threadpool(
+            _save_conversation_messages,
+            conversation_id=conversation_id,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            message=body.message,
+            answer=answer,
+            sources=sources,
+            expected_next_message_seq=expected_next_message_seq,
+            request_key=request_key,
+            owner_token=owner_token,
+        )
+
+        return {
+            "user_message": user_message,
+            "assistant_message": assistant_message,
+        }
+
+    except Exception as exc:
+        # 실패한 실행이 소유한 미완료 요청만 정리
+        try:
+            await run_in_threadpool(
+                release_request,
+                member_id=user.member_id,
+                organization_id=user.organization_id,
+                operation="MESSAGE",
+                request_key=request_key,
+                owner_token=owner_token,
+            )
+        except Exception:
+            logger.exception(
+                "Failed to release idempotency request"
+            )
+
+        if isinstance(exc, LookupError):
+            raise HTTPException(
+                status_code=404,
+                detail="Conversation not found",
+            ) from exc
+
+        if isinstance(exc, ConversationConflictError):
+            raise HTTPException(
+                status_code=409,
+                detail="Conversation changed during execution",
+            ) from exc
+
+        # 기타 예외는 기존 전역 오류 처리기로 전달
+        raise
+
+
+async def start_conversation_message(
+    *,
+    body: ConversationStartRequest,
+    user: VerifiedUserContext,
+    access_token: str,
+    request_key: UUID,
+) -> dict:
+    """최초 메시지 실행 후 대화방과 결과를 함께 저장."""
+
+    payload_hash = request_hash(
+        operation="START",
+        conversation_id=None,
+        complex_id=body.complex_id,
+        message=body.message,
+        top_k=body.top_k,
+    )
+
+    # 1. 최초 요청 선점
+    try:
+        owner_token, previous_result = await run_in_threadpool(
+            claim_request,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            operation="START",
+            request_key=request_key,
+            payload_hash=payload_hash,
+            conversation_id=None,
+        )
+    except IdempotencyKeyReuse as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="IDEMPOTENCY_KEY_REUSE",
+        ) from exc
+    except IdempotencyConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Request already processing",
+        ) from exc
+
+    if previous_result is not None:
+        def sanitize_cached():
+            with connect_database() as connection:
+                return mask_cached_response(
+                    previous_result,
+                    connection,
+                    member_id=user.member_id,
+                    organization_id=user.organization_id,
+                    complex_id=body.complex_id,
+                )
+
+        return await run_in_threadpool(sanitize_cached)
+
+    if owner_token is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Invalid idempotency state",
+        )
+
+    try:
+        # 2. 신규 대화이므로 이전 이력 없음
+        sources: list[dict] = []
+
+        document_tools = create_document_tools(
+            user=user,
+            complex_id=body.complex_id,
+            access_token=access_token,
+            top_k=body.top_k,
+            sources=sources,
+        )
+
+        # 3. Agent 실행
+        answer = await run_chat(
+            body.message,
+            user,
+            [],
+            extra_tools=document_tools,
+        )
+
+        # 4. 짧은 DB 트랜잭션에서 최종 저장
+        def persist():
+            with connect_database() as connection:
+                return repo.save_started_conversation(
+                    connection,
+                    member_id=user.member_id,
+                    organization_id=user.organization_id,
+                    complex_id=body.complex_id,
+                    message=body.message,
+                    answer=answer,
+                    sources=sources,
+                    request_key=request_key,
+                    owner_token=owner_token,
+                )
+
+        return await run_in_threadpool(persist)
+
+    except Exception as exc:
+        # 현재 실행이 소유한 미완료 요청만 해제
+        try:
+            await run_in_threadpool(
+                release_request,
+                member_id=user.member_id,
+                organization_id=user.organization_id,
+                operation="START",
+                request_key=request_key,
+                owner_token=owner_token,
+            )
+        except Exception:
+            logger.exception(
+                "Failed to release START request"
+            )
+
+        if isinstance(exc, ConversationConflictError):
+            raise HTTPException(
+                status_code=409,
+                detail="Conversation start conflict",
+            ) from exc
+
+        raise
+

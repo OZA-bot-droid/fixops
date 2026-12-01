@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
     agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
 
+    # Agent에 전달한 이전 대화 이력 토큰 예산
+    agent_history_token_budget: int = Field(default=6000, ge=1000, le=30000)
+
 
     # env_file : 읽어 올 .env 파일 경로
     # env_file_encoding : 파일의 문자 인코딩
