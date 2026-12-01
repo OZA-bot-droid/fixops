@@ -1,53 +1,57 @@
-import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { positive } from "../utils/ids";
 
-// 임시 통합: Member가 승인 세대 locationId 조회 API를 제공하면 선택형 UI로 교체한다.
-export function ResidentScopeField({ value, onChange }) {
-  const [draft, setDraft] = useState(value == null ? "" : String(value));
-  const [error, setError] = useState("");
-  function apply(e) {
-    e.preventDefault();
-    try {
-      onChange(positive(draft));
-      setError("");
-    } catch (e) {
-      setError(e.message);
-    }
-  }
+export function ResidentScopeField({
+  residentUnits,
+  value,
+  onChange,
+  loading,
+  error,
+  onReload,
+}) {
   return (
     <Card className="mb-4 grid gap-3 p-4">
-      <Alert>
-        임시 통합용: Member에서 승인된 본인 세대의 실제 장소 ID를 입력하세요.
-        동·호수나 회원 ID가 아닙니다. 접근 권한은 서버가 검증합니다.
-      </Alert>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={apply}>
-        <Field
-          label="세대 장소 ID"
-          type="number"
-          min="1"
-          step="1"
-          required
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <Button type="submit">조회 범위 적용</Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setDraft("");
-            setError("");
-            onChange(null);
-          }}
-        >
-          초기화
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">본인 세대 정보</h2>
+
+        <Button variant="secondary" disabled={loading} onClick={onReload}>
+          새로고침
         </Button>
-      </form>
-      {error && <Alert tone="error">{error}</Alert>}
-      {value != null && (
+      </div>
+
+      {loading ? (
         <p className="text-sm text-fixops-muted">
-          현재 조회 범위: 장소 #{value}
+          본인 세대 정보를 조회하고 있습니다.
         </p>
+      ) : error ? (
+        <Alert tone="error">{error}</Alert>
+      ) : residentUnits.length === 0 ? (
+        <Alert>
+          현재 단지에 등록된 활성 세대가 없습니다. 관리자에게 세대 등록 상태를
+          확인해 주세요.
+        </Alert>
+      ) : (
+        <>
+          <Field
+            label="세대 선택"
+            as="select"
+            value={value ?? ""}
+            disabled={residentUnits.length === 1}
+            onChange={(e) => onChange(e.target.value)}
+            className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+          >
+            <option value="">세대를 선택하세요.</option>
+
+            {residentUnits.map((unit) => (
+              <option key={unit.locationId} value={unit.locationId}>
+                {unit.buildingNo}동 {unit.unitNo}호
+              </option>
+            ))}
+          </Field>
+
+          <p className="text-sm text-fixops-muted">
+            등록된 본인 세대를 기준으로 신고 및 예약을 조회합니다.
+          </p>
+        </>
       )}
     </Card>
   );

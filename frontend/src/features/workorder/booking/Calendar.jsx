@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
 import { ACTIVE } from "../utils/constants";
@@ -49,6 +49,36 @@ export function Calendar({ ctx, onOpen }) {
       return rows;
     },
   );
+
+  // 현재 조회 대상 연도 및 월
+  const year = Number(month.slice(0, 4));
+  const monthValue = Number(month.slice(5, 7));
+
+  // 휴무일 조회
+  const closedQuery = useQuery(
+    JSON.stringify(["closedDays", ctx.actor, ctx.role, listScope(ctx), month]),
+
+    (signal) =>
+      bookings.closedDays(
+        {
+          ...listScope(ctx),
+          year,
+          month: monthValue,
+        },
+        signal,
+      ),
+  );
+
+  // 날짜별 휴무일 정보 변환
+  const closedDays = useMemo(
+    () =>
+      new Map(
+        (closedQuery.data?.closedDays ?? []).map((item) => [item.date, item]),
+      ),
+
+    [closedQuery.data],
+  );
+
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -72,23 +102,49 @@ export function Calendar({ ctx, onOpen }) {
           >
             다음 월
           </Button>
-          <Button variant="secondary" onClick={q.reload}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              q.reload();
+              closedQuery.reload();
+            }}
+          >
             새로고침
           </Button>
         </div>
       </div>
       <Alert>
-        확정 방문 일정과 협의 중인 예약을 표시합니다. 실제 예약 가능 여부와
-        공휴일은 예약 요청 화면에서 서버가 판정합니다.
+        확정 방문 일정과 협의 중인 예약을 표시합니다. 주말 및 공휴일에는 신규
+        방문 예약이 불가능합니다.
       </Alert>
+
+      {closedQuery.loading && (
+        <p className="text-xs text-fixops-muted">
+          공휴일 정보를 조회하고 있습니다.
+        </p>
+      )}
+
+      {!closedQuery.loading &&
+        (closedQuery.error || !closedQuery.data?.calendarReady) && (
+          <Alert>
+            해당 월의 공휴일 정보가 아직 수집되지 않았거나 최신 상태가 아닙니다.
+            실제 예약 가능 여부는 서버에서 확인합니다.
+          </Alert>
+        )}
       <QueryState query={q}>
         {(rows) => (
           <div className="overflow-x-auto">
             <div className="grid min-w-[680px] grid-cols-7 gap-1">
-              {["일", "월", "화", "수", "목", "금", "토"].map((day) => (
+              {["일", "월", "화", "수", "목", "금", "토"].map((day, index) => (
                 <div
                   key={day}
-                  className="py-2 text-center text-xs font-semibold text-fixops-muted"
+                  className={`py-2 text-center text-xs font-semibold ${
+                    index === 0
+                      ? "text-fixops-danger"
+                      : index === 6
+                        ? "text-fixops-primary"
+                        : "text-fixops-muted"
+                  }`}
                 >
                   {day}
                 </div>
@@ -97,7 +153,27 @@ export function Calendar({ ctx, onOpen }) {
                 <div key={`blank${i}`} />
               ))}
               {Array.from({ length: days }, (_, i) => {
+                // 1. 날짜 계산
                 const day = `${month}-${String(i + 1).padStart(2, "0")}`;
+
+                // 요일 확인 (0: 일요일, 6: 토요일)
+                const dayOfWeek = new Date(`${day}T00:00:00Z`).getUTCDay();
+
+                // 2. 주말 및 공휴일 확인
+                const isSunday = dayOfWeek === 0;
+
+                const isSaturday = dayOfWeek === 6;
+
+                const isWeekend = isSunday || isSaturday;
+
+                const closedDay = closedDays.get(day);
+
+                const isHoliday = closedDay?.reason === "HOLIDAY";
+
+                // 현재 예약 정책은 주말 방문 불가
+                const isClosed = Boolean(closedDay) || isWeekend;
+
+                // 3. 해당 날짜의 예약 일정 조회
                 const list = rows.filter(
                   (r) =>
                     ACTIVE.includes(r.status) &&
@@ -108,18 +184,61 @@ export function Calendar({ ctx, onOpen }) {
                       day: "2-digit",
                     }).format(new Date(r.startAt)) === day,
                 );
+
+                // 4. 날짜 영역 표시
                 return (
                   <div
                     key={day}
-                    className="min-h-24 rounded-lg border border-fixops-border p-2"
+                    className={`min-h-24 rounded-lg border border-fixops-border p-2 ${
+                      isHoliday
+                        ? "bg-red-50"
+                        : isClosed
+                          ? "bg-fixops-background"
+                          : "bg-white"
+                    }`}
                   >
-                    <span className="text-xs font-semibold">{i + 1}</span>
+                    {/* 날짜 및 공휴일 이름 */}
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`text-xs font-semibold ${
+                          isHoliday || isSunday
+                            ? "text-fixops-danger"
+                            : isSaturday
+                              ? "text-fixops-primary"
+                              : "text-fixops-text"
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+
+                      {isHoliday && (
+                        <span
+                          className="text-[11px] font-medium text-fixops-danger"
+                          title={closedDay.name}
+                        >
+                          {closedDay.name}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 예약 불가 날짜 안내 */}
+                    {isClosed && (
+                      <p className="mt-1 text-[11px] text-fixops-muted">
+                        예약 불가
+                      </p>
+                    )}
+
+                    {/* 기존 예약 일정은 그대로 표시 */}
                     {list.map((r) => (
                       <button
                         key={r.id}
                         type="button"
                         onClick={() => onOpen(r.id)}
-                        className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${r.status === "CONFIRMED" ? "bg-blue-50 text-blue-700" : "bg-amber-50 text-amber-800"}`}
+                        className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
+                          r.status === "CONFIRMED"
+                            ? "bg-blue-50 text-blue-700"
+                            : "bg-amber-50 text-amber-800"
+                        }`}
                         title={r.workOrderTitle}
                       >
                         {formatTime(r.startAt)}{" "}
@@ -133,6 +252,28 @@ export function Calendar({ ctx, onOpen }) {
           </div>
         )}
       </QueryState>
+      {/* 캘린더 범례 */}
+      <div className="flex flex-wrap items-center gap-4 text-xs text-fixops-muted">
+        <div className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded border border-fixops-border bg-fixops-background" />
+          주말
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded border border-red-200 bg-red-50" />
+          공휴일
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded bg-blue-100" />
+          확정 예약
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded bg-amber-100" />
+          협의 중
+        </div>
+      </div>
     </Card>
   );
 }

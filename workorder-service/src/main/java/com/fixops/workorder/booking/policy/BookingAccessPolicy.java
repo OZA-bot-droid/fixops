@@ -267,18 +267,22 @@ public class BookingAccessPolicy {
     // 예약 조회 권한
     public Long requireViewSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
+        // 1. Member 인증 및 조직·단지 접근 권한 검증
         AuthorizationDecision decision = requireScope(bearer, workOrder,
                                                       Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
-
         Long userId = decision.memberId();
 
+        // 2. 관리자는 관리 권한이 있는 범위의 전체 예약 조회 허용
+        if (decision.role() == MemberRole.ADMIN) {
 
+            return userId;
+        }
+
+        // 3. 기술자 및 일반 사용자의 기존 관계 검증 유지
         validateScheduleRole(decision, workOrder, schedule);
 
-
         validateViewSchedule(workOrder, schedule, userId);
-
 
         return userId;
     }
@@ -349,35 +353,29 @@ public class BookingAccessPolicy {
     // 작업지시의 전체 예약 이력 조회 권한
     public Long requireWorkOrderSchedules(String bearer, WorkOrder workOrder) {
 
+        // 1. ADMIN 및 TECHNICIAN 조직·단지 접근 권한 검증
         AuthorizationDecision decision = requireScope(bearer, workOrder,
                                                       Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN));
 
-
         Long userId = decision.memberId();
 
+        // 2. 관리자는 관리 범위 내 전체 예약 이력 조회 허용
+        if (decision.role() == MemberRole.ADMIN) {
 
-        boolean allowed = switch (decision.role()) {
+            return userId;
+        }
 
-            case ADMIN -> Objects.equals(workOrder.getReportedBy(), userId);
-
-            case TECHNICIAN -> Objects.equals(workOrder.getAssignedTo(), userId);
-
-            default -> false;
-        };
-
-
-        if (!allowed) {
+        // 3. 기술자는 현재 자신에게 배정된 WorkOrder만 조회
+        if (decision.role() != MemberRole.TECHNICIAN || !Objects.equals(workOrder.getAssignedTo(), userId)) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
 
-
+        // 4. 기존 기술자 관계 검증 유지
         validateViewWorkOrderSchedules(workOrder, userId);
-
 
         return userId;
     }
-
 
     // 실제 조직 역할과 예약 관계 검증
     private void validateScheduleRole(AuthorizationDecision decision, WorkOrder workOrder,

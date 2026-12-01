@@ -6,6 +6,8 @@ import com.fixops.workorder.booking.service.BookingIdempotencyService;
 import com.fixops.workorder.booking.service.MaintenanceScheduleService;
 import com.fixops.workorder.booking.service.ScheduleQueryService;
 import com.fixops.workorder.common.response.ApiResponse;
+import com.fixops.workorder.booking.holiday.dto.ClosedDaysResponseDTO;
+import com.fixops.workorder.booking.holiday.service.HolidayCalendarService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -24,6 +26,7 @@ public class MaintenanceScheduleController {
     private final MaintenanceScheduleService scheduleService;
     private final ScheduleQueryService scheduleQueryService;
     private final AvailabilityService availabilityService;
+    private final HolidayCalendarService holidayCalendarService;
 
     // 최초 방문 예약 요청
     @PostMapping
@@ -120,6 +123,21 @@ public class MaintenanceScheduleController {
 
         AvailabilityResponseDTO response = availabilityService.getAvailableSlots(workOrderId, date, durationMinutes, bearer);
 
+
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+
+    // 월별 예약 제한 날짜 조회
+    @GetMapping("/calendar/closed-days")
+    public ResponseEntity<ApiResponse<ClosedDaysResponseDTO>> getClosedDays(@RequestHeader(value = "Authorization", required = false) String bearer,
+                                                                            @RequestParam Long organizationId,
+                                                                            @RequestParam(required = false) Long complexId,
+                                                                            @RequestParam(required = false) Long locationId,
+                                                                            @RequestParam int year,
+                                                                            @RequestParam int month) {
+
+        ClosedDaysResponseDTO response = holidayCalendarService.getClosedDays(year, month, organizationId, complexId, locationId, bearer);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

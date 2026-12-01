@@ -10,24 +10,44 @@ import { QueryState } from "./QueryState";
 import { Table } from "./Table";
 import { Pager } from "./Pager";
 import { State } from "./State";
+import { locationName, memberName } from "../utils/displayNames";
 
 const titleOf = (row) => (
   <span className="font-semibold text-fixops-text">{row.title}</span>
 );
-const reportColumns = [
+const reportColumns = (ctx) => [
   ["번호", (r) => `#${r.id}`],
+
   ["신고 제목", titleOf],
-  ["장소", (r) => `#${r.locationId}`],
+
+  ["장소", (r) => r.locationName || locationName(ctx, r.locationId)],
+
   ["상태", (r) => <State value={r.status} />],
-  ["작업지시", (r) => (r.workOrderId ? `#${r.workOrderId}` : "미생성")],
+
+  [
+    "작업지시",
+    (r) => (r.workOrderId ? r.workOrderTitle || `#${r.workOrderId}` : "미생성"),
+  ],
+
   ["등록일", (r) => formatDate(r.createdAt)],
 ];
-const orderColumns = [
+const orderColumns = (ctx) => [
   ["번호", (r) => `#${r.id}`],
+
   ["작업지시", titleOf],
-  ["장소", (r) => `#${r.locationId}`],
-  ["담당 기술자", (r) => (r.assignedTo ? `#${r.assignedTo}` : "미배정")],
+
+  ["장소", (r) => r.locationName || locationName(ctx, r.locationId)],
+
+  [
+    "담당 기술자",
+    (r) =>
+      r.assignedTo
+        ? r.assignedToName || memberName(ctx, r.assignedTo)
+        : "미배정",
+  ],
+
   ["우선순위", (r) => <State value={r.priority} />],
+
   ["상태", (r) => <State value={r.status} />],
 ];
 export function RecordList({ kind, ctx, onOpen, onCreate }) {
@@ -79,12 +99,20 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
                 ? "내 배정 작업"
                 : "작업지시 목록"}
           </h2>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={query.reload}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              className="whitespace-nowrap"
+              onClick={query.reload}
+            >
               새로고침
             </Button>
+
             {onCreate && (
-              <Button onClick={onCreate}>
+              <Button
+                className="whitespace-nowrap text-white!"
+                onClick={onCreate}
+              >
                 + {report ? "신고 등록" : "작업지시 등록"}
               </Button>
             )}
@@ -179,7 +207,7 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
             <>
               <Table
                 rows={data.content ?? []}
-                columns={report ? reportColumns : orderColumns}
+                columns={report ? reportColumns(ctx) : orderColumns(ctx)}
                 onOpen={(r) => onOpen(r.id)}
               />
               <Pager data={data} page={page} setPage={setPage} />

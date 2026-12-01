@@ -10,6 +10,7 @@ import { Info } from "../components/Info";
 import { RecordForm } from "../components/RecordForm";
 import { ActionModal } from "../components/ActionModal";
 import { ReportBooking } from "./ReportBooking";
+import { locationName, memberName } from "../utils/displayNames";
 
 export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const mine = ctx.role === "USER";
@@ -47,15 +48,28 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 </div>
                 <Info
                   items={[
-                    ["신고자", `#${r.reportedBy}`],
-                    ["작업 위치", `#${r.locationId}`],
+                    [
+                      "신고자",
+                      r.reportedByName || memberName(ctx, r.reportedBy),
+                    ],
+                    [
+                      "작업 위치",
+                      r.locationName || locationName(ctx, r.locationId),
+                    ],
                     ["등록일", formatDate(r.createdAt)],
                     ["수정일", formatDate(r.updatedAt)],
-                    ["검토자", r.reviewedBy ? `#${r.reviewedBy}` : "—"],
+                    [
+                      "검토자",
+                      r.reviewedBy
+                        ? r.reviewedByName || memberName(ctx, r.reviewedBy)
+                        : "—",
+                    ],
                     ["검토일", formatDate(r.reviewedAt)],
                     [
                       "연결 작업지시",
-                      r.workOrderId ? `#${r.workOrderId}` : "미생성",
+                      r.workOrderId
+                        ? r.workOrderTitle || `#${r.workOrderId}`
+                        : "미생성",
                     ],
                     ["반려 사유", r.rejectionReason],
                   ]}

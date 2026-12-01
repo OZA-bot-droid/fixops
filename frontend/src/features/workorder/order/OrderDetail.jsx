@@ -12,6 +12,7 @@ import { Info } from "../components/Info";
 import { ActionModal } from "../components/ActionModal";
 import { TechnicianField } from "../components/TechnicianField";
 import { OrderHistory } from "./OrderHistory";
+import { locationName, memberName } from "../utils/displayNames";
 
 export function OrderDetail({ id, ctx, onBack, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -63,16 +64,31 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                 <>
                   <Info
                     items={[
-                      ["작업 위치", `#${w.locationId}`],
+                      [
+                        "작업 위치",
+                        w.locationName || locationName(ctx, w.locationId),
+                      ],
+
                       [
                         "담당 기술자",
-                        w.assignedTo ? `#${w.assignedTo}` : "미배정",
+                        w.assignedTo
+                          ? w.assignedToName || memberName(ctx, w.assignedTo)
+                          : "미배정",
                       ],
+
                       ["우선순위", <State value={w.priority} />],
+
                       ["설비 ID", w.assetId],
+
                       ["연관 작업지시", w.relatedWorkOrderId],
-                      ["등록자", `#${w.reportedBy}`],
+
+                      [
+                        "등록자",
+                        w.reportedByName || memberName(ctx, w.reportedBy),
+                      ],
+
                       ["등록일", formatDate(w.createdAt)],
+
                       ["수정일", formatDate(w.updatedAt)],
                     ]}
                   />
@@ -85,6 +101,7 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                   key={tab}
                   id={id}
                   tab={tab}
+                  ctx={ctx}
                   goBooking={goBooking}
                 />
               )}

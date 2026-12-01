@@ -9,13 +9,39 @@ import { RecordForm } from "./components/RecordForm";
 import { ReportDetail } from "./report/ReportDetail";
 import { OrderDetail } from "./order/OrderDetail";
 import { ResidentScopeField } from "./components/ResidentScopeField";
+import { useResidentScope } from "./hooks/useResidentScope";
 
 export default function WorkOrderPage() {
-  const base = useScope(),
-    navigate = useNavigate();
-  const [residentLocationId, setResidentLocationId] = useState(null);
-  const ctx = { ...base, residentLocationId };
-  const needsResidentScope = ctx.role === "USER" && ctx.building;
+  const base = useScope();
+
+  return (
+    <WorkOrderContent
+      key={JSON.stringify([
+        base.actor,
+        base.scope.organizationId,
+        base.scope.complexId,
+        base.role,
+      ])}
+      base={base}
+    />
+  );
+}
+
+function WorkOrderContent({ base }) {
+  const navigate = useNavigate();
+
+  const resident = useResidentScope(base);
+
+  const residentLocationId = resident.residentLocationId;
+
+  const ctx = {
+    ...base,
+    residentLocationId,
+    residentUnit: resident.residentUnit,
+    residentUnits: resident.residentUnits,
+  };
+
+  const needsResidentScope = resident.required;
   const [params, setParams] = useSearchParams();
   const [create, setCreate] = useState(null),
     [revision, setRevision] = useState(0);
@@ -58,8 +84,12 @@ export default function WorkOrderPage() {
       )}
       {!id && needsResidentScope && (
         <ResidentScopeField
+          residentUnits={resident.residentUnits}
           value={residentLocationId}
-          onChange={setResidentLocationId}
+          onChange={resident.selectResidentLocation}
+          loading={resident.loading}
+          error={resident.error}
+          onReload={resident.reload}
         />
       )}
       {id ? (
@@ -98,7 +128,7 @@ export default function WorkOrderPage() {
           />
         )
       )}
-      {create && (
+      {create && (!needsResidentScope || residentLocationId != null) && (
         <RecordForm
           mode={create}
           ctx={ctx}

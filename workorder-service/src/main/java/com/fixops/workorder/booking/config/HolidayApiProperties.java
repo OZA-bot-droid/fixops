@@ -67,6 +67,9 @@ public class HolidayApiProperties {
     @PositiveOrZero
     private int prefetchDays = 2;
 
+    // 현재 연도 이후 공휴일 사전 수집 연도 수
+    @PositiveOrZero
+    private int collectYearsAhead = 1;
 
     @PostConstruct
     public void validateConfiguration() {

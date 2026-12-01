@@ -70,17 +70,17 @@ public class ScheduleQueryService {
 
         Pageable pageable = validateSearch(dto);
 
-
-        // ADMIN 역할 및 조직·단지 권한
+        // 1. ADMIN 역할 및 조직·단지 권한 검증
         AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
                                                                            dto.getComplexId());
+
         Long userId = decision.memberId();
 
-        // 현재는 자신이 생성한 WorkOrder의 예약만 조회
+        // 2. 관리 권한이 있는 조직·단지의 전체 예약 조회
         Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(
-                ScheduleSpecifications.search(dto, userId, dto.getTechnicianId(), null), pageable);
+                ScheduleSpecifications.search(dto, null, dto.getTechnicianId(), null), pageable);
 
-
+        // 3. 조회 응답 DTO 변환
         return mapPage(schedules, userId);
     }
 

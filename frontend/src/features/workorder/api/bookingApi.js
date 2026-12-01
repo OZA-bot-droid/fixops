@@ -19,4 +19,6 @@ export const bookings = {
     bookingPost(`${B}/${id}/proposals/${proposalId}/reject`, body, key),
   cancel: (id, body, key) => bookingPost(`${B}/${id}/cancel`, body, key),
   complete: (id, key) => bookingPost(`${B}/${id}/complete`, null, key),
+  closedDays: (params, signal) =>
+    get(`${B}/calendar/closed-days`, params, signal),
 };

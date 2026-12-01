@@ -65,13 +65,15 @@ public class HolidaySyncService {
                 .toLocalDate();
 
 
-        // 최대 예약 가능 날짜 및 사전 수집 범위 계산
-        LocalDate lastDate = today
+        // 1. 실제 예약 정책상 반드시 필요한 수집 범위
+        LocalDate requiredLastDate = today.plusDays(bookingProperties.getMaxAdvanceDays()).plusDays(holidayApiProperties.getPrefetchDays());
 
-                .plusDays(bookingProperties.getMaxAdvanceDays())
+        // 2. 캘린더 표시를 위한 장기 공휴일 수집 범위
+        LocalDate calendarLastDate = LocalDate.of(today.getYear() + holidayApiProperties.getCollectYearsAhead(), 12, 31);
 
-                .plusDays(holidayApiProperties.getPrefetchDays());
 
+        // 3. 두 범위 중 더 먼 날짜까지 수집
+        LocalDate lastDate = requiredLastDate.isAfter(calendarLastDate) ? requiredLastDate : calendarLastDate;
 
         YearMonth month = YearMonth.from(today);
 

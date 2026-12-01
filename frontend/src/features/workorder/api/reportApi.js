@@ -2,6 +2,7 @@ import api, { unwrap } from "../../../api/client";
 import { get, post, patch } from "./http";
 
 const R = "/work-orders/report";
+
 export const reports = {
   list: (mine, params, signal) => get(mine ? `${R}/my` : R, params, signal),
   detail: (mine, id, signal) =>

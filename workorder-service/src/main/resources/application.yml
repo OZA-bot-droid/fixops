@@ -73,3 +73,5 @@ booking:
     sync-interval-ms: 3600000
     prefetch-days: 2
 
+    # 현재 연도 + 1년까지 공휴일 수집
+    collect-years-ahead: 1

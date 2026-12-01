@@ -11,12 +11,37 @@ import { ReportTarget } from "./booking/ReportTarget";
 import { OrderTarget } from "./booking/OrderTarget";
 import { RequestForm } from "./booking/RequestForm";
 import { ResidentScopeField } from "./components/ResidentScopeField";
+import { useResidentScope } from "./hooks/useResidentScope";
 
 export default function BookingPage() {
   const base = useScope();
-  const [residentLocationId, setResidentLocationId] = useState(null);
-  const ctx = { ...base, residentLocationId };
-  const needsResidentScope = ctx.role === "USER" && ctx.building;
+
+  return (
+    <BookingContent
+      key={JSON.stringify([
+        base.actor,
+        base.scope.organizationId,
+        base.scope.complexId,
+        base.role,
+      ])}
+      base={base}
+    />
+  );
+}
+
+function BookingContent({ base }) {
+  const resident = useResidentScope(base);
+
+  const residentLocationId = resident.residentLocationId;
+
+  const ctx = {
+    ...base,
+    residentLocationId,
+    residentUnit: resident.residentUnit,
+    residentUnits: resident.residentUnits,
+  };
+
+  const needsResidentScope = resident.required;
   const [params, setParams] = useSearchParams();
   const id = params.get("scheduleId"),
     wid = params.get("workOrderId"),
@@ -36,8 +61,12 @@ export default function BookingPage() {
       </div>
       {!id && !creating && needsResidentScope && (
         <ResidentScopeField
+          residentUnits={resident.residentUnits}
           value={residentLocationId}
-          onChange={setResidentLocationId}
+          onChange={resident.selectResidentLocation}
+          loading={resident.loading}
+          error={resident.error}
+          onReload={resident.reload}
         />
       )}
       {id ? (
