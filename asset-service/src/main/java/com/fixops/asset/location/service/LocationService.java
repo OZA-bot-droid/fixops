@@ -1,5 +1,8 @@
 package com.fixops.asset.location.service;
 
+import com.fixops.asset.asset.entity.Asset;
+import com.fixops.asset.asset.entity.AssetStatus;
+import com.fixops.asset.asset.repository.AssetRepository;
 import com.fixops.asset.location.dto.LocationCreateRequest;
 import com.fixops.asset.location.dto.LocationResponse;
 import com.fixops.asset.location.dto.LocationUpdateRequest;
@@ -25,9 +28,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional(readOnly = true)
 public class LocationService {
     private final LocationRepository locations;
+    private final AssetRepository assets;
 
-    public LocationService(LocationRepository locations) {
+    public LocationService(LocationRepository locations, AssetRepository assets) {
         this.locations = locations;
+        this.assets = assets;
     }
 
     public List<LocationResponse> list(Long organizationId, Long complexId) {
@@ -44,7 +49,7 @@ public class LocationService {
         Location parent = null;
         if (request.parentId() != null) {
             parent = findInScope(request.parentId(), request.organizationId(), request.complexId());
-            if (parent.getStatus() != LocationStatus.ACTIVE) {
+            if (parent.getStatus() != LocationStatus.ACTIVE || !allParentsActive(parent)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_PARENT_LOCATION");
             }
             if (!parent.getLocationType().canContain(request.locationType())) {
@@ -62,20 +67,39 @@ public class LocationService {
     public LocationResponse update(Long id, Long organizationId, Long complexId,
                                    LocationUpdateRequest request) {
         Location location = findInScope(id, organizationId, complexId);
+        if (request.status() == LocationStatus.ACTIVE && !allParentsActive(location)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_PARENT_LOCATION");
+        }
+
         LocationStatus previousStatus = location.getStatus();
         location.update(request.code().trim(), request.name().trim(), request.status());
 
-        // 부모 위치 상태가 바뀌면 같은 범위의 모든 하위 위치에도 같은 상태를 적용한다.
+        // 위치 상태가 바뀌면 하위 위치와 그 위치에 설치된 설비 상태도 함께 처리한다.
         if (previousStatus != request.status()) {
-            updateDescendantStatus(location, organizationId, complexId, request.status());
+            List<Location> descendants = updateDescendantStatus(
+                    location, organizationId, complexId, request.status());
+            Set<Long> subtreeIds = new HashSet<>();
+            subtreeIds.add(location.getId());
+            Set<Long> activeLocationIds = new HashSet<>();
+            if (location.getStatus() == LocationStatus.ACTIVE) {
+                activeLocationIds.add(location.getId());
+            }
+            for (Location descendant : descendants) {
+                subtreeIds.add(descendant.getId());
+                if (descendant.getStatus() == LocationStatus.ACTIVE) {
+                    activeLocationIds.add(descendant.getId());
+                }
+            }
+            updateAssetStatus(organizationId, complexId, subtreeIds, activeLocationIds,
+                    request.status(), location.getId());
         }
 
         locations.flush();
         return LocationResponse.from(location);
     }
 
-    private void updateDescendantStatus(Location parent, Long organizationId, Long complexId,
-                                        LocationStatus status) {
+    private List<Location> updateDescendantStatus(Location parent, Long organizationId, Long complexId,
+                                                  LocationStatus status) {
         List<Location> scopedLocations = complexId == null
                 ? locations.findAllByOrganizationIdAndComplexIdIsNullOrderById(organizationId)
                 : locations.findAllByOrganizationIdAndComplexIdOrderById(organizationId, complexId);
@@ -90,6 +114,7 @@ public class LocationService {
 
         ArrayDeque<Long> pendingParentIds = new ArrayDeque<>();
         Set<Long> visitedIds = new HashSet<>();
+        List<Location> descendants = new ArrayList<>();
         pendingParentIds.add(parent.getId());
         while (!pendingParentIds.isEmpty()) {
             Long parentId = pendingParentIds.removeFirst();
@@ -97,13 +122,61 @@ public class LocationService {
                 continue;
             }
             for (Location child : childrenByParentId.getOrDefault(parentId, List.of())) {
-                if (child.getStatus() != status) {
-                    child.update(child.getCode(), child.getName(), status);
-                }
+                descendants.add(child);
                 pendingParentIds.addLast(child.getId());
             }
         }
+
+        Set<Long> subtreeIds = new HashSet<>();
+        subtreeIds.add(parent.getId());
+        descendants.forEach(descendant -> subtreeIds.add(descendant.getId()));
+        if (status == LocationStatus.INACTIVE) {
+            // 원래 비활성이던 하위 위치는 건드리지 않고 활성 위치만 원인을 기록해 비활성화한다.
+            descendants.forEach(descendant -> descendant.deactivateByLocation(parent.getId()));
+        } else {
+            // 상위 위치 연동으로 비활성화된 하위 위치만 복구하고 개별 비활성 상태는 보존한다.
+            descendants.stream()
+                    .filter(descendant -> subtreeIds.contains(descendant.getDeactivatedByLocationId()))
+                    .forEach(Location::reactivateByLocation);
+        }
+        return descendants;
     }
+
+    private boolean allParentsActive(Location location) {
+        Location ancestor = location.getParent();
+        while (ancestor != null) {
+            if (ancestor.getStatus() != LocationStatus.ACTIVE) {
+                return false;
+            }
+            ancestor = ancestor.getParent();
+        }
+        return true;
+    }
+
+    private void updateAssetStatus(Long organizationId, Long complexId, Set<Long> subtreeIds,
+                                   Set<Long> activeLocationIds, LocationStatus status,
+                                   Long causeLocationId) {
+        List<Asset> affectedAssets;
+        if (status == LocationStatus.INACTIVE) {
+            // 원래 활성 상태였던 설비만 위치 연동 원인을 기록하며 비활성화한다.
+            affectedAssets = complexId == null
+                    ? assets.findAllByOrganizationIdAndComplexIdIsNullAndLocation_IdInAndStatus(
+                            organizationId, subtreeIds, AssetStatus.ACTIVE)
+                    : assets.findAllByOrganizationIdAndComplexIdAndLocation_IdInAndStatus(
+                            organizationId, complexId, subtreeIds, AssetStatus.ACTIVE);
+            affectedAssets.forEach(asset -> asset.deactivateByLocation(causeLocationId));
+            return;
+        }
+
+        // 실제로 활성 상태가 된 위치의 설비만 복구한다. 개별 비활성 위치의 설비는 유지한다.
+        affectedAssets = complexId == null
+                ? assets.findAllByOrganizationIdAndComplexIdIsNullAndLocation_IdInAndLocationDeactivatedByIdIn(
+                        organizationId, activeLocationIds, subtreeIds)
+                : assets.findAllByOrganizationIdAndComplexIdAndLocation_IdInAndLocationDeactivatedByIdIn(
+                        organizationId, complexId, activeLocationIds, subtreeIds);
+        affectedAssets.forEach(Asset::reactivateByLocation);
+    }
+
 
     private Location findInScope(Long id, Long organizationId, Long complexId) {
         // 범위 밖 ID는 존재 여부를 노출하지 않도록 동일하게 404 처리한다.

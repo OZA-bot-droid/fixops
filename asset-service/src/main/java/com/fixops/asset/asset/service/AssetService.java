@@ -8,6 +8,7 @@ import com.fixops.asset.asset.dto.AssetResponse;
 import com.fixops.asset.asset.dto.AssetUpdateRequest;
 import com.fixops.asset.asset.entity.Asset;
 import com.fixops.asset.asset.entity.AssetCategory;
+import com.fixops.asset.asset.entity.AssetStatus;
 import com.fixops.asset.asset.repository.AssetCategoryRepository;
 import com.fixops.asset.asset.repository.AssetRepository;
 import com.fixops.asset.common.enums.IndustryType;
@@ -94,7 +95,7 @@ public class AssetService {
         if (location.getLocationType().industryType() != organizationIndustry) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "ORGANIZATION_INDUSTRY_MISMATCH");
         }
-        if (location.getStatus() != LocationStatus.ACTIVE) {
+        if (!isLocationHierarchyActive(location)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_LOCATION");
         }
         // 설비 생성 시 조직 소유와 Location의 산업 유형이 모두 맞는 카테고리만 연결한다.
@@ -114,6 +115,10 @@ public class AssetService {
     @Transactional
     public AssetResponse update(Long id, Long organizationId, Long complexId, AssetUpdateRequest request) {
         Asset asset = findAsset(id, organizationId, complexId);
+        if (request.status() == AssetStatus.ACTIVE
+                && !isLocationHierarchyActive(asset.getLocation())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_LOCATION");
+        }
         asset.update(request.name().trim(), trimToNull(request.description()), request.status());
         assets.flush();
         return AssetResponse.from(asset);
@@ -137,6 +142,17 @@ public class AssetService {
         // 조직 범위 밖의 카테고리는 존재 여부를 노출하지 않도록 찾을 수 없음으로 처리한다.
         return categories.findByIdAndOrganizationId(id, organizationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND"));
+    }
+
+    private boolean isLocationHierarchyActive(Location location) {
+        Location current = location;
+        while (current != null) {
+            if (current.getStatus() != LocationStatus.ACTIVE) {
+                return false;
+            }
+            current = current.getParent();
+        }
+        return true;
     }
 
     private String trimToNull(String value) {

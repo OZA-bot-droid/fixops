@@ -61,6 +61,10 @@ public class Location {
     @Column(nullable = false, length = 20)
     private LocationStatus status = LocationStatus.ACTIVE;
 
+    // 상위 Location 연동으로 비활성화된 위치만 복구할 수 있도록 원인 위치 ID를 기록한다.
+    @Column(name = "deactivated_by_location_id")
+    private Long deactivatedByLocationId;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -90,6 +94,7 @@ public class Location {
     public String getCode() { return code; }
     public String getName() { return name; }
     public LocationStatus getStatus() { return status; }
+    public Long getDeactivatedByLocationId() { return deactivatedByLocationId; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
@@ -97,6 +102,26 @@ public class Location {
     public void update(String code, String name, LocationStatus status) {
         this.code = code;
         this.name = name;
+        if (this.status != status) {
+            // 직접 상태를 바꾼 경우 위치 연동 비활성화 원인을 해제한다.
+            this.deactivatedByLocationId = null;
+        }
         this.status = status;
+    }
+
+    /** 활성 하위 위치만 상위 상태 연동으로 비활성화한다. */
+    public void deactivateByLocation(Long locationId) {
+        if (status == LocationStatus.ACTIVE) {
+            status = LocationStatus.INACTIVE;
+            deactivatedByLocationId = locationId;
+        }
+    }
+
+    /** 위치 연동으로 비활성화된 하위 위치만 상위 복구 시 활성화한다. */
+    public void reactivateByLocation() {
+        if (deactivatedByLocationId != null) {
+            status = LocationStatus.ACTIVE;
+            deactivatedByLocationId = null;
+        }
     }
 }

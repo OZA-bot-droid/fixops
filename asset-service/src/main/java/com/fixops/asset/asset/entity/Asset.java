@@ -63,6 +63,10 @@ public class Asset {
     @Column(nullable = false, length = 20)
     private AssetStatus status = AssetStatus.ACTIVE;
 
+    // 상위 위치 상태 연동으로 비활성화된 경우 원인이 된 위치 ID를 기록한다.
+    @Column(name = "location_deactivated_by_id")
+    private Long locationDeactivatedById;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -87,6 +91,7 @@ public class Asset {
     public Long getId() { return id; }
     public Long getOrganizationId() { return organizationId; }
     public Long getComplexId() { return complexId; }
+    public Location getLocation() { return location; }
     public Long getLocationId() { return location.getId(); }
     public Long getCategoryId() { return category.getId(); }
     public String getCategoryName() { return category.getName(); }
@@ -94,12 +99,33 @@ public class Asset {
     public String getName() { return name; }
     public String getDescription() { return description; }
     public AssetStatus getStatus() { return status; }
+    public Long getLocationDeactivatedById() { return locationDeactivatedById; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
     public void update(String name, String description, AssetStatus status) {
         this.name = name;
         this.description = description;
+        if (this.status != status) {
+            // 사용자가 직접 상태를 바꾸면 자동 비활성화 원인을 해제한다.
+            this.locationDeactivatedById = null;
+        }
         this.status = status;
+    }
+
+    /** 활성 설비만 위치 연동 비활성화하여 원래 비활성 설비 상태를 보존한다. */
+    public void deactivateByLocation(Long locationId) {
+        if (status == AssetStatus.ACTIVE) {
+            status = AssetStatus.INACTIVE;
+            locationDeactivatedById = locationId;
+        }
+    }
+
+    /** 위치 연동으로 비활성화된 설비만 상위 위치 복구 시 다시 활성화한다. */
+    public void reactivateByLocation() {
+        if (locationDeactivatedById != null) {
+            status = AssetStatus.ACTIVE;
+            locationDeactivatedById = null;
+        }
     }
 }
