@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.chat_service import run_chat
 from app.schemas.auth import VerifiedUserContext
-from app.api.dependencies.auth import require_verified_user
+from app.api.dependencies.authentication import require_verified_user
 import logging
 
 # prefix : 모든 라우트 앞에 붙을 경로

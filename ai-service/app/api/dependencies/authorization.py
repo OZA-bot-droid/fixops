@@ -1,0 +1,193 @@
+import asyncio
+import logging
+from dataclasses import dataclass
+
+import httpx
+from fastapi import HTTPException
+
+from app.core.config import get_settings
+from app.schemas.auth import VerifiedUserContext
+
+logger = logging.getLogger(__name__)
+
+# @dataclass(frozen=True) : 생성한 객체의 필드를 나중에 임의로 변경하지 못하도록 하는 역할
+@dataclass(frozen=True)
+class DocumentAccessScope:
+    member_id: int
+    organization_id: int
+    complex_id: int | None
+
+
+async def _request_member_authorization(
+    *,
+    access_token: str,
+    organization_id: int,
+    complex_id: int | None,
+) -> httpx.Response:
+    """Member Service에 권한 검증을 요청한다.
+
+    인증 실패는 재시도하지 않고,
+    일시적인 서비스 장애만 제한적으로 재시도한다.
+    """
+
+    settings = get_settings()
+
+    url = (
+        settings.member_service_url.rstrip("/")
+        + "/internal/authorization/check"
+    )
+
+    max_attempts = (
+        settings.member_auth_max_retries + 1
+    )
+
+    timeout = httpx.Timeout(
+        settings.member_auth_timeout_seconds
+    )
+
+    async with httpx.AsyncClient(
+        timeout=timeout,
+        follow_redirects=False,
+    ) as client:
+        for attempt in range(max_attempts):
+            try:
+                response = await client.post(
+                    url,
+                    headers={
+                        "Authorization": (
+                            f"Bearer {access_token}"
+                        ),
+                        "X-FixOps-Service": "ai",
+                        "X-FixOps-Service-Key": (
+                            settings.ai_authz_key
+                        ),
+                    },
+                    json={
+                        "organizationId": organization_id,
+                        "complexId": complex_id,
+                        "locationId": None,
+                    },
+                )
+
+            except httpx.RequestError as exc:
+                if attempt == max_attempts - 1:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Authorization unavailable",
+                    ) from exc
+
+                logger.warning(
+                    "[MEMBER AUTH] Request failed; retrying"
+                )
+
+            else:
+                if response.status_code not in (
+                    502, 503, 504
+                ):
+                    return response
+
+                if attempt == max_attempts - 1:
+                    return response
+
+                logger.warning(
+                    "[MEMBER AUTH] Temporary failure: %s",
+                    response.status_code,
+                )
+
+            # 재시도 전에 짧은 대기
+            await asyncio.sleep(0.2 * (attempt + 1))
+
+    # 정상적인 코드 흐름에서는 도달하지 않음
+    raise HTTPException(
+        status_code=503,
+        detail="Authorization unavailable",
+    )
+
+
+async def authorize_document_access(
+    *,
+    user: VerifiedUserContext,  # JWT에서 검증한 현재 사용자 정보
+    complex_id: int | None,     # 접근하려는 단지 ID
+    access_token: str,          # Member Service가 사용자를 인증할 JWT
+) -> DocumentAccessScope:
+
+    # 내부 서비스 주소와 인증 키 조회를 위한 환경변수 값 조회
+    settings = get_settings()
+    if complex_id is not None and (
+        isinstance(complex_id, bool)
+        or not isinstance(complex_id, int)
+        or complex_id <= 0
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid complex",
+        )
+
+    # 현재 RAG 요청에는 USER의 locationId가 없음
+    if user.role not in ("ADMIN", "TECHNICIAN"):
+        raise HTTPException(
+            status_code=403,
+            detail="Complex access denied",
+        )
+
+    # 내부 인증 키가 없으면 권한 검증을 우회하지 않음
+    if len(settings.ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(
+            status_code=503,
+            detail="Complex authorization unavailable",
+        )
+
+    # Member Service의 권한 확인 API 호출
+    response = await _request_member_authorization(
+        access_token=access_token,
+        organization_id=user.organization_id,
+        complex_id=complex_id,
+    )
+
+
+    if response.status_code == 401:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required",
+        )
+
+    if response.status_code == 403:
+        raise HTTPException(
+            status_code=403,
+            detail="Rag access denied",
+        )
+
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=503,
+            detail="Authorization unavailable",
+        )
+
+    try:
+        result = response.json()
+        data = result["data"]
+
+        # 권한 확인 결과
+        allowed = data["allowed"] is True
+        same_member = data["memberId"] == user.member_id
+        same_org = data["organizationId"] == user.organization_id
+        same_role = data["role"] == user.role
+
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(
+            status_code=503,
+            detail="Invalid authorization response",
+        )
+
+    if not (allowed and same_member and same_org and same_role):
+        raise HTTPException(
+            status_code=403,
+            detail="Rag access denied",
+        )
+
+    # 검증 성공 후에만 접근 범위 객체 생성
+    return DocumentAccessScope(
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        complex_id=complex_id,
+    )
