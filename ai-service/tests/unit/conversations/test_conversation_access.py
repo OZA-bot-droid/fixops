@@ -1,0 +1,116 @@
+"""대화 이력 문서 접근권한 필터 테스트."""
+
+import pytest
+
+from app.conversations.access import (
+    REVOKED_MESSAGE,
+    filter_history_messages,
+    mask_inaccessible_messages,
+    referenced_document_ids,
+)
+
+
+def make_history(document_ids):
+    return [
+        {
+            "role": "user",
+            "content": "펌프 점검 방법을 알려줘",
+            "sources": [],
+        },
+        {
+            "role": "assistant",
+            "content": "펌프 점검 절차입니다.",
+            "sources": [
+                {"document_id": document_id,
+                 "filename": "manual.pdf",
+                 "page_number": 1}
+                for document_id in document_ids
+            ],
+        },
+    ]
+
+
+def test_complex_accessible_history_is_preserved():
+    """접근 가능한 문서는 기존 이력에 유지한다."""
+    messages = make_history([100])
+
+    result = filter_history_messages(
+        messages,
+        allowed_ids={100},
+    )
+
+    assert result == messages
+    assert len(result) == 2
+
+
+def test_restricted_document_is_removed_from_history():
+    """권한 없는 문서 답변은 Agent 이력에서 제거한다."""
+    messages = make_history([100])
+
+    result = filter_history_messages(
+        messages,
+        allowed_ids=set(),
+    )
+
+    assert result == []
+
+
+def test_mixed_sources_are_all_rejected():
+    """두 출처 중 하나라도 권한이 없으면 답변 전체를 제외한다."""
+    messages = make_history([100, 200])
+
+    result = filter_history_messages(
+        messages,
+        allowed_ids={100},
+    )
+
+    assert result == []
+
+
+def test_revoked_answer_is_masked():
+    """기존 대화 조회에서는 답변과 출처를 숨긴다."""
+    messages = make_history([100])
+
+    result = mask_inaccessible_messages(
+        messages,
+        allowed_ids=set(),
+    )
+
+    assert len(result) == 2
+    assert result[1]["content"] == REVOKED_MESSAGE
+    assert result[1]["sources"] == []
+
+    # 원본 DB 조회 객체는 변경하지 않는다.
+    assert messages[1]["content"] == "펌프 점검 절차입니다."
+
+
+def test_accessible_answer_is_not_masked():
+    messages = make_history([100])
+
+    result = mask_inaccessible_messages(
+        messages,
+        allowed_ids={100},
+    )
+
+    assert result[1]["content"] == "펌프 점검 절차입니다."
+
+
+def test_document_ids_are_collected():
+    messages = make_history([100, 200])
+
+    assert referenced_document_ids(messages) == {
+        100, 200
+    }
+
+
+@pytest.mark.parametrize(
+    "invalid_id",
+    [None, "100", True, -1],
+)
+def test_invalid_document_source_is_rejected(invalid_id):
+    messages = make_history([invalid_id])
+
+    assert filter_history_messages(
+        messages,
+        allowed_ids={100},
+    ) == []

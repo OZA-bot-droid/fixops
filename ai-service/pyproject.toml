@@ -28,6 +28,14 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8,<10",
+    "pytest-asyncio>=1.5,<2",
     "ruff>=0.9,<1",
 ]
 # pyproject and requirements must stay in sync until a tested uv.lock is committed.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "db: requires an isolated PostgreSQL test database with migrations applied",
+    "external: makes real external API requests and may incur costs",
+]

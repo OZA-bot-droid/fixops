@@ -1,7 +1,10 @@
-from fastapi import FastAPI
 from contextlib import asynccontextmanager
-from starlette.concurrency import run_in_threadpool
 
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from psycopg_pool import PoolTimeout
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.exception_handlers import (
     ai_provider_exception_handler,
@@ -11,15 +14,18 @@ from app.api.exception_handlers import (
     unexpected_exception_handler,
     validation_exception_handler,
 )
-from app.db.connection import (
-    open_database_pool,
-    close_database_pool,
-)
-from app.api.routes.chat import router
+from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
-from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
-from app.core.telemetry import configure_telemetry, shutdown_telemetry
+from app.core.exceptions import (
+    AIProviderUnavailableError,
+    MCPConnectionError,
+)
+from app.db.connection import close_database_pool, open_database_pool
+from app.observability.telemetry import (
+    configure_telemetry,
+    shutdown_telemetry,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,7 +51,7 @@ app = FastAPI(
 configure_telemetry(app)
 
 # include_router : 다른 모듈에 정의된 API를 애플리케이션에 등록
-app.include_router(router)
+app.include_router(chat_router)
 app.include_router(document_router)
 app.include_router(conversations_router)
 

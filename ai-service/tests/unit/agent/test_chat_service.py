@@ -1,15 +1,16 @@
-import httpx  # Python에서 HTTP 요청을 보내기 위한 라이브러리
-import pytest  # 테스트 코드를 실행하고 결과를 검증하는 프레임워크 - 일반적으로 test_로 시작하는 함수들을 찾아 실행
-
 # unittest : Python의 기본 테스트 프레임워크
 # mock : 실제 객체 대신 가짜 객체를 사용하는 기능을 제공
 # AsyncMock : 비동기 함수의 동작을 대체하기 위한 클래스
 from unittest.mock import AsyncMock
 
+import httpx  # Python에서 HTTP 요청을 보내기 위한 라이브러리
+import pytest  # 테스트 코드를 실행하고 결과를 검증하는 프레임워크 - 일반적으로 test_로 시작하는 함수들을 찾아 실행
+
 # APIConnectionError : OpenAI SDK 예외 클래스
 from openai import APIConnectionError
+
+from app.agent.service import run_chat
 from app.core.exceptions import AIProviderUnavailableError
-from app.services.chat_service import run_chat
 from app.schemas.auth import VerifiedUserContext
 
 
@@ -39,13 +40,14 @@ async def test_run_chat_openai_connection_error(monkeypatch):
 
     # 실제 Agent 호출을 Mock으로 대체
     monkeypatch.setattr(
-        "app.services.chat_service.run_agent",
+        "app.agent.service.run_agent",
         mock_run_agent,
     )
 
     user = VerifiedUserContext(
         member_id=10,
         organization_id=20,
+        role="ADMIN",
     )
 
     # 지정한 예외가 발생하는지 확인
@@ -54,7 +56,7 @@ async def test_run_chat_openai_connection_error(monkeypatch):
 
     # 비동기 함수가 지정한 인자로 정확히 한 번 await 됐는지 확인
     # await될 때 전달된 인자가 "test"인지 확인
-    mock_run_agent.assert_awaited_once_with("test", user)
+    mock_run_agent.assert_awaited_once_with("test", user, None)
 
 
 @pytest.mark.asyncio
@@ -62,16 +64,17 @@ async def test_run_chat_passes_user_context(monkeypatch):
     user = VerifiedUserContext(
         member_id=10,
         organization_id=20,
+        role="ADMIN",
     )
 
     mock_run_agent = AsyncMock(return_value="Test response")
 
     monkeypatch.setattr(
-        "app.services.chat_service.run_agent",
+        "app.agent.service.run_agent",
         mock_run_agent,
     )
 
     result = await run_chat("hello", user)
 
     assert result == "Test response"
-    mock_run_agent.assert_awaited_once_with("hello", user)
+    mock_run_agent.assert_awaited_once_with("hello", user, None)
