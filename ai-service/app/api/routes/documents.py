@@ -1,5 +1,6 @@
 """요청 파라미터 검증, HTTP 응답"""
-import psycopg
+from typing import Literal
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -9,25 +10,26 @@ from fastapi import (
     UploadFile,
     status,
 )
-from starlette.concurrency import run_in_threadpool
-from typing import Literal
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from app.api.dependencies.auth import require_verified_user
-from app.api.dependencies.rag import get_rag_connection
-from app.api.dependencies.rag_scope import get_verified_access_token, authorize_rag_scope
+from app.api.dependencies.authentication import (
+    get_verified_access_token,
+    require_verified_user,
+)
+from app.api.dependencies.authorization import authorize_document_access
+from app.db.connection import connect_database
+from app.documents.service import (
+    DocumentReindexConflict,
+    deactivate_pdf_document,
+    reindex_pdf_document,
+    revoke_pdf_document_grant,
+    save_pdf_document,
+    update_pdf_document_visibility,
+    list_documents as get_documents_list,
+)
 from app.rag.pdf_extractor import MAX_PDF_BYTES, PDFValidationError
 from app.schemas.auth import VerifiedUserContext
-from app.documents.service import (
-    save_pdf_document,
-    list_documents as get_documents_list,
-    deactivate_pdf_document,
-    revoke_pdf_document_grant,
-    reindex_pdf_document,
-    DocumentReindexConflict,
-    update_pdf_document_visibility,
-)
-
 
 router = APIRouter(
     prefix="/ai/documents",
@@ -54,7 +56,7 @@ async def upload_document(
             detail="Document upload permission denied",
         )
 
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
@@ -104,8 +106,6 @@ async def list_documents(
     complex_id: int | None = None,
     user: VerifiedUserContext = Depends(require_verified_user),
     access_token: str = Depends(get_verified_access_token),
-    # psycopg.Connection을 사용하는 조회 함수 자체는 동기 함수이기 때문에, DB 조회를 별도 스레드에서 실행해야 이벤트 루프를 불필요하게 막지 않음
-    connection: psycopg.Connection = Depends(get_rag_connection),
 ):
     if user.role != "ADMIN":
         raise HTTPException(
@@ -113,19 +113,22 @@ async def list_documents(
             detail="Document management permission denied",
         )
 
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
     )
 
-    return await run_in_threadpool(
-        get_documents_list,
-        connection,
-        organization_id=scope.organization_id,
-        complex_id=scope.complex_id,
-        member_id=scope.member_id,
-    )
+    def fetch_documents():
+        with connect_database() as connection:
+            return get_documents_list(
+                connection,
+                organization_id=scope.organization_id,
+                complex_id=scope.complex_id,
+                member_id=scope.member_id,
+            )
+
+    return await run_in_threadpool(fetch_documents)
 
 
 @router.delete(
@@ -154,7 +157,7 @@ async def delete_document(
         )
 
     # Member Service에서 현재 조직·단지 권한 확인
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
@@ -209,7 +212,7 @@ async def revoke_document_grant(
         )
 
     # Member Service에서 조직·단지 권한 재확인
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
@@ -252,7 +255,7 @@ async def reindex_document(
             detail="Document management permission denied",
         )
 
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
@@ -307,7 +310,7 @@ async def update_document_visibility(
         )
 
     # Member Service에서 조직·단지 권한 확인
-    scope = await authorize_rag_scope(
+    scope = await authorize_document_access(
         user=user,
         complex_id=complex_id,
         access_token=access_token,

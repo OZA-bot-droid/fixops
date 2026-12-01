@@ -11,6 +11,7 @@ from app.db.connection import (
     open_database_pool,
     close_database_pool,
 )
+from app.api.routes.documents import router as document_router
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
 
@@ -39,6 +40,7 @@ configure_telemetry(app)
 
 # include_router : 다른 모듈에 정의된 API를 애플리케이션에 등록
 app.include_router(router)
+app.include_router(document_router)
 app.add_exception_handler(AIProviderUnavailableError, ai_provider_exception_handler)
 app.add_exception_handler(MCPConnectionError, mcp_connection_exception_handler)
 
