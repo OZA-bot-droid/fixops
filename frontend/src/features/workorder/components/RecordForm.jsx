@@ -3,15 +3,17 @@ import { Alert, Field } from "../../../components/ui";
 import { reports } from "../api/reportApi";
 import { orders } from "../api/workOrderApi";
 import { PRIORITIES, labels } from "../utils/constants";
-import { positive } from "../utils/ids";
 import { ActionModal } from "./ActionModal";
 import { ScopeText } from "./ScopeText";
 import { Info } from "./Info";
 import { LocationField } from "./LocationField";
+import { positive, inScope, sameId } from "../utils/ids";
+import { locationName } from "../utils/displayNames";
 
 export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
   const editing = mode === "editReport",
     conversion = mode === "convert",
+    followUp = mode === "followUp",
     isReport = mode === "newReport" || editing;
 
   // 세대 ID
@@ -29,9 +31,11 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           ? "신고 수정"
           : conversion
             ? "신고 기반 작업지시 생성"
-            : isReport
-              ? "신고 등록"
-              : "작업지시 등록"
+            : followUp
+              ? "후속 작업지시 등록"
+              : isReport
+                ? "신고 등록"
+                : "작업지시 등록"
       }
       onClose={onClose}
       onSuccess={onSuccess}
@@ -40,6 +44,37 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         if (!title || title.length > 200)
           throw new Error("제목을 1~200자로 입력해 주세요.");
         const locationId = positive(loc);
+
+        // 관리자 작업지시 등록 시 장소 유효성 확인
+        if (ctx.role === "ADMIN" && !isReport && !conversion) {
+          if (
+            ctx.locationsLoading ||
+            ctx.locationsError ||
+            !(ctx.locations ?? []).some(
+              (item) => sameId(item.id, locationId) && item.status === "ACTIVE",
+            )
+          ) {
+            throw new Error("등록된 활성 작업 위치를 선택해 주세요.");
+          }
+        }
+
+        // 후속 작업지시 검증
+        if (followUp) {
+          if (
+            ctx.role !== "ADMIN" ||
+            !item ||
+            item.status !== "COMPLETED" ||
+            !inScope(item, ctx.scope)
+          ) {
+            throw new Error(
+              "완료된 작업지시에서만 후속 작업을 생성할 수 있습니다.",
+            );
+          }
+
+          if (!sameId(item.locationId, locationId)) {
+            throw new Error("기존 작업지시와 작업 위치가 일치하지 않습니다.");
+          }
+        }
 
         if (
           residentReport &&
@@ -67,11 +102,17 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         return {
           ...ctx.scope,
           ...values,
+
           ...(!isReport
             ? {
                 reportId: conversion ? item.id : null,
+
+                // 기존 설비 ID 입력 기능 유지
                 assetId: positive(f.get("assetId"), true),
-                relatedWorkOrderId: positive(f.get("relatedWorkOrderId"), true),
+
+                // 후속 작업일 경우에만 기존 작업 ID 연결
+                relatedWorkOrderId: followUp ? positive(item.id) : null,
+
                 priority: f.get("priority"),
               }
             : {}),
@@ -90,7 +131,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         <Info
           items={[
             ["원본 신고", `#${item.id}`],
-            ["신고 위치", `#${item.locationId}`],
+            ["신고 위치", locationName(ctx, item.locationId)],
           ]}
         />
       ) : residentReport ? (
@@ -131,20 +172,26 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           hint="실제 장소 ID를 입력하세요."
         />
       ) : (
-        <LocationField ctx={ctx} value={loc} onChange={setLoc} />
+        <LocationField
+          ctx={ctx}
+          value={loc}
+          onChange={setLoc}
+          disabled={followUp}
+        />
       )}
       <Field
         label="제목"
         name="title"
         required
         maxLength={200}
-        defaultValue={item?.title ?? ""}
+        defaultValue={followUp ? "" : (item?.title ?? "")}
       />
+
       <Field
         label="내용"
         name="description"
         as="textarea"
-        defaultValue={item?.description ?? ""}
+        defaultValue={followUp ? "" : (item?.description ?? "")}
       />
       {!isReport && (
         <>
@@ -160,12 +207,19 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               </option>
             ))}
           </Field>
-          <Field label="설비 ID (선택)" name="assetId" type="number" min="1" />
           <Field
-            label="연관 작업지시 ID (선택)"
-            name="relatedWorkOrderId"
+            label="설비 ID (선택)"
+            name="assetId"
             type="number"
             min="1"
+            defaultValue={followUp ? (item?.assetId ?? "") : ""}
+          />{" "}
+          <Field
+            label="연관 작업지시"
+            value={followUp ? item.title : ""}
+            placeholder="미지정"
+            disabled
+            className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
           />
         </>
       )}

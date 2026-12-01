@@ -11,6 +11,7 @@ import { RecordForm } from "../components/RecordForm";
 import { ActionModal } from "../components/ActionModal";
 import { ReportBooking } from "./ReportBooking";
 import { locationName, memberName } from "../utils/displayNames";
+import { WorkOrderTitle } from "../components/WorkOrderTitle";
 
 export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const mine = ctx.role === "USER";
@@ -67,9 +68,18 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     ["검토일", formatDate(r.reviewedAt)],
                     [
                       "연결 작업지시",
-                      r.workOrderId
-                        ? r.workOrderTitle || `#${r.workOrderId}`
-                        : "미생성",
+
+                      ctx.role === "ADMIN" ? (
+                        <WorkOrderTitle
+                          ctx={ctx}
+                          workOrderId={r.workOrderId}
+                          title={r.workOrderTitle}
+                        />
+                      ) : r.workOrderId ? (
+                        r.workOrderTitle || `#${r.workOrderId}`
+                      ) : (
+                        "미생성"
+                      ),
                     ],
                     ["반려 사유", r.rejectionReason],
                   ]}

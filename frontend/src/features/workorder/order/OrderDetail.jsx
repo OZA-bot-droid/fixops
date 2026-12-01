@@ -13,8 +13,10 @@ import { ActionModal } from "../components/ActionModal";
 import { TechnicianField } from "../components/TechnicianField";
 import { OrderHistory } from "./OrderHistory";
 import { locationName, memberName } from "../utils/displayNames";
+import { RecordForm } from "../components/RecordForm";
+import { WorkOrderTitle } from "../components/WorkOrderTitle";
 
-export function OrderDetail({ id, ctx, onBack, goBooking }) {
+export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
     [action, setAction] = useState(null),
@@ -80,7 +82,19 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
 
                       ["설비 ID", w.assetId],
 
-                      ["연관 작업지시", w.relatedWorkOrderId],
+                      [
+                        "연관 작업지시",
+
+                        isAdmin ? (
+                          <WorkOrderTitle
+                            ctx={ctx}
+                            workOrderId={w.relatedWorkOrderId}
+                            emptyText="미지정"
+                          />
+                        ) : (
+                          (w.relatedWorkOrderId ?? "미지정")
+                        ),
+                      ],
 
                       [
                         "등록자",
@@ -155,11 +169,17 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                     작업 완료
                   </Button>
                 )}
+                {isAdmin && w.status === "COMPLETED" && (
+                  <Button onClick={() => setAction("followUp")}>
+                    + 후속 작업지시 등록
+                  </Button>
+                )}
+
                 <Button variant="secondary" onClick={q.reload}>
                   최신 정보 조회
                 </Button>
               </div>
-              {action && (
+              {action && action !== "followUp" && (
                 <ActionModal
                   key={action}
                   title={
@@ -200,6 +220,20 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                     </p>
                   )}
                 </ActionModal>
+              )}
+              {action === "followUp" && (
+                <RecordForm
+                  key={`followUp:${w.id}`}
+                  mode="followUp"
+                  ctx={ctx}
+                  item={w}
+                  onClose={() => setAction(null)}
+                  onSuccess={(result) => {
+                    setAction(null);
+
+                    onOrder(result.id);
+                  }}
+                />
               )}
             </Card>
           )
