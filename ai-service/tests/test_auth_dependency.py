@@ -1,6 +1,6 @@
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from app.api.dependencies.auth import require_verified_user
+from app.api.dependencies.authentication import require_verified_user
 from app.schemas.auth import VerifiedUserContext
 
 test_app = FastAPI()

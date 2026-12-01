@@ -2,8 +2,7 @@ from pathlib import PurePath
 
 import pymupdf
 
-from app.rag.schemas import DocumentPage
-
+from app.rag.document_models import DocumentPage
 
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 100

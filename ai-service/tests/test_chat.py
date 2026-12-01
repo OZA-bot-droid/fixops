@@ -7,7 +7,7 @@ import pytest
 # TestClient : FastAPI 테스트 클라이언트
 from fastapi.testclient import TestClient
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
-from app.api.dependencies.auth import require_verified_user
+from app.api.dependencies.authentication import require_verified_user
 from app.schemas.auth import VerifiedUserContext
 from app.main import app
 

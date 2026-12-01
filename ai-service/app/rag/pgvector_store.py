@@ -1,9 +1,10 @@
 """pgvector 검색 및 문서 색인 관련 DB 작업"""
 import json
 import math
+
 import psycopg
 
-from app.rag.schemas import DocumentChunk
+from app.rag.document_models import DocumentChunk
 from app.rag.vector_search import SearchResult
 
 

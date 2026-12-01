@@ -1,6 +1,8 @@
-import jwt
 from uuid import UUID
+
+import jwt
 from fastapi import (
+    Depends,
     Header,
     HTTPException,
     Security,
@@ -10,12 +12,12 @@ from fastapi.security import (
     HTTPAuthorizationCredentials,
     HTTPBearer,
 )
+
 from app.core.jwt_verifier import (
     JWTConfigurationError,
     verify_access_token,
 )
 from app.schemas.auth import VerifiedUserContext
-
 
 bearer_scheme = HTTPBearer(auto_error=False)
 ALLOWED_ROLES = {"ADMIN", "TECHNICIAN", "USER"}
@@ -133,3 +135,18 @@ def require_verified_user(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Organization access denied",
     )
+
+
+# 이미 검증된 요청에서 원본 Access Token을 가져오는 함수
+def get_verified_access_token(
+    user: VerifiedUserContext = Depends(require_verified_user),
+    credentials: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
+) -> str:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required"
+        )
+
+    # JWT 문자열
+    return credentials.credentials

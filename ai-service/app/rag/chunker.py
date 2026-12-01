@@ -1,4 +1,4 @@
-from app.rag.schemas import DocumentChunk, DocumentPage
+from app.rag.document_models import DocumentChunk, DocumentPage
 
 
 def split_document_page(

@@ -3,7 +3,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.db.base import Base
-from app.db.session import database_url
+from app.db.database_url import database_url
 
 # Import all AI SQLAlchemy model modules here once implemented, e.g.
 # from app.models import ai_document
