@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from psycopg_pool import ConnectionPool
 
 from app.core.config import get_settings
-from app.db.session import database_url
+from app.db.database_url import database_url
 
 
 _pool: ConnectionPool | None = None
