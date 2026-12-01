@@ -155,6 +155,10 @@ export default function App() {
                   </Protected>
                 }
               >
+                <Route
+                  path="/member/applications"
+                  element={<MyApplicationsPage />}
+                />
                 <Route element={<OnboardingGuard feature="apply" />}>
                   <Route
                     path="/organizations/apply"
