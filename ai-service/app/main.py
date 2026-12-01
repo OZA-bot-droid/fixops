@@ -14,22 +14,16 @@ from app.api.exception_handlers import (
     unexpected_exception_handler,
     validation_exception_handler,
 )
-from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
-from app.core.exceptions import (
-    AIProviderUnavailableError,
-    MCPConnectionError,
-)
+from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.db.connection import close_database_pool, open_database_pool
-from app.observability.telemetry import (
-    configure_telemetry,
-    shutdown_telemetry,
-)
+from app.observability.telemetry import configure_telemetry, shutdown_telemetry
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI의 시작 및 종료 생명주기"""
+    """FastAPI의 시작 및 종료 생명주기."""
 
     # 시작: PostgreSQL Connection Pool 생성
     await run_in_threadpool(open_database_pool)
@@ -43,15 +37,23 @@ async def lifespan(app: FastAPI):
         finally:
             await run_in_threadpool(shutdown_telemetry)
 
-app = FastAPI(
-    title="FixOps AI",
-    version="0.1.0",
-    lifespan=lifespan,
-)
+
+# FastAPI란? API와 비즈니스 로직을 구현한 비동기 웹 프레임워크
+# FastAPI : 웹 API 애플리케이션을 생성하는 클래스
+# FastAPI(...) : 생성자를 호출하여 객체 생성
+# title : API 문서에 표시되는 이름
+# version : API 버전 정보
+app = FastAPI(title="FixOps AI", version="0.1.0", lifespan=lifespan)
 configure_telemetry(app)
 
-# include_router : 다른 모듈에 정의된 API를 애플리케이션에 등록
-app.include_router(chat_router)
+# FastAPI로는 웹 서버가 자동으로 실행되지 않음,
+# 실제로 HTTP 요청을 받아서 FastAPI 애플리케이션에 전달하는 ASGI 서버가 필요
+# ASGI server로 Uvicorn 사용
+
+# ASGI(Asynchronous Server Gateway Interface) : Python 웹 서버와 Python 애플리케이션이 서로 통신하기 위한 표준 규칙
+# Uvicorn : ASGI 규격을 구현하여 실제 네트워크 요청을 처리하는 서버
+
+# include_router : 다른 파일에 정의된 API 경로를 애플리케이션에 등록
 app.include_router(document_router)
 app.include_router(conversations_router)
 
@@ -63,7 +65,7 @@ app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unexpected_exception_handler)
 
-
+# @app.get : GET 요청을 함수에 연결하는 데코레이터
 @app.get("/health")
 def health():
     return {"status": "UP", "service": "ai-service"}

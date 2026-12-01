@@ -1,16 +1,17 @@
 """Alembic environment for the AI database only."""
-from alembic import context
 from sqlalchemy import create_engine, pool
 
+from alembic import context
 from app.db.base import Base
 from app.db.database_url import database_url
+from app.db.models.ai_conversation import AiConversation, AiMessage  # noqa: F401
+from app.db.models.ai_message_request import AiMessageRequest  # noqa: F401
 
 # Import all AI SQLAlchemy model modules here once implemented, e.g.
 # from app.models import ai_document
 from app.db.models.rag_chunk import RagChunk  # noqa: F401
 from app.db.models.rag_document import RagDocument, RagDocumentGrant  # noqa: F401
-from app.db.models.ai_conversation import AiConversation, AiMessage  # noqa: F401
-from app.db.models.ai_message_request import AiMessageRequest   # noqa: F401
+
 # The current skeleton intentionally has no domain tables.
 
 

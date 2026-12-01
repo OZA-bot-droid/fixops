@@ -1,4 +1,5 @@
 from langchain_openai import ChatOpenAI
+
 from app.core.config import get_settings
 
 # 관심사의 분리(Separation of Concerns)

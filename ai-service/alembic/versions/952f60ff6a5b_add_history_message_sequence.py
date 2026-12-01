@@ -5,9 +5,10 @@ Revises: 5fd9550db084
 Create Date: 2026-11-26 17:25:06.006363
 """
 from typing import Sequence, Union
-from alembic import op
+
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = '952f60ff6a5b'
 down_revision: Union[str, None] = '5fd9550db084'

@@ -8,7 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     PrimaryKeyConstraint,
     String,
-    func
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID

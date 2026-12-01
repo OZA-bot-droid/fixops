@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.rag.chunker import split_document
-from app.rag.pdf_extractor import extract_pdf_pages, PDFValidationError
+from app.rag.pdf_extractor import PDFValidationError, extract_pdf_pages
 from app.rag.pgvector_store import PgVectorStore
 from app.rag.vector_search import (
     EmbeddingModel,

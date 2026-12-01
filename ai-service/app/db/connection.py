@@ -1,13 +1,13 @@
 """AI Service 공용 PostgreSQL Connection Pool. 데이터베이스 연결을 미리 만들어 두고, 필요할 때 재사용하도록 관리"""
 
-import psycopg
 from collections.abc import Iterator
 from contextlib import contextmanager
+
+import psycopg
 from psycopg_pool import ConnectionPool
 
 from app.core.config import get_settings
 from app.db.database_url import database_url
-
 
 _pool: ConnectionPool | None = None
 

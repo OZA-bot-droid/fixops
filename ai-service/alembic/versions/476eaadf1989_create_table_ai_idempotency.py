@@ -5,9 +5,11 @@ Revises: 0a489f728b31
 Create Date: 2026-11-28 21:48:53.221230
 """
 from typing import Sequence, Union
-from alembic import op
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = '476eaadf1989'
 down_revision: Union[str, None] = '0a489f728b31'
