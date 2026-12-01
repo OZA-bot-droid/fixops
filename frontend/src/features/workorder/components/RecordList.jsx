@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Field } from "../../../components/ui";
+import { Alert, Button, Card, Field } from "../../../components/ui";
 import { reports } from "../api/reportApi";
 import { orders } from "../api/workOrderApi";
 import { WORK_STATES, PRIORITIES, labels } from "../utils/constants";
@@ -11,6 +11,7 @@ import { Table } from "./Table";
 import { Pager } from "./Pager";
 import { State } from "./State";
 import { locationName, memberName } from "../utils/displayNames";
+import { NameSearchField } from "./NameSearchField";
 
 const titleOf = (row) => (
   <span className="font-semibold text-fixops-text">{row.title}</span>
@@ -61,6 +62,9 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
     locationId: "",
     assignedTo: "",
   });
+  const [locationKeyword, setLocationKeyword] = useState("");
+  const [technicianKeyword, setTechnicianKeyword] = useState("");
+  const [searchError, setSearchError] = useState("");
   const [filter, setFilter] = useState({});
   const [page, setPage] = useState(0);
   const params = { ...listScope(ctx), ...filter, page, size: 10 };
@@ -72,20 +76,63 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
       params,
     ),
   );
+
   function search(e) {
     e.preventDefault();
+
+    setSearchError("");
+
+    // 장소 검색 결과 선택 여부
+    if (role === "ADMIN" && locationKeyword.trim() && !draft.locationId) {
+      setSearchError("검색할 장소를 선택해 주세요.");
+
+      return;
+    }
+
+    // 기술자 검색 결과 선택 여부
+    if (
+      role === "ADMIN" &&
+      !report &&
+      technicianKeyword.trim() &&
+      !draft.assignedTo
+    ) {
+      setSearchError("검색할 기술자를 선택해 주세요.");
+
+      return;
+    }
+
     const f = {};
-    for (const [k, v] of Object.entries(draft))
+
+    for (const [k, v] of Object.entries(draft)) {
       if (
         v.trim() &&
         (!report || !["priority", "assignedTo"].includes(k)) &&
         (role !== "USER" || ["title", "status"].includes(k)) &&
         (role === "ADMIN" || k !== "assignedTo")
-      )
+      ) {
         f[k] = v.trim();
+      }
+    }
+
     setPage(0);
+
     setFilter(f);
   }
+
+  // 장소 검색 후보
+  const locationOptions = (ctx.locations ?? []).map((item) => ({
+    id: item.id,
+    label: locationName(ctx, item.id),
+  }));
+
+  // 기술자 검색 후보
+  const technicianOptions = (ctx.members ?? [])
+    .filter((item) => item.role === "TECHNICIAN")
+    .map((item) => ({
+      id: item.member_id,
+      label: item.display_name || "이름 확인 불가",
+    }));
+
   return (
     <div className="grid gap-4">
       <Card className="grid gap-4 p-5 sm:p-6">
@@ -119,7 +166,7 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
           </div>
         </div>
         <form
-          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
           onSubmit={search}
         >
           <Field
@@ -143,17 +190,42 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
               </option>
             ))}
           </Field>
-          {role !== "USER" && (
+          {/* 관리자 장소 이름 검색 */}
+          {role === "ADMIN" && (
+            <NameSearchField
+              label="장소 이름"
+              placeholder="동 번호, 호수, 장소명 검색"
+              options={locationOptions}
+              keyword={locationKeyword}
+              value={draft.locationId}
+              onKeywordChange={setLocationKeyword}
+              onChange={(value) =>
+                setDraft((v) => ({
+                  ...v,
+                  locationId: value,
+                }))
+              }
+              loading={ctx.locationsLoading}
+              error={ctx.locationsError}
+            />
+          )}
+
+          {/* 기술자 기존 검색 방식 유지 */}
+          {role === "TECHNICIAN" && (
             <Field
               label="장소 ID"
               type="number"
               min="1"
               value={draft.locationId}
               onChange={(e) =>
-                setDraft((v) => ({ ...v, locationId: e.target.value }))
+                setDraft((v) => ({
+                  ...v,
+                  locationId: e.target.value,
+                }))
               }
             />
           )}
+
           {!report && (
             <Field
               label="우선순위"
@@ -171,18 +243,28 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
               ))}
             </Field>
           )}
+
+          {/* 담당 기술자 ID 검색란 */}
           {!report && role === "ADMIN" && (
-            <Field
-              label="담당 기술자 ID"
-              type="number"
-              min="1"
+            <NameSearchField
+              label="담당 기술자 이름"
+              placeholder="기술자 이름 검색"
+              options={technicianOptions}
+              keyword={technicianKeyword}
               value={draft.assignedTo}
-              onChange={(e) =>
-                setDraft((v) => ({ ...v, assignedTo: e.target.value }))
+              onKeywordChange={setTechnicianKeyword}
+              onChange={(value) =>
+                setDraft((v) => ({
+                  ...v,
+                  assignedTo: value,
+                }))
               }
+              loading={ctx.membersLoading}
+              error={ctx.membersError}
             />
           )}
-          <div className="flex items-end gap-2">
+
+          <div className="flex self-end items-end gap-2">
             <Button type="submit">검색</Button>
             <Button
               variant="secondary"
@@ -196,12 +278,16 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
                 });
                 setFilter({});
                 setPage(0);
+                setLocationKeyword("");
+                setTechnicianKeyword("");
+                setSearchError("");
               }}
             >
               초기화
             </Button>
           </div>
         </form>
+        {searchError && <Alert tone="error">{searchError}</Alert>}
         <QueryState query={query}>
           {(data) => (
             <>

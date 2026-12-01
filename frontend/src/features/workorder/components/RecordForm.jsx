@@ -131,7 +131,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           hint="실제 장소 ID를 입력하세요."
         />
       ) : (
-        <LocationField scope={ctx.scope} value={loc} onChange={setLoc} />
+        <LocationField ctx={ctx} value={loc} onChange={setLoc} />
       )}
       <Field
         label="제목"
