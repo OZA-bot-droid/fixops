@@ -1,5 +1,5 @@
+import LinkButton from "../../components/ui/LinkButton";
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import { leaveOrganization } from "./organizationApi";
@@ -46,7 +46,7 @@ export default function MyOrganizationsCard() {
       </div>
       <Button variant="danger" disabled={busy} onClick={() => { setError(""); setSelected(m); }}>조직 탈퇴</Button>
     </div>)}
-    <Link to="/organizations/join" className="text-sm font-semibold text-fixops-primary">조직 가입·초대 수락</Link>
+    <LinkButton to="/organizations/join">조직 가입·초대 수락</LinkButton>
     <Modal open={!!selected} title="조직 탈퇴 확인" description={selected?.organizationName || (selected ? "조직 #" + selected.organizationId : "")} onClose={close}
       footer={<><Button variant="secondary" disabled={busy} onClick={close}>취소</Button><Button variant="danger" disabled={busy} onClick={leave}>{busy ? "처리 중…" : "탈퇴 확인"}</Button></>}>
       <Alert>해당 조직의 소속 및 단지·세대 접근 권한이 회수됩니다. 탈퇴 완료 후 다시 로그인해야 합니다. 계정 자체는 삭제되지 않습니다.</Alert>

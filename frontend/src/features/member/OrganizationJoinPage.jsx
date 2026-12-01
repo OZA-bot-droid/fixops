@@ -1,7 +1,7 @@
+import LinkButton from "../../components/ui/LinkButton";
 import { canApplyOrganization } from "./onboardingPolicy";
 import { MyOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import {
@@ -100,12 +100,7 @@ export default function OrganizationJoinPage() {
         title="조직 가입·초대 수락"
         description="활성 조직을 검색하고 가입을 신청하거나 초대 코드를 수락하세요."
         action={
-          <Link
-            to="/member/applications"
-            className="text-sm font-semibold text-fixops-primary"
-          >
-            내 신청 내역 →
-          </Link>
+          <LinkButton to="/member/applications">내 신청 내역</LinkButton>
         }
       />
       {notice && (
@@ -238,12 +233,7 @@ export default function OrganizationJoinPage() {
             </Button>
           </form>
           {canApplyOrganization(user) && (
-            <Link
-              to="/organizations/apply"
-              className="text-sm text-fixops-primary"
-            >
-              서비스 도입 신청
-            </Link>
+            <LinkButton to="/organizations/apply">서비스 도입 신청</LinkButton>
           )}
         </Card>
       </div>

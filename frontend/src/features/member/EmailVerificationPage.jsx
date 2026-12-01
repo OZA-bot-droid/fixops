@@ -1,6 +1,7 @@
+import LinkButton from "../../components/ui/LinkButton";
 import { onboardingIntent, onboardingDestination } from "./onboardingPolicy";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { requestEmailVerification, verifyEmail } from "./memberApi";
 import { explainError, errorCode } from "../../api/errors";
@@ -150,9 +151,7 @@ export default function EmailVerificationPage() {
           </>
         )}
         {error && <Alert tone="error">{error}</Alert>}
-        <Link to="/profile" className="text-sm text-fixops-primary">
-          프로필로 돌아가기
-        </Link>
+        <LinkButton to="/profile" variant="secondary">프로필로 돌아가기</LinkButton>
       </Card>
     </>
   );

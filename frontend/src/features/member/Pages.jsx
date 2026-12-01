@@ -1,3 +1,4 @@
+import LinkButton from "../../components/ui/LinkButton";
 import {
   canApplyOrganization,
   onboardingIntent,
@@ -402,12 +403,7 @@ export function OrganizationApply() {
                     <StatusBadge status={x.status} />
                     {x.kind === "BUILDING" &&
                       x.status === "PENDING_APPROVAL" && (
-                        <Link
-                          className="ml-3 text-fixops-primary underline"
-                          to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
-                        >
-                          단지 등록
-                        </Link>
+                        <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`} className="ml-3">단지 등록</LinkButton>
                       )}
                   </td>
                 </tr>
@@ -461,12 +457,7 @@ export function PlatformOrganizations() {
         title="조직 개설 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
         action={
-          <Link
-            to="/platform/complex-managements"
-            className="font-semibold text-fixops-primary underline"
-          >
-            단지 관리권 심사
-          </Link>
+          <LinkButton to="/platform/complex-managements" variant="secondary">단지 관리권 심사</LinkButton>
         }
       />
       {error && (
@@ -648,12 +639,7 @@ export function ProfilePage() {
                 readOnly
               />
               {user?.emailVerified !== true && (
-                <Link
-                  to="/email-verification"
-                  className="text-sm font-semibold text-fixops-primary"
-                >
-                  이메일 인증하기 →
-                </Link>
+                <LinkButton to="/email-verification" variant="primary">이메일 인증하기</LinkButton>
               )}
               <Field
                 label="플랫폼 관리자"

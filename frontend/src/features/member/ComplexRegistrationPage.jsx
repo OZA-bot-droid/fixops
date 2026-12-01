@@ -1,5 +1,6 @@
+import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
 import {useOnboardingAccess} from "./OnboardingAccessProvider";
 import { searchComplexes, registerComplex, getKaptComplex, getKaptCatalogStatus } from "./complexApi";
@@ -146,7 +147,7 @@ export default function ComplexRegistrationPage() {
           <Field label="단지명" required maxLength={200} disabled={busy || detailLoading} value={form.displayName} onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))} />
           <Field label="도로명 주소" required maxLength={500} disabled={busy || detailLoading} value={form.roadAddress} onChange={e => setForm(f => ({ ...f, roadAddress: e.target.value }))} />
           <Alert>{form.kaptCode ? "서버가 K-apt 상세 정보를 재조회합니다. 공식 정보가 확인되지 않으면 수동 심사 대상으로 등록됩니다." : "직접 등록된 단지는 수동 심사 대상입니다. 플랫폼 관리자가 동일 주소 후보와 관리권을 확인합니다."}</Alert>
-          {notice && <><Alert tone="success">{notice}</Alert><Link to="/complexes/manage" className="text-sm font-semibold text-fixops-primary underline">관리권 신청 내역 확인</Link></>}
+          {notice && <><Alert tone="success">{notice}</Alert><LinkButton to="/complexes/manage" variant="secondary">관리권 신청 내역 확인</LinkButton></>}
           {error && <Alert tone="error">{error}</Alert>}
           <Button type="submit" disabled={busy || detailLoading || detailFailed || !selectedOrg || !form.displayName.trim() || !form.roadAddress.trim()}>관리권 신청</Button>
         </form>

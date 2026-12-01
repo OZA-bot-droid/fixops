@@ -1,9 +1,11 @@
 import { useEffect, useId } from 'react';
 import SelectField from './SelectField';
 export { default as CustomSelect } from './CustomSelect';
-const base='inline-flex min-h-11 items-center justify-center gap-2 rounded-[9px] px-5 text-[13px] font-semibold transition-colors disabled:opacity-50';
-const variants={primary:'bg-fixops-primary text-white hover:bg-fixops-primary-hover',secondary:'border border-fixops-border bg-white text-fixops-text hover:bg-fixops-background',danger:'bg-fixops-danger text-white hover:brightness-95',ghost:'text-fixops-primary hover:bg-blue-50'};
-export function Button({variant='primary',className='',type='button',...props}){return <button type={type} className={`${base} ${variants[variant]} ${className}`} {...props}/>}
+import { buttonBase, buttonVariants, buttonSizes } from './buttonStyles';
+export { default as LinkButton } from './LinkButton';
+export function Button({variant='primary',size='md',className='',type='button',...props}) {
+  return <button type={type} className={`${buttonBase} ${buttonVariants[variant] ?? buttonVariants.primary} ${buttonSizes[size] ?? buttonSizes.md} ${className}`} {...props}/>;
+}
 export function Card({children,className='',...props}){return <section className={`rounded-2xl border border-fixops-border bg-white ${className}`} {...props}>{children}</section>}
 export function Field({label,as='input',hint,error,className='',id:givenId,...props}){
   const internalId=useId();const id=givenId||internalId;

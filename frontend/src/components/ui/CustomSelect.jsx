@@ -160,12 +160,12 @@ export default function CustomSelect({
       if (match != null) { e.preventDefault(); setActive(match); }
     }
   }
-  const display = loading ? "조회 중…" : error ? "조회 실패" : selected?.label ?? placeholder;
+  const display = error ? "조회 실패" : loading && !(context && normalizedValue && selected) ? "조회 중…" : selected?.label ?? placeholder;
   const popupStyle = position ? { left: position.left, width: position.width, top: position.top, bottom: position.bottom, maxHeight: position.maxHeight, transformOrigin: position.up ? "bottom" : "top" } : { left: 0, top: 0, visibility: "hidden" };
   return <div ref={root} className="relative min-w-0 w-full">
     <button id={id} ref={node => { localTrigger.current = node; if (triggerRef) triggerRef.current = node; }} type="button" disabled={unavailable}
       aria-label={labelledBy ? undefined : ariaLabel || `${label}: ${display}`} aria-labelledby={labelledBy} aria-describedby={describedBy}
-      aria-haspopup="dialog" aria-expanded={open} aria-controls={mounted ? panelId : undefined} aria-invalid={invalid || !!error || undefined}
+      aria-busy={loading || undefined} aria-haspopup="dialog" aria-expanded={open} aria-controls={mounted ? panelId : undefined} aria-invalid={invalid || !!error || undefined}
       onClick={() => open ? close(true) : show()} onKeyDown={handleKey}
       className={`flex w-full min-w-0 items-center gap-2 rounded-[9px] border bg-white text-left text-fixops-text transition-colors duration-150 hover:bg-fixops-background focus-visible:border-fixops-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${styles.trigger} ${invalid || error ? "border-fixops-danger" : open ? "border-fixops-primary ring-2 ring-fixops-primary/10" : "border-fixops-border"} ${className}`}>
       {context && <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-fixops-background text-fixops-primary"><Icon name={selected?.icon || icon} size={18}/></span>}

@@ -1,5 +1,5 @@
+import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
 import {useOnboardingAccess} from "./OnboardingAccessProvider";
 import { listComplexManagements } from "./complexApi";
@@ -54,7 +54,7 @@ export default function ComplexManagementPage() {
   const [selected,setSelected]=useState("");
   const org = selected ? eligible.get(selected) : eligible.get(String(activeOrganizationId)) || (eligible.size === 1 ? [...eligible.values()][0] : null);
   return <>
-    <PageHeader title="단지 관리" description="조직별 단지 등록 신청 및 심사 결과를 확인합니다." action={eligible.size>0&&<Link className="font-semibold text-fixops-primary underline" to="/complexes/register">단지 등록 신청</Link>} />
+    <PageHeader title="단지 관리" description="조직별 단지 등록 신청 및 심사 결과를 확인합니다." action={eligible.size>0&&<LinkButton to="/complexes/register" variant="secondary">단지 등록 신청</LinkButton>} />
     <div className="grid gap-5">
       <Card className="grid gap-3 p-6">
         <Field label="관리 조직" as="select" value={org ? String(org.id) : ""} onChange={e => setSelected(e.target.value)}>
