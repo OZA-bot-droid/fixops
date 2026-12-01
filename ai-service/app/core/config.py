@@ -75,6 +75,19 @@ class Settings(BaseSettings):
     member_auth_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     member_auth_max_retries: int = Field(default=1, ge=0, le=2)
 
+
+    # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
+    mcp_tools_enabled: bool = False
+
+    # Agent에 노출할 업무 Tool 이름 (쉼표 구분)
+    mcp_allowed_tools: str = ""
+    mcp_user_allowed_tools: str = ""
+
+    # Agent 실행 설정
+    agent_recursion_limit: int = Field(default=16, ge=4, le=50)
+    agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
+
+
     # env_file : 읽어 올 .env 파일 경로
     # env_file_encoding : 파일의 문자 인코딩
     # extra : 정의하지 않은 추가 환경변수를 어떻게 처리할지 지정
