@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import * as api from "./organizationApi";
+import MemberDetailModal from "./MemberDetailModal";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal, StatusBadge, EmptyState } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -40,6 +41,7 @@ export default function MemberManagementPage() {
   const members = usePage(loadMembers, orgId, revision);
   const requests = usePage(api.pendingJoinRequests, orgId, revision);
   const [action, setAction] = useState(null);
+  const [detailMember, setDetailMember] = useState(null);
   const [role, setRole] = useState("USER");
   const [email, setEmail] = useState("");
   const [invitation, setInvitation] = useState(null);
@@ -112,11 +114,12 @@ export default function MemberManagementPage() {
         {!members.loading && !members.error && !members.items.length && <EmptyState title="검색 결과가 없습니다." message="검색어 또는 필터 조건을 변경해 주세요." />}
         {members.items.map(item => <div key={item.membership_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
           <div className="min-w-0"><p className="font-semibold">{item.display_name} · {ROLE_LABELS[item.role] || item.role} <StatusBadge status={item.status} /></p><p className="break-all text-xs text-fixops-muted">{item.email}</p></div>
-          <div className="flex gap-2">{item.status === "ACTIVE" && <><Button variant="secondary" disabled={busy} onClick={() => open({ type: "role", item }, item.role)}>역할 변경</Button><Button variant="danger" disabled={busy || String(item.member_id) === String(user.id)} onClick={() => open({ type: "remove", item })}>비활성화</Button></>}</div>
+          <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => setDetailMember(item.member_id)}>상세 보기</Button>{item.status === "ACTIVE" && <><Button variant="secondary" disabled={busy} onClick={() => open({ type: "role", item }, item.role)}>역할 변경</Button><Button variant="danger" disabled={busy || String(item.member_id) === String(user.id)} onClick={() => open({ type: "remove", item })}>비활성화</Button></>}</div>
         </div>)}
         <Pager data={members} busy={busy} />
       </Card>
     </div>
+    {detailMember != null && <MemberDetailModal key={`${orgId}:${detailMember}`} orgId={orgId} memberId={detailMember} onClose={() => setDetailMember(null)} />}
     <Modal open={!!action} title={title} onClose={close}>
       {action && <form className="grid gap-4" onSubmit={confirm}>
         {action.type === "invite" && (invitation ? <>

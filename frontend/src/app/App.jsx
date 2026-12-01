@@ -6,6 +6,7 @@ import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
 import ResidentRegistrationCodePage from "../features/member/ResidentRegistrationCodePage";
@@ -19,7 +20,7 @@ import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
 import {
   LoginPage, SignupPage, PasswordResetPage, MemberHome, OrganizationApply,
-  PlatformOrganizations, ProfilePage, UnavailablePage,
+  PlatformOrganizations, ProfilePage,
 } from "../features/member/Pages";
 
 function AuthLifecycleGate({ children }) {
@@ -120,7 +121,7 @@ export default function App() {
             </Route>
             <Route element={<RoleGuard roles={["ADMIN"]} />}>
               <Route path="/members/manage" element={<MemberManagementPage />} />
-              <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
+              <Route path="/audit" element={<AuditLogPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
               <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
