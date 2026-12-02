@@ -15,7 +15,7 @@ services:
       - fixops_pgdata:/var/lib/postgresql/data
       - ./infra/postgres/bootstrap:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres -d postgres" ]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -28,11 +28,20 @@ services:
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
-    command: [ "sh", "-c", "exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\"" ]
+    command:
+      [
+        "sh",
+        "-c",
+        'exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"',
+      ]
     volumes:
       - fixops_redisdata:/data
     healthcheck:
-      test: [ "CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG" ]
+      test:
+        [
+          "CMD-SHELL",
+          'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG',
+        ]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -127,9 +136,9 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/inventory_db
       DB_USER: inventory_app
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?required}
-      MEMBER_SERVICE_URL: http://member:8081            # 권한 확인 (Asset 과 같은 방식, D13)
-      INVENTORY_AUTHZ_KEY: ${INVENTORY_AUTHZ_KEY:-}     # Member 에게 보여 주는 서비스 열쇠 (.env 값)
-      WORKORDER_SERVICE_URL: http://workorder:8083      # 부품 사용 시 작업 상태 확인 (D11)
+      MEMBER_SERVICE_URL: http://member:8081 # 권한 확인 (Asset 과 같은 방식, D13)
+      INVENTORY_AUTHZ_KEY: ${INVENTORY_AUTHZ_KEY:-} # Member 에게 보여 주는 서비스 열쇠 (.env 값)
+      WORKORDER_SERVICE_URL: http://workorder:8083 # 부품 사용 시 작업 상태 확인 (D11)
     depends_on:
       postgres: { condition: service_healthy }
     restart: on-failure
@@ -142,7 +151,7 @@ services:
       DB_NAME: ai_db
       DB_USER: ai_app
       DB_PASSWORD: ${AI_DB_PASSWORD:?required}
-    command: [ "alembic", "upgrade", "head" ]
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -155,7 +164,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       OPENAI_MODEL: ${OPENAI_MODEL:?required}
       MCP_SERVER_URL: http://mcp:8090/mcp
-          MEMBER_SERVICE_URL: http://member:8081
+      MEMBER_SERVICE_URL: http://member:8081
       AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:?required}
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       JWT_ISSUER: fixops-auth
