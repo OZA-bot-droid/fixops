@@ -11,6 +11,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE = PROJECT_ROOT / ".env"
 
 class DatabaseSettings(BaseSettings):
     db_host: str = Field(default="127.0.0.1")
@@ -20,7 +21,7 @@ class DatabaseSettings(BaseSettings):
     db_password: str = Field(validation_alias="AI_DB_PASSWORD")
 
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / ".env",
+        env_file=ENV_FILE,
         extra="ignore",
         env_file_encoding="utf-8",
     )
@@ -31,7 +32,7 @@ class TelemetrySettings(BaseSettings):
     otel_exporter_otlp_traces_endpoint: str = Field(default="http://localhost:4318/v1/traces")
 
     model_config = SettingsConfigDict(
-        env_file=PROJECT_ROOT / ".env",
+        env_file=ENV_FILE,
         extra="ignore",
         env_file_encoding="utf-8",
     )
@@ -94,7 +95,7 @@ class Settings(BaseSettings):
     # extra="ignore" : .env 파일에 클래스에서 정의하지 않은 항목이 있더라도 무시하도록 하는 설정
     model_config = SettingsConfigDict(
         # 설정 파일 경로
-        env_file=PROJECT_ROOT / ".env",
+        env_file=ENV_FILE,
         # 파일 인코딩 방식
         env_file_encoding="utf-8",
         # 모델에 정의되지 않은 추가 항목 무시
