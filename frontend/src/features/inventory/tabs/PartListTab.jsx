@@ -43,7 +43,7 @@ export default function PartListTab({ onNavigate }) {
               <input value={q} onChange={(e) => filter(setQ)(e.target.value)} placeholder="⌕ SKU, 부품명 검색"
                 className="h-10 w-full flex-1 rounded-[9px] sm:w-auto sm:min-w-[260px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
               <Pills value={status} onChange={filter(setStatus)}
-                options={[{ value: "ACTIVE", label: "사용 중" }, { value: "INACTIVE", label: "비활성" }, { value: "ALL", label: "전체" }]} />
+                options={[{ value: "ALL", label: "전체" },{ value: "ACTIVE", label: "사용 중" }, { value: "INACTIVE", label: "비활성" }]} />
               <label className="flex items-center gap-2 text-[12px] text-fixops-muted">
                 <input type="checkbox" checked={lowStockOnly} onChange={(e) => filter(setLowStockOnly)(e.target.checked)} /> 안전 재고 미만만
               </label>
@@ -67,7 +67,6 @@ export default function PartListTab({ onNavigate }) {
           </>
         )}
       </Card>
-      {!selected && <p className="mt-3 text-[12px] text-fixops-muted">카드를 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다.</p>}
     </>
   );
 }
