@@ -96,6 +96,7 @@ def test_member_document_access(connection):
 
     # 권한이 없는 사용자
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         **params,
     ) == []
@@ -107,6 +108,7 @@ def test_member_document_access(connection):
     )
 
     results = retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         **params,
     )
@@ -116,6 +118,7 @@ def test_member_document_access(connection):
 
     # 다른 사용자에게는 공개되지 않음
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=other_member_id,
         **params,
     ) == []
@@ -127,6 +130,7 @@ def test_member_document_access(connection):
     )
 
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         **params,
     ) == []
@@ -155,6 +159,7 @@ def test_inactive_document_cannot_be_retrieved(connection):
     )
 
     results = retriever.retrieve_for_member(
+        role="TECHNICIAN",
         query="pump",
         member_id=member_id,
         organization_id=organization_id,
@@ -192,6 +197,7 @@ def test_other_organization_cannot_access_document(connection):
     )
 
     results = retriever.retrieve_for_member(
+        role="TECHNICIAN",
         query="pump",
         member_id=member_id,
         organization_id=unique_id(),
@@ -218,6 +224,7 @@ def test_other_complex_cannot_access_document(connection):
     )
 
     results = retriever.retrieve_for_member(
+        role="TECHNICIAN",
         query="pump",
         member_id=member_id,
         organization_id=organization_id,
@@ -281,7 +288,7 @@ def test_document_visibility_policy(
     }
 
     # 1. Grant가 없는 경우
-    results = retriever.retrieve_for_member(**params)
+    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
 
     if accessible_without_grant:
         assert len(results) == 1
@@ -312,7 +319,7 @@ def test_document_visibility_policy(
 
     assert grant is not None
 
-    results = retriever.retrieve_for_member(**params)
+    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
 
     print("SEARCH RESULTS:", results)
 
@@ -325,7 +332,7 @@ def test_document_visibility_policy(
         member_id=member_id,
     )
 
-    results = retriever.retrieve_for_member(**params)
+    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
 
     if visibility == "COMPLEX":
         # 공유 문서는 개별 Grant 회수 후에도 검색 가능
@@ -380,6 +387,7 @@ def test_factory_document_search_requires_grant(connection):
 
     # Grant가 없으면 검색할 수 없다.
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         **params,
     ) == []
@@ -391,6 +399,7 @@ def test_factory_document_search_requires_grant(connection):
 
     # Grant를 받은 회원은 FACTORY 문서를 검색할 수 있다.
     results = retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         **params,
     )
@@ -401,12 +410,14 @@ def test_factory_document_search_requires_grant(connection):
 
     # 같은 조직이라도 Grant가 없으면 검색할 수 없다.
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=other_member_id,
         **params,
     ) == []
 
     # 다른 조직 ID에서는 해당 문서를 검색할 수 없다.
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         query="펌프 점검",
         organization_id=unique_id(),
@@ -415,8 +426,44 @@ def test_factory_document_search_requires_grant(connection):
 
     # BUILDING 범위의 요청으로 FACTORY 문서를 검색할 수 없다.
     assert retriever.retrieve_for_member(
+        role="TECHNICIAN",
         member_id=member_id,
         query="펌프 점검",
         organization_id=organization_id,
         complex_id=unique_id(),
     ) == []
+
+def test_admin_only_restricted_search(connection):
+    store = PgVectorStore(connection)
+    document_id = unique_id()
+    organization_id = unique_id()
+    member_id = unique_id()
+    store.register_document(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        filename="admin_only.pdf",
+        visibility="RESTRICTED",
+    )
+    store.insert(
+        chunk=DocumentChunk(
+            document_id=document_id,
+            organization_id=organization_id,
+            complex_id=None,
+            filename="admin_only.pdf",
+            page_number=1,
+            chunk_index=0,
+            content="Restricted pump procedure",
+        ),
+        embedding=[1.0, 0.0, 0.0],
+    )
+    params = dict(
+        query_embedding=[1.0, 0.0, 0.0],
+        member_id=member_id,
+        organization_id=organization_id,
+        complex_id=None,
+    )
+    assert len(store.search_for_member(**params, role="ADMIN")) == 1
+    assert store.search_for_member(**params, role="TECHNICIAN") == []
+    store.grant_document_access(document_id=document_id, member_id=member_id)
+    assert len(store.search_for_member(**params, role="TECHNICIAN")) == 1

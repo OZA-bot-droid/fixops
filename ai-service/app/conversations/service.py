@@ -41,6 +41,7 @@ def _load_conversation_context(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    role: str,
 ) -> tuple[dict | None, list[dict]]:
     """대화방 소유권과 이전 메시지를 조회한다."""
 
@@ -71,6 +72,7 @@ def _load_conversation_context(
             member_id=member_id,
             organization_id=organization_id,
             complex_id=conversation["complex_id"],
+            role=role,
         )
 
         # 권한이 회수된 문서의 과거 대화 쌍 제거
@@ -129,6 +131,7 @@ async def send_conversation_message(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        role=user.role,
     )
 
     if conversation is None:
@@ -180,6 +183,7 @@ async def send_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=conversation["complex_id"],
+                    role=user.role,
                 )
 
         return await run_in_threadpool(sanitize_cached)
@@ -342,6 +346,7 @@ async def start_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=body.complex_id,
+                    role=user.role,
                 )
 
         return await run_in_threadpool(sanitize_cached)
