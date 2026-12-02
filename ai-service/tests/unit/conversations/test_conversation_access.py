@@ -114,3 +114,84 @@ def test_invalid_document_source_is_rejected(invalid_id):
         messages,
         allowed_ids={100},
     ) == []
+
+
+
+def test_invalid_source_does_not_crash():
+    """잘못된 출처가 있어도 예외 없이 안전하게 처리한다."""
+    messages = make_history([100])
+    messages[1]["sources"].append(None)
+
+    document_ids = referenced_document_ids(messages)
+
+    assert document_ids == {100}
+
+    # 정상 출처가 있어도 잘못된 출처가 섞이면 답변을 거부한다.
+    assert filter_history_messages(
+        messages,
+        allowed_ids={100},
+    ) == []
+
+
+def test_invalid_source_is_masked():
+    """비정상 출처가 포함된 답변은 조회 시 마스킹한다."""
+    messages = make_history([100])
+    messages[1]["sources"].append("invalid")
+
+    result = mask_inaccessible_messages(
+        messages,
+        allowed_ids={100},
+    )
+
+    assert result[1]["content"] == REVOKED_MESSAGE
+    assert result[1]["sources"] == []
+
+
+# 비정상 데이터는 차단하면서 일반적인 AI 채팅은 유지되는지 확인
+@pytest.mark.parametrize(
+    "invalid_sources",
+    [
+        None,
+        {},
+        123,
+        "invalid",
+        [None],
+        [{"document_id": 100}],
+        [{
+            "document_id": 100,
+            "filename": "manual.pdf",
+            "page_number": 0,
+        }],
+    ],
+)
+def test_invalid_sources_are_rejected(invalid_sources):
+    messages = make_history([100])
+    messages[1]["sources"] = invalid_sources
+
+    assert referenced_document_ids(messages) in (
+        set(),
+        {100},
+    )
+
+    assert filter_history_messages(
+        messages,
+        allowed_ids={100},
+    ) == []
+
+    masked = mask_inaccessible_messages(
+        messages,
+        allowed_ids={100},
+    )
+
+    assert masked[1]["content"] == REVOKED_MESSAGE
+    assert masked[1]["sources"] == []
+
+
+def test_empty_sources_preserve_general_chat():
+    messages = make_history([])
+    messages[1]["content"] = "일반적인 AI 답변입니다."
+
+    assert filter_history_messages(
+        messages,
+        allowed_ids=set(),
+    ) == messages

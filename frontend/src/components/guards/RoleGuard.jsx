@@ -51,32 +51,6 @@ export default function RoleGuard({
       </Card>
     );
 
-  if (
-    !canUseOrganizationFeature(
-      user,
-      {
-        activeOrganizationId,
-        activeRole,
-        activeOrganizationKind,
-      },
-      { roles, buildingOnly },
-    )
-  )
-    return (
-      <Card className="grid gap-4 p-7">
-        <Alert tone="error">
-          선택한 조직에서는 해당 기능을 이용할 권한이 없습니다.
-        </Alert>
-
-        <LinkButton
-          to="/member"
-          variant="secondary"
-          className="justify-self-start"
-        >
-          대시보드로 돌아가기
-        </LinkButton>
-      </Card>
-    );
 
   if (
     requireComplex &&
