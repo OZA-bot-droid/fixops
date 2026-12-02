@@ -59,6 +59,7 @@ class RagRetriever:
         organization_id: int,
         complex_id: int | None,
         top_k: int = 3,
+        role: str,
     ) -> list[SearchResult]:
         if not query.strip():
             raise ValueError("Query must not be empty")
@@ -86,4 +87,5 @@ class RagRetriever:
             organization_id=organization_id,
             complex_id=complex_id,
             top_k=top_k,
+            role=role,
         )
