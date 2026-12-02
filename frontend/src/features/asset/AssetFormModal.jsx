@@ -8,6 +8,7 @@ export default function AssetFormModal({
   organizationId,
   complexId,
   kind,
+  siteCode,
   asset,
   locations,
   onClose,
@@ -18,7 +19,6 @@ export default function AssetFormModal({
   const [categoriesError, setCategoriesError] = useState("");
   const [locationId, setLocationId] = useState(asset ? String(asset.locationId) : "");
   const [categoryId, setCategoryId] = useState(asset ? String(asset.categoryId) : "");
-  const [assetCode, setAssetCode] = useState(asset?.assetCode || "");
   const [name, setName] = useState(asset?.name || "");
   const [description, setDescription] = useState(asset?.description || "");
   const [status, setStatus] = useState(asset?.status || "ACTIVE");
@@ -50,7 +50,7 @@ export default function AssetFormModal({
   async function submit(event) {
     event.preventDefault();
     if (pending.current || !name.trim()) return;
-    if (!asset && (!assetCode.trim() || !locationId || !categoryId || !activeLocations.length)) return;
+    if (!asset && (!locationId || !categoryId || !activeLocations.length)) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -60,7 +60,7 @@ export default function AssetFormModal({
         : {
             locationId: Number(locationId),
             categoryId: Number(categoryId),
-            assetCode: assetCode.trim(),
+            siteCode: siteCode || null,
             name: name.trim(),
             description: description.trim(),
           });
@@ -74,6 +74,15 @@ export default function AssetFormModal({
   }
 
   const selectedLocationPath = locationPaths.get(String(asset?.locationId));
+  const selectedCategory = categories.find(category => String(category.id) === categoryId);
+  const selectedLocation = locations.find(location => String(location.id) === locationId);
+  let factoryRoot = selectedLocation;
+  while (factoryRoot?.parentId != null) {
+    factoryRoot = locations.find(location => String(location.id) === String(factoryRoot.parentId));
+  }
+  const codePrefix = kind === "BUILDING"
+    ? (siteCode || `C${complexId}`)
+    : (factoryRoot?.businessRegistrationNumber || "사업자등록번호 미등록");
 
   return (
     <Modal
@@ -97,14 +106,8 @@ export default function AssetFormModal({
           </>
         ) : (
           <>
-            <Field
-              label="설비코드"
-              value={assetCode}
-              maxLength={100}
-              required
-              disabled={busy}
-              onChange={event => setAssetCode(event.target.value)}
-            />
+            {/* 번호는 저장 시 서버가 원자적으로 발급하므로 사용자가 직접 입력하지 않는다. */}
+            <Field label="설비코드" value={selectedCategory ? `${codePrefix}-${selectedCategory.code}-자동순번` : "카테고리 선택 후 자동 생성"} disabled readOnly />
             <Field
               label="카테고리"
               as="select"
@@ -114,7 +117,7 @@ export default function AssetFormModal({
               onChange={event => setCategoryId(event.target.value)}
             >
               <option value="">{categoriesLoading ? "카테고리 조회 중…" : "카테고리 선택"}</option>
-              {categories.map(category => <option key={category.id} value={String(category.id)}>{category.name}</option>)}
+              {categories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
             </Field>
             {categoriesError && <Alert tone="error">카테고리를 불러오지 못했습니다. {categoriesError}</Alert>}
             {!categoriesLoading && !categoriesError && !categories.length && (
@@ -168,7 +171,7 @@ export default function AssetFormModal({
           <Button variant="secondary" disabled={busy} onClick={onClose}>취소</Button>
           <Button
             type="submit"
-            disabled={busy || !name.trim() || (!asset && (!assetCode.trim() || !locationId || !categoryId || categoriesLoading || !!categoriesError || !categories.length || !activeLocations.length))}
+            disabled={busy || !name.trim() || (!asset && (!locationId || !categoryId || categoriesLoading || !!categoriesError || !categories.length || !activeLocations.length))}
           >
             {busy ? "저장 중…" : "저장"}
           </Button>

@@ -65,6 +65,7 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
           organizationId={organizationId}
           complexId={complexId}
           kind={kind}
+          complex={complex}
           locations={items}
           locationsLoading={loading}
           locationsError={error}
@@ -93,7 +94,7 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
             </>}
           </Card>
         </div>
-        {form && writable && <LocationFormModal kind={kind} parent={form.parent} item={form.item} onClose={() => setForm(null)} onSave={save} />}
+        {form && writable && <LocationFormModal kind={kind} complex={complex} parent={form.parent} item={form.item} onClose={() => setForm(null)} onSave={save} />}
       </div>
     )}
   </>;
