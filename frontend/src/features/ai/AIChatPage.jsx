@@ -1012,7 +1012,7 @@ export default function AIChatPage() {
                 }
               }}
             >
-              수정
+              제목 수정
             </button>
 
             <button
