@@ -1128,7 +1128,7 @@ components:
         sku: { type: string, maxLength: 64, description: 새 부품일 때 필수 }
         category: { type: string, maxLength: 64 }
         unit: { type: string, maxLength: 16 }
-        safetyStock: { type: integer, minimum: 0 }
+        safetyStock: { type: integer, minimum: 0, description: "새 부품이면 등록할 때 쓸 값. 등록된 부품이면 안전 재고 변경 제안 (부품은 바뀌지 않고, 관리자가 입고할 때 확인 후 저장, 2026-12-02)" }
         quantity: { type: integer, minimum: 1, maximum: 100000 }
         workOrderId: { type: integer, format: int64, minimum: 1 }
         reason: { type: string, maxLength: 500 }

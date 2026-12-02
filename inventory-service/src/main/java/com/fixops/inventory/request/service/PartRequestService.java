@@ -89,7 +89,9 @@ public class PartRequestService {
             sku = (String) p.get("sku");
             category = (String) p.get("category");
             unit = (String) p.get("unit");
-            safetyStock = ((Number) p.get("safety_stock")).intValue();
+            // 안전 재고: 기술자가 바꾸자고 제안했으면 그 값, 아니면 지금 값 (2026-12-02). 부품 자체는 바꾸지 않는다
+            //   → 관리자가 [입고 등록]에서 확인하고 저장할 때만 부품의 안전 재고가 바뀐다
+            safetyStock = r.safetyStock() != null ? r.safetyStock() : ((Number) p.get("safety_stock")).intValue();
         } else {
             // 새 부품: 부품명·SKU 필수. 이미 있는 SKU 면 "목록에서 고르라"는 뜻으로 409 (기존 부품 번호를 알려 준다)
             partName = requireText(r.partName(), "partName");
