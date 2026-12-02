@@ -91,6 +91,8 @@ export default function PartUseTab({ onNavigate }) {
   return (
     <>
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
+      {/* 부품별 변동 이력을 볼 때는 요약 카드·사용 내역을 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
+      {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
         <StatCard label="사용 가능 부품" value={`${all.filter((p) => p.quantity > 0).length}종`}
           onClick={() => pickParts("AVAILABLE")} active={filter === "AVAILABLE"} />
@@ -101,8 +103,9 @@ export default function PartUseTab({ onNavigate }) {
         <StatCard label="최근 사용" value={`${allUsages.length}건`}
           onClick={() => pickUsages("ALL")} active={usageFilter === "ALL"} />
       </div>
+      </>)}
 
-      <Card className="mb-5 scroll-mt-6 p-6" ref={partsRef}>
+      <Card className={`mb-5 scroll-mt-6 ${selected ? "p-3" : "p-6"}`} ref={partsRef}>
         {selected ? (
           // 부품별 변동 이력 (보기만). 검색·필터는 숨기고, [← 목록으로] 를 누르면 보던 조건 그대로 돌아온다
           <PartHistoryPanel key={selected.id} part={selected} readOnly canDeactivate
@@ -127,6 +130,7 @@ export default function PartUseTab({ onNavigate }) {
         </>)}
       </Card>
 
+      {!selected && (<>
       <Card className="mb-5 scroll-mt-6 p-6" ref={usagesRef}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[16px] font-bold">사용 내역</h2>
@@ -141,6 +145,7 @@ export default function PartUseTab({ onNavigate }) {
         <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중(IN_PROGRESS)일 때만 부품을 사용할 수 있습니다.</p>
         <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
       </Card>
+      </>)}
 
       {returning && (
         <ReturnModal usage={returning} onClose={() => setReturning(null)}
