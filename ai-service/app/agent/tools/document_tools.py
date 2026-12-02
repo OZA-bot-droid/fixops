@@ -69,6 +69,7 @@ def create_document_tools(
                     member_id=scope.member_id,
                     organization_id=scope.organization_id,
                     complex_id=scope.complex_id,
+                    role=user.role,
                     top_k=top_k,
                 )
 
@@ -138,6 +139,12 @@ def create_document_tools(
     async def list_facility_documents() -> str:
         """현재 회원이 접근할 수 있는 등록 PDF 목록을 확인한다"""
 
+        if user.role != "ADMIN":
+            raise HTTPException(
+                status_code=403,
+                detail="Document listing permission denied",
+            )
+
         scope = await get_scope()
 
         def fetch_documents():
@@ -182,7 +189,10 @@ def create_document_tools(
             ensure_ascii=False,
         )
 
-    return [
-        search_facility_manuals,
-        list_facility_documents,
-    ]
+    if user.role == "ADMIN":
+        return [
+            search_facility_manuals,
+            list_facility_documents,
+        ]
+
+    return [search_facility_manuals]

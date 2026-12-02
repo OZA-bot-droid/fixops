@@ -6,19 +6,22 @@ module. This keeps schema-only tooling independent of live LLM credentials.
 
 from functools import lru_cache
 
+from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE = PROJECT_ROOT / ".env"
 
 class DatabaseSettings(BaseSettings):
-    db_host: str = Field(default="localhost")
+    db_host: str = Field(default="127.0.0.1")
     db_port: int = Field(default=5432, gt=0, le=65535)
     db_name: str = Field(default="ai_db")
-    db_user: str = Field(default="ai_user")
-    db_password: str
+    db_user: str = Field(default="ai_app")
+    db_password: str = Field(validation_alias="AI_DB_PASSWORD")
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         extra="ignore",
         env_file_encoding="utf-8",
     )
@@ -29,7 +32,7 @@ class TelemetrySettings(BaseSettings):
     otel_exporter_otlp_traces_endpoint: str = Field(default="http://localhost:4318/v1/traces")
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         extra="ignore",
         env_file_encoding="utf-8",
     )
@@ -44,30 +47,26 @@ class Settings(BaseSettings):
     openai_model: str
 
     # MCP
-    mcp_server_url: str
+    mcp_server_url: str = Field(default="http://localhost:8090")
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
-
-    # Agent에 노출할 업무 Tool 이름 (쉼표 구분)
-    mcp_allowed_tools: str = ""
-    mcp_user_allowed_tools: str = ""
 
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
     agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
 
     # Member Service 내부 권한 검증
-    member_service_url: str # member service 호출할 내부 주소
+    member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
     ai_authz_key: str       # member service가 AI Service를 식별하기 위한 내부 인증 키
 
     # JWT
     # Member Service가 발급한 JWT의 RSA 서명 검증
-    jwt_public_key_path: str
+    jwt_public_key_path: str = Field(default="local-secrets/jwt/public_key.pem")
     # 허용할 JWT 발급자
-    jwt_issuer: str
+    jwt_issuer: str = Field(default="fixops-auth")
     # AI Service가 수신할 수 있는 토큰인지 검증
-    jwt_audience: str
+    jwt_audience: str = Field(default="fixops-api")
 
     embedding_model: str
     embedding_dimensions: int = Field(default=1536, gt=0, le=2000)
@@ -96,7 +95,7 @@ class Settings(BaseSettings):
     # extra="ignore" : .env 파일에 클래스에서 정의하지 않은 항목이 있더라도 무시하도록 하는 설정
     model_config = SettingsConfigDict(
         # 설정 파일 경로
-        env_file=".env",
+        env_file=ENV_FILE,
         # 파일 인코딩 방식
         env_file_encoding="utf-8",
         # 모델에 정의되지 않은 추가 항목 무시

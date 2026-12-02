@@ -55,6 +55,7 @@ def test_visibility_changes_affect_history_access(
         "member_id": member_id,
         "organization_id": organization_id,
         "complex_id": complex_id,
+        "role": "TECHNICIAN",
     }
 
     # 1. COMPLEX: 개별 Grant 없이 접근 가능
@@ -139,6 +140,7 @@ def test_other_scope_cannot_reuse_document_history(connection):
         "connection": connection,
         "document_ids": {document_id},
         "member_id": member_id,
+        "role": "TECHNICIAN",
     }
 
     assert get_allowed_document_ids(
@@ -158,3 +160,50 @@ def test_other_scope_cannot_reuse_document_history(connection):
         organization_id=organization_id,
         complex_id=unique_id(),
     ) == set()
+
+
+def test_admin_can_access_restricted_document_without_grant(connection):
+    document_id = unique_id()
+    organization_id = unique_id()
+    member_id = unique_id()
+    store = PgVectorStore(connection)
+    store.register_document(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        filename="admin_only.pdf",
+        visibility="RESTRICTED",
+    )
+    params = dict(
+        connection=connection,
+        document_ids={document_id},
+        member_id=member_id,
+        organization_id=organization_id,
+        complex_id=None,
+    )
+    assert get_allowed_document_ids(**params, role="ADMIN") == {document_id}
+    assert get_allowed_document_ids(**params, role="TECHNICIAN") == set()
+    assert get_allowed_document_ids(**params, role="USER") == set()
+
+
+def test_user_cannot_access_complex_document_history(connection):
+    document_id = unique_id()
+    organization_id = unique_id()
+    member_id = unique_id()
+    store = PgVectorStore(connection)
+    store.register_document(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        filename="shared.pdf",
+        visibility="COMPLEX",
+    )
+    params = dict(
+        connection=connection,
+        document_ids={document_id},
+        member_id=member_id,
+        organization_id=organization_id,
+        complex_id=None,
+    )
+    assert get_allowed_document_ids(**params, role="USER") == set()
+    assert get_allowed_document_ids(**params, role="TECHNICIAN") == {document_id}

@@ -31,10 +31,14 @@ def get_allowed_document_ids(
     member_id: int,
     organization_id: int,
     complex_id: int | None,
+    role: str,
 ) -> set[int]:
     """현재 조직·단지와 공개 범위 및 Grant를 검증한다."""
 
-    if not document_ids:
+    if role not in ("ADMIN", "TECHNICIAN", "USER"):
+        raise ValueError("Invalid document access role")
+
+    if role == "USER" or not document_ids:
         return set()
 
     rows = connection.execute(
@@ -46,7 +50,8 @@ def get_allowed_document_ids(
           AND d.complex_id IS NOT DISTINCT FROM %s
           AND d.is_active = TRUE
           AND (
-              d.visibility = 'COMPLEX'
+              %s = 'ADMIN'
+              OR d.visibility = 'COMPLEX'
               OR (
                   d.visibility = 'RESTRICTED'
                   AND EXISTS (
@@ -62,6 +67,7 @@ def get_allowed_document_ids(
             list(document_ids),
             organization_id,
             complex_id,
+            role,
             member_id,
         ),
     ).fetchall()
@@ -156,6 +162,7 @@ def mask_cached_response(
     member_id: int,
     organization_id: int,
     complex_id: int | None,
+    role: str,
 ) -> dict:
     """이미 저장된 멱등성 응답에도 현재 문서 권한을 적용한다."""
 
@@ -173,6 +180,7 @@ def mask_cached_response(
         member_id=member_id,
         organization_id=organization_id,
         complex_id=complex_id,
+        role=role,
     )
 
     masked = mask_inaccessible_messages(
