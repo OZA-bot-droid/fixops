@@ -8,12 +8,35 @@ import {
   kstInstant,
 } from "../utils/dateTime";
 import { ActionModal } from "../components/ActionModal";
+import { errorCode } from "../../../api/errors";
+import { message } from "../utils/errors";
 
 export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
+  function formatBookingError(e) {
+    if (errorCode(e) === "BOOKING_CONFLICT") {
+      if (action === "accept") {
+        return (
+          "다른 예약이 해당 시간대를 점유하고 있어 수락할 수 없습니다. " +
+          "최신 예약 정보를 확인한 후 다른 시간을 제안해 주세요."
+        );
+      }
+
+      if (action === "propose") {
+        return (
+          "제안한 시간이 다른 예약과 겹칩니다. " +
+          "다른 방문 시간을 선택해 주세요."
+        );
+      }
+    }
+
+    return message(e);
+  }
+
   return (
     <ActionModal
       key={action}
       idempotent
+      formatError={formatBookingError}
       title={
         {
           reject: "제안 거절",

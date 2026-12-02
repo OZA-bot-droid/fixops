@@ -67,6 +67,21 @@ export function BookingDetail({ id, ctx, onBack }) {
                     ["방문 완료", formatDate(b.completedAt)],
                   ]}
                 />
+                {/* 예정 종료 시각 초과 안내 */}
+                {b.overdue && (
+                  <Alert tone="error">
+                    예정된 방문 종료 시각이 지났으나 아직 완료 처리되지
+                    않았습니다.
+                  </Alert>
+                )}
+
+                {/* 이전 예약으로 인한 방문 지연 가능성 */}
+                {b.delayRisk && (
+                  <Alert>
+                    담당 기술자의 이전 예약이 아직 완료되지 않았습니다. 방문이
+                    지연될 수 있습니다.
+                  </Alert>
+                )}
                 <div>
                   <p className="text-xs text-fixops-muted">현재 제안 사유</p>
                   <p className="mt-2 whitespace-pre-wrap text-sm">

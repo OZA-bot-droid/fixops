@@ -67,7 +67,13 @@ function WorkOrderContent({ base }) {
               ? "내 배정 작업"
               : "작업 관리"
         }
-        description="시설 신고, 작업지시 및 진행 상태를 관리합니다."
+        description={
+          ctx.role === "USER"
+            ? "시설 고장 및 불편 사항을 신고하고 처리 현황을 확인합니다."
+            : ctx.role === "TECHNICIAN"
+              ? "배정된 작업지시를 확인하고 작업 진행 상태를 관리합니다."
+              : "시설 신고, 작업지시 및 진행 상태를 관리합니다."
+        }
       />
       <div className="mb-5">
         <ScopeText {...ctx} />

@@ -58,19 +58,21 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           }
         }
 
-        // 후속 작업지시 검증
+        // 후속 작업지시 등록 검증
         if (followUp) {
+          // 관리자 권한, 작업 상태 및 조직·단지 범위 검증
           if (
             ctx.role !== "ADMIN" ||
             !item ||
-            item.status !== "COMPLETED" ||
+            !["COMPLETED", "CANCELLED"].includes(item.status) ||
             !inScope(item, ctx.scope)
           ) {
             throw new Error(
-              "완료된 작업지시에서만 후속 작업을 생성할 수 있습니다.",
+              "완료 또는 취소된 작업지시에서만 후속 작업을 생성할 수 있습니다.",
             );
           }
 
+          // 기존 작업지시와 작업 위치 일치 여부 검증
           if (!sameId(item.locationId, locationId)) {
             throw new Error("기존 작업지시와 작업 위치가 일치하지 않습니다.");
           }

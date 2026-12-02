@@ -184,4 +184,18 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             WHERE s.id = :scheduleId
             """)
     Optional<Long> findWorkOrderIdByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    // 기술자별 당일 예정 종료 시각 초과 예약 조회
+    // 예약 목록의 각 행마다 DB를 조회하는 N+1 문제를 방지
+    @Query("""
+            SELECT s
+            FROM MaintenanceSchedule s
+            WHERE s.technicianId IN :technicianIds
+              AND s.status = :status
+              AND s.endAt >= :dayStart
+              AND s.endAt <= :now
+            """)
+    List<MaintenanceSchedule> findOverdueSchedules(@Param("technicianIds") Collection<Long> technicianIds,
+                                                   @Param("status") MaintenanceScheduleStatus status,
+                                                   @Param("dayStart") Instant dayStart, @Param("now") Instant now);
 }

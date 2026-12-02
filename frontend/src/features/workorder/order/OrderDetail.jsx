@@ -169,7 +169,9 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     작업 완료
                   </Button>
                 )}
-                {isAdmin && w.status === "COMPLETED" && (
+
+                {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
+                {isAdmin && ["COMPLETED", "CANCELLED"].includes(w.status) && (
                   <Button onClick={() => setAction("followUp")}>
                     + 후속 작업지시 등록
                   </Button>

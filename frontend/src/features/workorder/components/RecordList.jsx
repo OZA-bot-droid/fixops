@@ -119,11 +119,18 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
     setFilter(f);
   }
 
-  // 장소 검색 후보
-  const locationOptions = (ctx.locations ?? []).map((item) => ({
-    id: item.id,
-    label: locationName(ctx, item.id),
-  }));
+  // 장소 검색 후보 - 자연수 오름차순 정렬
+  const locationOptions = (ctx.locations ?? [])
+    .map((item) => ({
+      id: item.id,
+      label: locationName(ctx, item.id),
+    }))
+    .sort((a, b) =>
+      a.label.localeCompare(b.label, "ko-KR", {
+        numeric: true,
+        sensitivity: "base",
+      }),
+    );
 
   // 기술자 검색 후보
   const technicianOptions = (ctx.members ?? [])

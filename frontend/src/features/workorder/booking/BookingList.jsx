@@ -25,7 +25,26 @@ const cols = [
   ["방문 시작 (KST)", (r) => formatDate(r.startAt)],
   ["종료", (r) => formatTime(r.endAt)],
   ["기술자", (r) => `#${r.technicianId}`],
-  ["상태", (r) => <State value={r.status} />],
+  [
+    "상태",
+    (r) => (
+      <div className="flex flex-col items-start gap-1">
+        <State value={r.status} />
+
+        {r.overdue && (
+          <span className="text-xs font-medium text-red-600">
+            예정 시간 초과
+          </span>
+        )}
+
+        {r.delayRisk && (
+          <span className="text-xs font-medium text-amber-700">
+            방문 지연 가능
+          </span>
+        )}
+      </div>
+    ),
+  ],
 ];
 export function BookingList({ ctx, onOpen, onCreate }) {
   const [status, setStatus] = useState(""),
@@ -77,7 +96,12 @@ export function BookingList({ ctx, onOpen, onCreate }) {
               )}
 
               {ctx.role === "USER" && (
-                <LinkButton to="/workorder" variant="primary" arrow={false} className="whitespace-nowrap">
+                <LinkButton
+                  to="/workorder"
+                  variant="primary"
+                  arrow={false}
+                  className="whitespace-nowrap"
+                >
                   예약 요청
                 </LinkButton>
               )}

@@ -61,7 +61,7 @@ public class WorkOrderService {
             validateDirectWorkOrder(dto);
         }
 
-        validateRelatedWorkOrder(dto.getRelatedWorkOrderId(), dto.getOrganizationId(), dto.getComplexId());
+        validateRelatedWorkOrder(dto.getRelatedWorkOrderId(), dto.getOrganizationId(), dto.getComplexId(), dto.getLocationId());
 
         // TODO: Asset - 장소 및 설비 유효성 검증
 
@@ -488,12 +488,31 @@ public class WorkOrderService {
         // TODO: Asset 서비스에서 변경된 장소가 해당 단지에 속하는지 검증
     }
 
-    // 같은 DB의 연관 작업 유효성 확인
-    private void validateRelatedWorkOrder(Long relatedId, Long organizationId, Long complexId) {
-        if (relatedId == null) return;
+    // 연관 작업지시 유효성 검증
+    private void validateRelatedWorkOrder(Long relatedId, Long organizationId, Long complexId, Long locationId) {
+
+        // 일반 신규 작업지시는 연관 작업지시가 없음
+        if (relatedId == null) {
+            return;
+        }
+
+        // 기존 작업지시 조회
         WorkOrder related = findWorkOrder(relatedId);
-        if (!Objects.equals(related.getOrganizationId(), organizationId) || !Objects.equals(related.getComplexId(), complexId)) {
+
+        // 조직 일치 여부 검증
+        // 아파트: 동일한 단지 ID 필요
+        // 공장: complexId가 모두 null이면 통과
+        // 작업 위치 일치 여부 검증
+        if (!Objects.equals(related.getOrganizationId(), organizationId) || !Objects.equals(related.getComplexId(), complexId)
+                            || !Objects.equals(related.getLocationId(), locationId)) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // 완료 또는 취소된 작업지시만 후속 작업 등록 허용
+        if (related.getStatus() != WorkOrderStatus.COMPLETED && related.getStatus() != WorkOrderStatus.CANCELLED) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
     }
 

@@ -235,14 +235,26 @@ export function Calendar({ ctx, onOpen }) {
                         type="button"
                         onClick={() => onOpen(r.id)}
                         className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
-                          r.status === "CONFIRMED"
-                            ? "bg-blue-50 text-blue-700"
-                            : "bg-amber-50 text-amber-800"
+                          r.overdue
+                            ? "bg-red-100 text-red-700"
+                            : r.delayRisk
+                              ? "bg-orange-100 text-orange-800"
+                              : r.status === "CONFIRMED"
+                                ? "bg-blue-50 text-blue-700"
+                                : "bg-amber-50 text-amber-800"
                         }`}
                         title={r.workOrderTitle}
                       >
                         {formatTime(r.startAt)}{" "}
                         {r.workOrderTitle || `#${r.workOrderId}`}
+                        {/* 예정 시간 초과 표시 */}
+                        {r.overdue && (
+                          <span className="block">예정 시간 초과</span>
+                        )}
+                        {/* 방문 지연 가능성 표시 */}
+                        {r.delayRisk && (
+                          <span className="block">방문 지연 가능</span>
+                        )}
                       </button>
                     ))}
                   </div>
