@@ -155,6 +155,15 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       OPENAI_MODEL: ${OPENAI_MODEL:?required}
       MCP_SERVER_URL: http://mcp:8090/mcp
+          MEMBER_SERVICE_URL: http://member:8081
+      AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:?required}
+      JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
+      JWT_ISSUER: fixops-auth
+      JWT_AUDIENCE: fixops-api
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}
+    volumes:
+      - ./local-secrets/jwt/public_key.pem:/app/keys/public_key.pem:ro
     depends_on:
       ai-migrate: { condition: service_completed_successfully }
       mcp: { condition: service_started }
