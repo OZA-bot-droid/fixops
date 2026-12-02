@@ -2,6 +2,8 @@ export const LOCATION_LABELS = Object.freeze({
   COMPLEX: "공동주택 단지", BUILDING: "동", UNIT: "세대", COMMON_AREA: "공용 공간",
   FACTORY: "공장", AREA: "작업 구역", LINE: "생산 라인", EQUIPMENT_LOCATION: "설비 설치 위치",
 });
+export const VIRTUAL_NO_DONG_CODE = "NO_DONG";
+export const VIRTUAL_NO_DONG_LABEL = "단일동";
 export const CHILD_TYPES = Object.freeze({
   COMPLEX: ["BUILDING", "COMMON_AREA"],
   BUILDING: ["UNIT", "COMMON_AREA"],
@@ -29,6 +31,9 @@ export function flattenLocations(nodes, depth = 0) {
 // 위치명은 그대로 두고 화면에 보여줄 때만 동·호 접미사를 보완한다.
 export function displayLocationName(location) {
   const name = String(location?.name ?? "").trim();
+  if (location?.locationType === "BUILDING" && location?.code === VIRTUAL_NO_DONG_CODE) {
+    return VIRTUAL_NO_DONG_LABEL;
+  }
   const suffix = location?.locationType === "BUILDING" ? "동" : location?.locationType === "UNIT" ? "호" : "";
   return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
 }
