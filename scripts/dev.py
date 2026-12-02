@@ -85,7 +85,32 @@ def env_for(service,integrate=False):
         env[name.upper()+'_SERVICE_URL']=f'http://127.0.0.1:{dict(member=8081,asset=8082,workorder=8083,inventory=8084,ai=8085)[name]}'
     env['WORKORDER_GRPC_TARGET']='127.0.0.1:9093'
     env['MCP_SERVER_URL']='http://127.0.0.1:8090/mcp'
-    member_keys=('PLATFORM_ADMIN_EMAIL','PLATFORM_ADMIN_PASSWORD','ROSTER_ENCRYPTION_KEY','ROSTER_LOOKUP_KEY','VERIFICATION_PROVIDER','VERIFICATION_EMAIL_PROVIDER','VERIFICATION_SMS_PROVIDER','MAIL_HOST','MAIL_PORT','MAIL_USERNAME','MAIL_PASSWORD','MAIL_FROM','FIXOPS_PUBLIC_URL','VERIFICATION_HASH_KEY','VERIFICATION_ENDPOINT','VERIFICATION_SECRET','VERIFICATION_DEMO_EMAILS','VERIFICATION_DEMO_PHONES','KAPT_SERVICE_KEY','MEMBER_UNIT_INTERNAL_KEY','ASSET_AUTHZ_KEY','WORKORDER_AUTHZ_KEY','INVENTORY_AUTHZ_KEY','AI_AUTHZ_KEY')
+    member_keys=(
+        'PLATFORM_ADMIN_EMAIL',
+        'PLATFORM_ADMIN_PASSWORD',
+        'ROSTER_ENCRYPTION_KEY',
+        'ROSTER_LOOKUP_KEY',
+        'VERIFICATION_PROVIDER',
+        'VERIFICATION_EMAIL_PROVIDER',
+        'VERIFICATION_SMS_PROVIDER',
+        'MAIL_HOST',
+        'MAIL_PORT',
+        'MAIL_USERNAME',
+        'MAIL_PASSWORD',
+        'MAIL_FROM',
+        'FIXOPS_PUBLIC_URL',
+        'VERIFICATION_HASH_KEY',
+        'VERIFICATION_ENDPOINT',
+        'VERIFICATION_SECRET',
+        'VERIFICATION_DEMO_EMAILS',
+        'VERIFICATION_DEMO_PHONES',
+        'KAPT_SERVICE_KEY',
+        'MEMBER_UNIT_INTERNAL_KEY',
+        'ASSET_AUTHZ_KEY',
+        'WORKORDER_AUTHZ_KEY',
+        'INVENTORY_AUTHZ_KEY',
+        'AI_AUTHZ_KEY'
+        )
     if service == 'member':
         for k in member_keys: env[k]=vals.get(k,'')
         env['VERIFICATION_PROVIDER']=vals.get('VERIFICATION_PROVIDER','disabled')
@@ -105,6 +130,29 @@ def env_for(service,integrate=False):
     if service == 'workorder':
         env['KAPT_SERVICE_KEY'] = vals.get(
             'KAPT_SERVICE_KEY', ''
+        )    
+    if service == 'ai':
+        env.update(
+            DB_HOST=host,
+            DB_PORT=vals.get('DB_PORT', '5432'),
+            DB_NAME=DBS['ai'],
+            DB_USER=ROLES['ai'],
+            DB_PASSWORD=vals['AI_DB_PASSWORD'],
+            OPENAI_API_KEY=vals.get('OPENAI_API_KEY', ''),
+            OPENAI_MODEL=vals.get('OPENAI_MODEL', ''),
+            EMBEDDING_MODEL=vals.get(
+                'EMBEDDING_MODEL',
+                'text-embedding-3-small'
+            ),
+            EMBEDDING_DIMENSIONS=vals.get(
+                'EMBEDDING_DIMENSIONS',
+                '1536'
+            ),
+        )
+    if service == 'mcp':
+        env.update(
+            MCP_PORT='8090',
+            MCP_BIND_HOST='127.0.0.1',
         )
     return env
 
@@ -177,13 +225,55 @@ def launch_service(service,integ):
     else:die('Gradle Wrapper 또는 Gradle 8.14.3을 먼저 준비하세요')
     run(command,env=env,cwd=folder)
 
-def launch_python(service,integ):
-    if service not in ('ai','mcp'):die('python ai|mcp만 지원')
-    folder=ROOT/('ai-service' if service=='ai' else 'mcp-server')
-    if not (folder/'uv.lock').is_file():die(f'{folder.name}/uv.lock 필요. uv lock 후 커밋하세요')
-    env=env_for(service,integ)
-    if service=='ai':run(['uv','run','--frozen','uvicorn','app.main:app','--reload','--port','8085'],env=env,cwd=folder)
-    else:die('MCP 서버는 현재 Placeholder입니다. 실제 MCP SDK 및 진입점 확정 후 실행 명령을 등록하세요')
+def launch_python(service, integ):
+    if service not in ('ai', 'mcp'):
+        die('python ai|mcp만 지원')
+    folder = ROOT / (
+        'ai-service'
+        if service == 'ai'
+        else 'mcp-server'
+    )
+    if not (folder / 'uv.lock').is_file():
+        die(
+            f'{folder.name}/uv.lock 필요. '
+            'uv lock 후 커밋하세요'
+        )
+    env = env_for(service, integ)
+    uv_command = [
+        'uv', 'run',
+        '--locked',
+        '--group', 'dev'
+    ]
+    if service == 'ai':
+        # 팀 공용 DB는 관리자가 별도로 마이그레이션
+        if not integ:
+            subprocess.run(
+                uv_command + [
+                    'alembic', 'upgrade', 'head'
+                ],
+                env=env,
+                cwd=folder,
+                check=True
+            )
+        run(
+            uv_command + [
+                'uvicorn',
+                'app.main:app',
+                '--reload',
+                '--host', '127.0.0.1',
+                '--port', '8085'
+            ],
+            env=env,
+            cwd=folder
+        )
+    elif service == 'mcp':
+        run(
+            uv_command + [
+                'python', '-m', 'app.server'
+            ],
+            env=env,
+            cwd=folder
+        )
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('action',choices=['init','doctor','db-up','db-down','db-check','env','run','frontend','python']);p.add_argument('service',nargs='?');p.add_argument('--integration',action='store_true');a=p.parse_args()
