@@ -41,7 +41,7 @@ public class StockService {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
-    private final WorkOrderClient workOrders;   // 작업 상태 확인 창구 (D8). 실제/가짜 중 설정에 맞는 것이 들어온다
+    private final WorkOrderClient workOrders;   // 작업 상태 확인 창구 (D8). 실제 WorkOrder API 를 부른다 (HttpWorkOrderClient)
 
     public StockService(DataSource dataSource, PlatformTransactionManager txManager, WorkOrderClient workOrders) {
         this.jdbc = new JdbcTemplate(dataSource);

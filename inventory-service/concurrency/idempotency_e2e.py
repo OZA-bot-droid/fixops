@@ -12,15 +12,15 @@ concurrency_check.py(D10) 와 다른 점
   이 스크립트는 "재시도 규칙"을 하나씩 확인하고, 기본으로 Gateway(8080) 를 거친다 (E2E).
 
 준비
-  1) postgres·redis 는 Docker, member·gateway·inventory 는 로컬(dev.py) 로 실행. inventory 는 가짜 WorkOrder 켜기
-       PowerShell:  $env:WORKORDER_FAKE="true"; python scripts/dev.py run inventory
+  1) postgres·redis 는 Docker, member·gateway·workorder·inventory 는 로컬(dev.py) 로 실행
+     화면에서 작업지시를 만들고 기술자 배정 → 진행 중(IN_PROGRESS) 으로 바꾼 뒤 그 번호를 기억해 둔다
   2) 브라우저에서 ADMIN 으로 로그인 → F12 → Network → 아무 /api 요청 → Authorization 의 Bearer 뒤 값 복사 (15분 만료)
   3) 실행
-       python inventory-service/concurrency/idempotency_e2e.py --token eyJ... --org-id 1 --complex-id 3
+       python inventory-service/concurrency/idempotency_e2e.py --token eyJ... --org-id 1 --complex-id 3 --work-order-id 15
   4) 끝나면 ledger_check.sql 로 DB 확인 (마지막에 명령을 알려 줌)
 
 T13 (WorkOrder 장애) 확인
-  inventory 를 가짜 없이 실행하고 WorkOrder(8083) 를 끈 상태에서  --workorder-down  을 붙여 실행한다.
+  WorkOrder(8083) 를 끈 상태에서  --workorder-down  을 붙여 실행한다 (--work-order-id 는 아무 번호나 됨).
   → 부품 사용이 503 이고 재고가 그대로인지 본다 (확인 못 했으면 차감하지 않는다).
 
 Python 기본 라이브러리만 쓴다. 매번 새 부품을 만들어 쓰므로 여러 번 돌려도 된다.
@@ -286,11 +286,15 @@ def main():
     ap.add_argument("--token", required=True, help="ADMIN 계정의 로그인 JWT")
     ap.add_argument("--org-id", type=int, required=True)
     ap.add_argument("--complex-id", type=int, default=None, help="BUILDING 조직이면 단지 번호")
-    ap.add_argument("--work-order-id", type=int, default=811,
-                    help="부품 사용에 쓸 작업지시 번호 (가짜면 아무 번호, 실제면 진행 중인 작업지시)")
+    ap.add_argument("--work-order-id", type=int, default=None,
+                    help="부품 사용에 쓸 작업지시 번호 (내 조직의 진행 중 IN_PROGRESS 작업지시). --workorder-down 이면 생략 가능")
     ap.add_argument("--workorder-down", action="store_true",
-                    help="T13 만 확인 (inventory 를 가짜 없이 실행하고 WorkOrder 를 끈 상태)")
+                    help="T13 만 확인 (WorkOrder 를 끈 상태)")
     args = ap.parse_args()
+    if args.work_order_id is None:
+        if not args.workorder_down:
+            ap.error("--work-order-id 가 필요합니다 (진행 중인 작업지시 번호)")
+        args.work_order_id = 1   # WorkOrder 가 꺼져 있어 번호는 확인되지 않는다
 
     api = Api(args.base_url, args.token, args.org_id, args.complex_id, args.work_order_id)
     print(f"대상: {api.base}  /  작업지시: {api.work_order_id}  /  실행 번호: {RUN}")

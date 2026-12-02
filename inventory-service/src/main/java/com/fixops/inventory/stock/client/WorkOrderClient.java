@@ -9,9 +9,9 @@ import java.util.Optional;
  *   StockService 는 이 인터페이스만 알고, 실제로 어떻게 부르는지는 구현체가 맡는다.
  *   그래서 주소·인증 방식이 바뀌어도 StockService 는 고칠 필요가 없다.
  *
- * 구현체 (설정 fixops.workorder.fake 로 하나만 선택된다)
- *   - HttpWorkOrderClient : 기본값. 실제 WorkOrder API(GET /work-orders/{id})를 부른다 (D11)
- *   - FakeWorkOrderClient : ⚠️ 가짜(FAKE). 로컬 개발·Postman 시험용. 실제 연결 확인 후 삭제 예정
+ * 구현체
+ *   - HttpWorkOrderClient : 실제 WorkOrder API(GET /work-orders/{id})를 부른다 (D11)
+ *     (개발용 가짜 FakeWorkOrderClient 는 WorkOrder 병합 후 D15 에 삭제했다)
  */
 public interface WorkOrderClient {
 

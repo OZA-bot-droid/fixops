@@ -28,7 +28,7 @@ info:
       - ADMIN 은 단지 안 모든 작업, TECHNICIAN 은 자기에게 배정된 작업만 (아니면 403).
       - 작업이 없거나 다른 단지 작업이면 404. 부품이 없거나 다른 단지 부품이어도 404.
       - 같은 operationKey 재시도는 WorkOrder 확인 없이 처음 결과를 200 으로 돌려준다.
-      - WorkOrder 조회 API 연결 전까지는 503. 개발용 가짜(FakeWorkOrderClient)는 설정으로만 켠다.
+      - WorkOrder 에 연결할 수 없으면 503 (차감하지 않음). 개발용 가짜(FakeWorkOrderClient)는 D15 에 삭제했다.
 
     D11 결정 사항 (2026-11-26)
       - 부품 사용 시 실제 WorkOrder API(GET /work-orders/{id})로 작업 상태·조직·배정 기사를 확인한다.
