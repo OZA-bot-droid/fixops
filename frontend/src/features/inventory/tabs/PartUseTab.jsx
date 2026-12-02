@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { listParts, listUsages } from "../inventoryApi";
-import { Pagination, Pills, StatCard, StockBadge, Table, formatTime } from "../inventoryUi";
+import { Pagination, Pills, StatCard, Table, formatTime } from "../inventoryUi";
 import UsePartModal from "./UsePartModal";
 import ReturnModal, { UsedQuantity, canReturn } from "./ReturnModal";
-import { PartImage } from "../inventoryImages";
-import PartGrid, { VIEW_OPTIONS, useViewMode } from "./PartGrid";
+import PartGrid from "./PartGrid";
 import PartHistoryPanel from "./PartHistoryPanel";
 import useLoad, { PAGE_SIZE } from "./useLoad";
 
@@ -14,9 +13,9 @@ import useLoad, { PAGE_SIZE } from "./useLoad";
  *   부품 재고 조회 ✅ GET /inventory/parts (활성 부품만, 조회 전용)
  *   사용 등록     ✅ POST /inventory/usages  — 줄마다 [사용] 버튼, 또는 아래 "부품 사용 등록"
  *   부품 요청     → 재고가 없거나 부족하면 줄의 [요청] 버튼으로 "부품 요청" 탭에 부품을 채워서 이동
- *   부품별 이력   SKU·부품명(표) 또는 카드 사진·정보를 누르면 목록 자리가 그 부품의 변동 이력으로 바뀐다
+ *   부품별 이력   카드 사진·정보를 누르면 목록 자리가 그 부품의 변동 이력으로 바뀐다
  *                 (보기 + [사용 중지]만, 2026-12-01). 중지하면 사용 중 목록에서 빠진다. [← 목록으로] 로 복귀
- *   보기 방식     [카드 | 표] (기본 카드, 관리자 목록과 따로 기억). 한 쪽 20개, 아래 쪽 번호
+ *   보기 방식     카드로만 보여 준다 (카드/표 전환은 2026-12-02 에 없앴다). 한 쪽 20개, 아래 쪽 번호
  *                 (사용 가능·부족 필터가 화면에서 거르는 방식이라 쪽도 화면에서 나눈다. 활성 부품 최대 100개)
  *   사용 내역     ✅ GET /inventory/usages (D12)
  *   요약 카드 4개를 누르면 그 값에 해당하는 목록으로 조회된다
@@ -31,7 +30,6 @@ export default function PartUseTab({ onNavigate }) {
   const [usageFilter, setUsageFilter] = useState("RECENT");   // RECENT: 최근 5건 / TODAY: 오늘 전부 / ALL: 전부
   const partsRef = useRef(null);
   const usagesRef = useRef(null);
-  const [view, changeView] = useViewMode("fixops.inventory.useView");   // 기본 카드
   const [page, setPage] = useState(0);
   const [usePart, setUsePart] = useState(undefined);
   const [returning, setReturning] = useState(null);   // 반납할 사용 기록 (D14)
@@ -57,16 +55,7 @@ export default function PartUseTab({ onNavigate }) {
   const goPage = (n) => { setPage(n); scrollTo(partsRef); };
   const pickUsages = (value) => { setUsageFilter((f) => (f === value ? "RECENT" : value)); scrollTo(usagesRef); };
 
-  const columns = [
-    { key: "sku", label: "SKU", render: (p) => <HistoryLink onClick={() => setSelected(p)} bold>{p.sku}</HistoryLink> },
-    { key: "name", label: "부품명", render: (p) => (
-      <div className="flex items-center gap-2"><PartImage part={p} className="h-9 w-9" /><HistoryLink onClick={() => setSelected(p)}>{p.name}</HistoryLink></div>
-    ) },
-    { key: "quantity", label: "재고", render: (p) => <span><b>{p.quantity}</b> <span className="text-fixops-muted">{p.unit || ""}</span></span> },
-    { key: "status", label: "상태", render: (p) => <StockBadge part={p} /> },
-    { key: "actions", label: "", className: "text-right", render: (p) => <div className="flex justify-end gap-2">{actionButtons(p)}</div> },
-  ];
-  // [사용] [요청] — 표의 줄 끝과 카드 맨 아래에서 같이 쓴다
+  // [사용] [요청] — 카드 맨 아래
   function actionButtons(p, compact = false) {
     return (
       <>
@@ -118,15 +107,14 @@ export default function PartUseTab({ onNavigate }) {
               className="h-10 w-full rounded-[9px] sm:w-[220px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
             <Pills value={filter} onChange={(v) => { setFilter(v); setPage(0); }}
               options={[{ value: "ALL", label: "전체" }, { value: "AVAILABLE", label: "사용 가능" }, { value: "SHORT", label: "부족" }]} />
-            <Pills value={view} onChange={changeView} options={VIEW_OPTIONS} />
           </div>
         </div>
         {parts.error && <Alert tone="error">{parts.error}</Alert>}
         {parts.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-          : view === "card" ? <PartGrid parts={pageItems} onOpen={setSelected} actions={(p) => actionButtons(p, true)} />
-          : <Table columns={columns} rows={pageItems} rowKey={(p) => p.id} empty="조건에 맞는 부품이 없습니다." />}
+          : pageItems.length ? <PartGrid parts={pageItems} onOpen={setSelected} actions={(p) => actionButtons(p, true)} />
+          : <p className="p-8 text-center text-fixops-muted">조건에 맞는 부품이 없습니다.</p>}
         {!parts.loading && <Pagination page={shownPage} size={PAGE_SIZE} total={list.length} onChange={goPage} />}
-        <p className="mt-3 text-[12px] text-fixops-muted">SKU·부품명(카드는 사진)을 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다. 재고가 없거나 부족하면 [요청]으로 관리자에게 부품을 요청하세요.</p>
+        <p className="mt-3 text-[12px] text-fixops-muted">카드(사진·정보)를 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다. 재고가 없거나 부족하면 [요청]으로 관리자에게 부품을 요청하세요.</p>
         </>)}
       </Card>
 
@@ -159,12 +147,3 @@ export default function PartUseTab({ onNavigate }) {
   );
 }
 
-/** 표 안의 클릭 가능한 글자 (밑줄 → 부품별 변동 이력) */
-function HistoryLink({ onClick, bold = false, children }) {
-  return (
-    <button type="button" onClick={onClick} title="재고 변동 이력 보기"
-      className={`text-left underline-offset-4 hover:text-fixops-primary hover:underline ${bold ? "font-semibold" : ""}`}>
-      {children}
-    </button>
-  );
-}
