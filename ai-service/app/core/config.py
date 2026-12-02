@@ -18,7 +18,7 @@ class DatabaseSettings(BaseSettings):
     db_port: int = Field(default=5432, gt=0, le=65535)
     db_name: str = Field(default="ai_db")
     db_user: str = Field(default="ai_app")
-    db_password: str = Field(validation_alias="DB_PASSWORD")
+    db_password: str = Field(validation_alias="AI_DB_PASSWORD")
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
