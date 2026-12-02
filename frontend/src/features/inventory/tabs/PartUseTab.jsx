@@ -35,7 +35,7 @@ export default function PartUseTab({ onNavigate }) {
   const [returning, setReturning] = useState(null);   // 반납할 사용 기록 (D14)
   const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품   // undefined: 닫힘, null: 부품 미선택으로 열림, 객체: 그 부품으로 열림
   const [notice, setNotice] = useState("");
-  // 사용 중 + 사용 중지 부품을 함께 받아서, "비활성" 필터일 때만 중지된 부품을 보여 준다 (2026-12-02)
+  // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
   const usages = useLoad(() => listUsages(), [notice]);
   const everything = parts.data?.content || [];
@@ -43,7 +43,8 @@ export default function PartUseTab({ onNavigate }) {
   const inactiveParts = everything.filter((p) => p.status === "INACTIVE"); // 사용 중지된 부품
   const isShort = (p) => p.quantity < p.safetyStock;
   const list = filter === "INACTIVE" ? inactiveParts
-    : all.filter((p) => filter === "ALL" || (filter === "SHORT" ? isShort(p) : p.quantity > 0));
+    : filter === "ALL" ? [...all, ...inactiveParts]
+    : all.filter((p) => (filter === "SHORT" ? isShort(p) : p.quantity > 0));
   const lastPage = Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1);
   const shownPage = Math.min(page, lastPage);                         // 필터로 목록이 줄면 마지막 쪽으로
   const pageItems = list.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE);
@@ -110,7 +111,7 @@ export default function PartUseTab({ onNavigate }) {
             <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="⌕ SKU, 부품명 검색"
               className="h-10 w-full rounded-[9px] sm:w-[220px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
             <Pills value={filter} onChange={(v) => { setFilter(v); setPage(0); }}
-              options={[{ value: "ALL", label: "전체" }, { value: "AVAILABLE", label: "사용 가능" }, { value: "SHORT", label: "부족" }, { value: "INACTIVE", label: `비활성 ${inactiveParts.length}` }]} />
+              options={[{ value: "ALL", label: "전체" }, { value: "AVAILABLE", label: "사용 가능" }, { value: "SHORT", label: "부족" }, { value: "INACTIVE", label: "비활성" }]} />
           </div>
         </div>
         {parts.error && <Alert tone="error">{parts.error}</Alert>}
