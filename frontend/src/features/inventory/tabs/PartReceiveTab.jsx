@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, uploadPartImage } from "../inventoryApi";
+import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, updatePart, uploadPartImage } from "../inventoryApi";
 import { ImagePicker, PartImage, usePrefillRequestImage } from "../inventoryImages";
 import useLoad from "./useLoad";
 
@@ -11,6 +11,8 @@ import useLoad from "./useLoad";
  *   부품 사진 (선택, 1장)
  *     신규 부품: 부품과 같은 요청(multipart)으로 저장
  *     기존 부품: 입고 전에 PUT /inventory/parts/{id}/image 로 넣거나 바꾼다 (있던 사진은 새 사진으로 바뀜)
+ *   안전 재고(기존 부품): 바꿨을 때만 입고 전에 PATCH /inventory/parts/{id} { safetyStock }
+ *     입고 수량 0 이면 입고 없이 안전 재고·사진만 저장한다
  *   부품 요청 관리의 [입고 등록 →] 으로 오면 요청에 첨부된 사진을 사진칸으로 불러온다 (필요 없으면 × 로 뺀다)
  * 멱등 키는 폼마다 하나. 실패 후 다시 저장하면 같은 키로 재시도, 성공하면 새 키.
  */
@@ -106,31 +108,47 @@ function ExistingReceiptForm({ onDone, prefill }) {
   const { data, reload } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const parts = data?.content || [];
   const [form, setForm] = useState(() => prefill?.partId
-    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}` }
-    : { partId: "", quantity: 1, note: "" });
+    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}`, safetyStock: prefill.safetyStock ?? null }   // 요청의 안전 재고 (기술자 제안이면 지금 값과 다름)
+    : { partId: "", quantity: 1, note: "", safetyStock: null });   // safetyStock null: 고치지 않음 (지금 값을 보여 줌)
   const [key, setKey] = useState(() => newOperationKey("receipt"));
   const [images, setImages] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const selected = parts.find((p) => String(p.id) === form.partId);
+  // 부품을 바꾸면 안전 재고 입력도 그 부품의 지금 값으로 돌아간다
+  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null }));
+  const safetyValue = form.safetyStock ?? selected?.safetyStock ?? "";
+  const safetyChanged = selected != null && form.safetyStock !== null && form.safetyStock !== "" && Number(form.safetyStock) !== selected.safetyStock;
   const fromRequest = !!(prefill?.partId && prefill.image);
   usePrefillRequestImage(prefill?.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
     e.preventDefault();
     setError("");
-    if (!form.partId || Number(form.quantity) < 1) return setError("부품과 입고 수량을 확인해 주세요.");
+    const qty = Number(form.quantity);
+    if (!form.partId || !Number.isInteger(qty) || qty < 0) return setError("부품과 입고 수량을 확인해 주세요.");
+    if (form.safetyStock !== null && (form.safetyStock === "" || !Number.isInteger(Number(form.safetyStock)) || Number(form.safetyStock) < 0))
+      return setError("안전 재고는 0 이상의 정수로 입력해 주세요.");
+    if (qty === 0 && !safetyChanged && !images[0]) return setError("입고 수량을 1 이상 입력하거나, 안전 재고·사진을 바꿔 주세요.");
     setSaving(true);
     try {
-      // 사진을 먼저 넣는다. 사진은 "바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
-      if (images[0]) await uploadPartImage(Number(form.partId), images[0]);
-      const r = await receiveStock({ partId: Number(form.partId), quantity: Number(form.quantity), note: form.note }, key);
-      onDone(`입고했습니다. 현재 재고 ${r.remainingQuantity}${images[0] ? " (부품 사진 저장)" : ""}`);
-      setForm({ partId: "", quantity: 1, note: "" });
+      const partId = Number(form.partId);
+      // 사진·안전 재고를 먼저 저장한다. 둘 다 "값으로 바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
+      if (images[0]) await uploadPartImage(partId, images[0]);
+      if (safetyChanged) await updatePart(partId, { safetyStock: Number(form.safetyStock) });
+      const done = [];
+      if (qty > 0) {
+        const r = await receiveStock({ partId, quantity: qty, note: form.note }, key);
+        done.push(`입고했습니다. 현재 재고 ${r.remainingQuantity}`);
+      }
+      if (safetyChanged) done.push(`안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)}`);
+      if (images[0]) done.push("부품 사진 저장");
+      onDone(qty > 0 ? `${done[0]}${done.length > 1 ? ` (${done.slice(1).join(", ")})` : ""}` : `저장했습니다: ${done.join(", ")}`);
+      setForm({ partId: "", quantity: 1, note: "", safetyStock: null });
       setImages([]);
       setKey(newOperationKey("receipt"));
-      if (images[0]) reload();   // 부품 목록의 hasImage 새로 고침
+      if (images[0] || safetyChanged) reload();   // 부품 목록의 hasImage·안전 재고 새로 고침
     } catch (err) {
       setError(inventoryErrorMessage(err));
     } finally {
@@ -141,11 +159,15 @@ function ExistingReceiptForm({ onDone, prefill }) {
   return (
     <form onSubmit={submit} className="grid gap-5">
       {error && <Alert tone="error">{error}</Alert>}
-      <Field label="부품" as="select" searchable value={form.partId} onChange={set("partId")}>
+      <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart}>
         <option value="">부품을 선택하세요</option>
         {parts.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (현재 {p.quantity})</option>)}
       </Field>
-      <Field label="입고 수량" type="number" min="1" value={form.quantity} onChange={set("quantity")} />
+      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")} hint="0이면 입고 없이 안전 재고·사진만 저장합니다" />
+      <Field label="안전 재고" type="number" min="0" value={safetyValue} onChange={set("safetyStock")} disabled={!form.partId}
+        hint={!form.partId ? "부품을 먼저 선택하세요."
+          : safetyChanged ? `저장하면 ${selected.safetyStock} → ${Number(form.safetyStock)} 으로 바뀝니다.${prefill?.partId && String(prefill.partId) === form.partId && prefill.safetyStock === Number(form.safetyStock) ? " (기술자 제안)" : ""}`
+          : "이 수량보다 적으면 부족으로 표시됩니다. 바꾸면 입고와 함께 저장됩니다."} />
       <Field label="메모" placeholder="예: 11월 정기 입고" value={form.note} onChange={set("note")} />
       {selected?.hasImage && (
         <div className="flex items-center gap-3 rounded-xl bg-fixops-background p-3">
@@ -158,7 +180,7 @@ function ExistingReceiptForm({ onDone, prefill }) {
         hint={!form.partId ? "부품을 먼저 선택하세요."
           : fromRequest && images.length ? "부품 요청에 첨부된 사진을 불러왔습니다. 저장하면 부품 사진으로 저장됩니다. 필요 없으면 × 로 빼세요."
           : "부품 모양이나 라벨 사진을 붙이면 기술자가 찾기 쉽습니다."} />
-      <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : "입고 등록"}</Button></div>
+      <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : Number(form.quantity) === 0 ? "저장" : "입고 등록"}</Button></div>
     </form>
   );
 }

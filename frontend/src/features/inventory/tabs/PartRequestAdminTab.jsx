@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../../components/ui";
-import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage } from "../inventoryApi";
+import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
 import { Pagination, Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
 import { RequestImageThumbs } from "../inventoryImages";
 import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
@@ -21,6 +21,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
   const { loading, data, reload } = useLoad((signal) => listPartRequestsPage({ status, page, size: PAGE_SIZE }, signal), [status, page]);
   useEffect(() => fixEmpty(data), [data, fixEmpty]);   // 승인·반려로 이 쪽이 비면 앞 쪽으로
   const rows = data?.items || [];
+  // 등록된 부품의 지금 안전 재고 (요청의 안전 재고와 다르면 "변경 제안"으로 보여 준다)
+  const parts = useLoad((signal) => listParts({ status: "ALL", size: 100 }, signal), []);
+  const currentSafety = (partId) => parts.data?.content?.find((p) => p.id === partId)?.safetyStock;
 
   async function decide(req, approve, rejectReason) {
     setError(""); setNotice("");
@@ -43,6 +46,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
       <div>
         <p className="font-semibold">{r.partName}{!r.partId && <span className="ml-2 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-normal text-amber-700">미등록 부품</span>}</p>
         {!r.partId && r.sku && <p className="mt-1 text-[11px] text-fixops-muted">{r.sku} · {r.category || "분류 없음"} · {r.unit || "단위 없음"} · 안전 {r.safetyStock ?? 0}</p>}
+        {r.partId && r.safetyStock != null && currentSafety(r.partId) != null && r.safetyStock !== currentSafety(r.partId) && (
+          <p className="mt-1 text-[11px] font-semibold text-fixops-primary">안전 재고 변경 제안 {currentSafety(r.partId)} → {r.safetyStock}</p>
+        )}
       </div>
     ) },
     { key: "quantity", label: "수량" },

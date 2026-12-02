@@ -10,7 +10,8 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  *   재고가 없거나 부족한 부품을 관리자에게 요청한다.
  *   - 등록된 부품: 목록에서 고른다 (partId 로 요청)
  *   - 목록에 없는 새 부품: 부품명·SKU·분류·단위·안전 재고를 직접 입력한다 (관리자가 등록할 때 그대로 채워짐)
- *   등록된 부품을 고르면 SKU·분류·단위·안전 재고는 부품 정보로 자동 표시된다 (수정 불가)
+ *   등록된 부품을 고르면 SKU·분류·단위는 부품 정보로 자동 표시된다 (수정 불가)
+ *   안전 재고는 등록된 부품도 바꿔서 "변경 제안"으로 보낼 수 있다 (2026-12-02). 관리자가 입고할 때 확인하고 저장한다
  *   "부품 사용" 탭의 [요청] 버튼으로 오면 부품·수량이 미리 채워진다 (prefill).
  *   사진은 요청할 때만 1장 첨부한다 (보내기 전에 화면에서 줄임). 보낸 뒤에는 바꿀 수 없다.
  *   ✅ POST·GET /inventory/part-requests (D12)
@@ -21,7 +22,7 @@ export default function PartRequestTab({ prefill }) {
   const parts = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const [form, setForm] = useState({
     partId: prefill?.partId ? String(prefill.partId) : "",
-    newPartName: "", sku: "", category: "", unit: "EA", safetyStock: 0,
+    newPartName: "", sku: "", category: "", unit: "EA", safetyStock: null,   // null: 지금 값 그대로 (새 부품이면 0)
     quantity: prefill?.quantity ?? 1,
     workOrderId: "",
     reason: "",
@@ -36,6 +37,10 @@ export default function PartRequestTab({ prefill }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const list = parts.data?.content || [];
   const selected = list.find((p) => String(p.id) === form.partId);
+  // 부품을 바꾸면 안전 재고 입력도 그 부품의 지금 값으로 돌아간다
+  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null }));
+  const safetyValue = form.safetyStock ?? (selected ? selected.safetyStock : 0);
+  const safetyProposed = selected != null && form.safetyStock !== null && form.safetyStock !== "" && Number(form.safetyStock) !== selected.safetyStock;
 
   async function submit(e) {
     e.preventDefault();
@@ -45,15 +50,16 @@ export default function PartRequestTab({ prefill }) {
     if (!partName || Number(form.quantity) < 1) return setError("부품과 수량을 확인해 주세요.");
     if (isNew && !form.sku.trim()) return setError("새 부품은 부품 코드(SKU)를 입력해 주세요.");
     if (isNew && list.some((p) => p.sku.toLowerCase() === form.sku.trim().toLowerCase())) return setError("이미 등록된 SKU 입니다. 목록에서 선택해 주세요.");
+    if (safetyValue === "" || !Number.isInteger(Number(safetyValue)) || Number(safetyValue) < 0) return setError("안전 재고는 0 이상의 정수로 입력해 주세요.");
     setSaving(true);
     try {
       const info = isNew
-        ? { sku: form.sku.trim(), category: form.category.trim() || undefined, unit: form.unit.trim() || undefined, safetyStock: Number(form.safetyStock) || 0 }
-        : { sku: selected.sku, category: selected.category, unit: selected.unit, safetyStock: selected.safetyStock };
+        ? { sku: form.sku.trim(), category: form.category.trim() || undefined, unit: form.unit.trim() || undefined, safetyStock: Number(safetyValue) || 0 }
+        : { safetyStock: safetyProposed ? Number(form.safetyStock) : undefined };   // 등록된 부품: 바꿨을 때만 제안으로 보낸다
       await createPartRequest({ partId: isNew ? null : selected.id, partName, ...info, quantity: Number(form.quantity),
         workOrderId: form.workOrderId ? Number(form.workOrderId) : undefined, reason: form.reason || undefined, images });
-      setNotice(`${partName} ${form.quantity}개를 요청했습니다.`);
-      setForm({ partId: "", newPartName: "", sku: "", category: "", unit: "EA", safetyStock: 0, quantity: 1, workOrderId: "", reason: "" });
+      setNotice(`${partName} ${form.quantity}개를 요청했습니다.${safetyProposed ? ` (안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)} 제안)` : ""}`);
+      setForm({ partId: "", newPartName: "", sku: "", category: "", unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
       setImages([]);
     } catch (err) {
       setError(inventoryErrorMessage(err));
@@ -78,7 +84,7 @@ export default function PartRequestTab({ prefill }) {
           <h2 className="mb-5 text-[18px] font-bold">부품 요청</h2>
           <form onSubmit={submit} className="grid gap-4">
             {error && <Alert tone="error">{error}</Alert>}
-            <Field label="부품" as="select" searchable value={form.partId} onChange={set("partId")}>
+            <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart}>
               <option value="">부품을 선택하세요</option>
               {list.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
               <option value={NEW_PART}>+ 목록에 없는 부품 (직접 입력)</option>
@@ -90,7 +96,7 @@ export default function PartRequestTab({ prefill }) {
                 {selected.quantity < selected.safetyStock && <b className="ml-1 text-fixops-warning">· 부족</b>}
               </p>
             )}
-            {/* 부품 정보: 새 부품이면 직접 입력, 등록된 부품이면 자동 표시(수정 불가) */}
+            {/* 부품 정보: 새 부품이면 직접 입력, 등록된 부품이면 자동 표시(수정 불가). 안전 재고는 둘 다 입력 가능 */}
             {(selected || form.partId === NEW_PART) && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="부품 코드 (SKU)" placeholder="예: PRT-0010" readOnly={!!selected}
@@ -99,9 +105,16 @@ export default function PartRequestTab({ prefill }) {
                   value={selected ? selected.category || "—" : form.category} onChange={set("category")} className={selected ? "bg-fixops-background" : ""} />
                 <Field label="단위" placeholder="EA" readOnly={!!selected}
                   value={selected ? selected.unit || "—" : form.unit} onChange={set("unit")} className={selected ? "bg-fixops-background" : ""} />
-                <Field label="안전 재고" type={selected ? "text" : "number"} min="0" readOnly={!!selected}
-                  value={selected ? selected.safetyStock : form.safetyStock} onChange={set("safetyStock")} className={selected ? "bg-fixops-background" : ""} />
+                <Field label="안전 재고" type="number" min="0"
+                  value={safetyValue} onChange={set("safetyStock")} />
               </div>
+            )}
+            {selected && (
+              <p className="-mt-2 text-[11px] text-fixops-muted">
+                {safetyProposed
+                  ? <>안전 재고 <b className="text-fixops-primary">{selected.safetyStock} → {Number(form.safetyStock)}</b> 변경을 제안합니다. 관리자가 입고할 때 확인하고 저장합니다.</>
+                  : "안전 재고를 바꾸면 관리자에게 변경을 제안합니다 (바로 바뀌지 않음)."}
+              </p>
             )}
             {form.partId === NEW_PART && <p className="-mt-2 text-[11px] text-fixops-muted">새 부품 정보는 관리자가 등록할 때 그대로 채워집니다. 관리자가 수정할 수 있습니다.</p>}
             <div className="grid grid-cols-2 gap-3">
