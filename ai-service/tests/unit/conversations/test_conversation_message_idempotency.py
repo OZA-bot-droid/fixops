@@ -254,3 +254,82 @@ async def test_save_conflict_returns_409(monkeypatch):
     )
 
     release.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_acl_failure_after_message_save_reuses_completed_request(
+    monkeypatch,
+):
+    """저장 후 ACL 실패 시 동일 MESSAGE 요청을 중복 실행하지 않는다."""
+    setup_context(monkeypatch)
+
+    params = make_params()
+    owner_token = uuid4()
+
+    cached = {
+        "user_message": {
+            "role": "user",
+            "content": "펌프 점검 방법",
+        },
+        "assistant_message": {
+            "role": "assistant",
+            "content": "정상 답변",
+            "sources": [],
+        },
+    }
+
+    claim = Mock(
+        side_effect=[
+            (owner_token, None),
+            (None, cached),
+        ]
+    )
+    monkeypatch.setattr(service, "claim_request", claim)
+
+    run_chat = AsyncMock(return_value="정상 답변")
+    monkeypatch.setattr(service, "run_chat", run_chat)
+
+    save = Mock(return_value=(
+        cached["user_message"],
+        cached["assistant_message"],
+    ))
+    monkeypatch.setattr(
+        service,
+        "_save_conversation_messages",
+        save,
+    )
+
+    # 최초 응답은 이미 저장된 후 ACL 검사에서 실패한다.
+    monkeypatch.setattr(
+        service,
+        "_sanitize_response",
+        Mock(side_effect=RuntimeError("ACL check failed")),
+    )
+
+    release = Mock()
+    monkeypatch.setattr(service, "release_request", release)
+
+    with pytest.raises(RuntimeError, match="ACL check failed"):
+        await service.send_conversation_message(**params)
+
+    # 동일 요청 키 재전송 시에는 완료된 캐시를 반환한다.
+    monkeypatch.setattr(
+        service,
+        "connect_database",
+        lambda: nullcontext(object()),
+    )
+    monkeypatch.setattr(
+        service,
+        "mask_cached_response",
+        lambda response, connection, **kwargs: response,
+    )
+
+    result = await service.send_conversation_message(**params)
+
+    assert result == cached
+    assert claim.call_count == 2
+
+    # 저장 실패 후 재실행된 것이 아니라 기존 결과를 재사용한다.
+    run_chat.assert_awaited_once()
+    save.assert_called_once()
+    release.assert_called_once()
