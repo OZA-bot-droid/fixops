@@ -4,6 +4,7 @@ import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage, listPar
 import { Pagination, Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
 import { RequestImageThumbs } from "../inventoryImages";
 import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
+import { ReactivateTag } from "./PartRequestTab";
 
 /**
  * ADMIN · 부품 요청 관리
@@ -11,6 +12,8 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  *   승인은 "기록만" 한다. 재고는 바뀌지 않고, 실제 입고는 관리자가 따로 등록한다
  *   → 승인된 요청의 [입고 등록] 버튼이 "부품 등록·입고" 탭으로 부품·수량을 채워서 보낸다.
  *   ✅ GET /inventory/part-requests, POST /{id}/approve, POST /{id}/reject (D12)
+ *   다시 사용 요청(REACTIVATE, 2026-12-02): 기술자가 사용 중지된 부품을 다시 쓰게 해 달라는 요청.
+ *     승인하면 서버가 부품을 다시 사용 중(ACTIVE)으로 바꾼다. 입고 등록은 없다.
  */
 export default function PartRequestAdminTab({ onNavigate }) {
   const [status, setStatus] = useState("REQUESTED");
@@ -30,7 +33,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
     try {
       await decidePartRequest(req.requestId, { approve, rejectReason });
       setNotice(approve
-        ? `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
+        ? req.requestType === "REACTIVATE"
+          ? `${req.partName} 을(를) 다시 사용합니다. 입고·사용·요청을 다시 할 수 있습니다.`
+          : `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
         : `${req.partName} 요청을 반려했습니다.`);
       setRejecting(null);
       reload();
@@ -44,23 +49,23 @@ export default function PartRequestAdminTab({ onNavigate }) {
     { key: "requester", label: "요청자" },
     { key: "partName", label: "부품", render: (r) => (
       <div>
-        <p className="font-semibold">{r.partName}{!r.partId && <span className="ml-2 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-normal text-amber-700">미등록 부품</span>}</p>
+        <p className="font-semibold">{r.partName}<ReactivateTag request={r} />{!r.partId && <span className="ml-2 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-normal text-amber-700">미등록 부품</span>}</p>
         {!r.partId && r.sku && <p className="mt-1 text-[11px] text-fixops-muted">{r.sku} · {r.category || "분류 없음"} · {r.unit || "단위 없음"} · 안전 {r.safetyStock ?? 0}</p>}
-        {r.partId && r.safetyStock != null && currentSafety(r.partId) != null && r.safetyStock !== currentSafety(r.partId) && (
+        {r.requestType !== "REACTIVATE" && r.partId && r.safetyStock != null && currentSafety(r.partId) != null && r.safetyStock !== currentSafety(r.partId) && (
           <p className="mt-1 text-[11px] font-semibold text-fixops-primary">안전 재고 변경 제안 {currentSafety(r.partId)} → {r.safetyStock}</p>
         )}
       </div>
     ) },
-    { key: "quantity", label: "수량" },
+    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
     { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
-          <Button size="sm" onClick={() => decide(r, true)}>승인</Button>
+          <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : "승인"}</Button>
           <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
         </>}
-        {r.status === "APPROVED" && (
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && (
           <Button size="sm" variant="secondary"
             onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
               // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다

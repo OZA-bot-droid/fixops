@@ -142,7 +142,7 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0
 
 // 서버 응답 → 화면 이름 (요청자 이름은 Member 소유라 아직 번호만)
 const toRequestView = (r) => ({
-  requestId: r.requestId, partId: r.partId,
+  requestId: r.requestId, requestType: r.requestType || "STOCK", partId: r.partId,   // REACTIVATE: 다시 사용 요청 (2026-12-02)
   partName: r.partId ? `${r.sku} · ${r.partName}` : r.partName,
   sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
   workOrderId: r.workOrderId,
@@ -175,6 +175,11 @@ export async function createPartRequest({ partId = null, partName, sku, category
   form.append("request", new Blob([JSON.stringify(body)], { type: "application/json" }));
   images.forEach((f) => form.append("images", f, f.name));
   return toRequestView(unwrap(await api.post("/inventory/part-requests", form, { params: withScope(), timeout: 60000 })));
+}
+
+/** 다시 사용 요청 (POST /inventory/part-requests/reactivations, 2026-12-02). 관리자가 승인하면 부품이 다시 사용 중이 된다 */
+export async function requestReactivation(partId, reason) {
+  return toRequestView(unwrap(await api.post("/inventory/part-requests/reactivations", { partId, reason: reason || undefined }, { params: withScope() })));
 }
 
 /** 첨부 사진 한 장 (Blob). img 태그는 로그인 토큰을 못 붙여서 이렇게 받아 쓴다 */
@@ -220,5 +225,7 @@ export function inventoryErrorMessage(error) {
   if (status === 415) return "서버가 사진 첨부를 지원하지 않습니다. inventory 서비스를 최신 코드로 다시 실행해 주세요.";
   // 입력 오류는 서버가 이유를 적어 주면 그 문장을 보여 준다 (예: 사진 형식). 기본 문구면 아래 MESSAGES 사용
   if (code === "INVALID_INPUT" && serverMessage && !serverMessage.startsWith("입력값")) return serverMessage;
+  // 상태 오류는 서버가 이유를 적어 준다 (예: "이미 다시 사용 요청을 보냈습니다")
+  if (code === "INVALID_STATE_TRANSITION" && serverMessage) return serverMessage;
   return MESSAGES[code] || error?.response?.data?.error?.message || "요청을 처리하지 못했습니다.";
 }

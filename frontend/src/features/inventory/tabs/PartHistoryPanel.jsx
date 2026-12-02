@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Button, Field, Modal } from "../../../components/ui";
-import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, receiveStock, setPartActive } from "../inventoryApi";
+import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, receiveStock, requestReactivation, setPartActive } from "../inventoryApi";
 import { Delta, MovementBadge, Pills, StockBadge, Table, formatTime } from "../inventoryUi";
 import { PartImage } from "../inventoryImages";
 import useLoad from "./useLoad";
@@ -18,6 +18,7 @@ import useLoad from "./useLoad";
  *
  * readOnly : true 면 보기만 (기술자, 2026-12-01). [재고 조정]·[+ 부품 입고]·[다시 사용] 을 숨긴다
  * canDeactivate : readOnly 여도 [사용 중지] 는 보인다 (기술자도 중지만 가능, 되돌리기는 관리자)
+ *                 중지된 부품이면 그 자리에 [다시 사용 요청] (관리자가 승인하면 다시 사용, 2026-12-02)
  * onBack   : [← 목록으로] 를 누르면 부르는 함수
  * onChanged: 입고가 끝나면 부르는 함수 (목록의 수량을 새로 고치기 위해)
  */
@@ -33,6 +34,7 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
   const totalOut = rows.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
   const [status, setStatus] = useState(part.status);         // 사용 중지·다시 사용 후 바뀐 상태를 바로 보여 주기 위해
   const [confirming, setConfirming] = useState(false);        // 사용 중지·다시 사용 확인 창
+  const [askingReactivate, setAskingReactivate] = useState(false);   // 다시 사용 요청 창 (기술자)
   const inactive = status === "INACTIVE";
   const current = { ...part, quantity, status };
 
@@ -88,11 +90,19 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
               {inactive ? "다시 사용" : "사용 중지"}
             </Button>
           )}
+          {/* 기술자: 중지된 부품은 [사용 중지] 자리에 [다시 사용 요청] (관리자가 승인해야 바뀜) */}
+          {readOnly && canDeactivate && inactive && (
+            <Button variant="primary" size="sm" onClick={() => { setAskingReactivate(true); setNotice(""); }}>다시 사용 요청</Button>
+          )}
           <Button variant="secondary" size="sm" onClick={onBack}>← 목록으로</Button>
         </div>
       </div>
       {inactive && (
-        <div className="mb-4"><Alert tone="error">사용 중지된 부품입니다. 입고·사용·요청은 막히고, 반납·재고 조정만 할 수 있습니다.{readOnly && " 다시 사용하려면 관리자에게 요청하세요."}</Alert></div>
+        <div className="mb-4"><Alert tone="error">사용 중지된 부품입니다. 입고·사용·요청은 막히고, 반납·재고 조정만 할 수 있습니다.{readOnly && " 다시 사용하려면 [다시 사용 요청]을 보내세요. 관리자가 승인하면 다시 사용할 수 있습니다."}</Alert></div>
+      )}
+      {askingReactivate && (
+        <ReactivateRequest partId={part.id} name={`${part.sku} · ${part.name}`} onClose={() => setAskingReactivate(false)}
+          onDone={() => { setAskingReactivate(false); setNotice("다시 사용 요청을 보냈습니다. 관리자가 승인하면 다시 사용할 수 있습니다. ([부품 요청] 탭의 내 요청 내역에서 확인)"); }} />
       )}
       {confirming && (
         <StatusConfirm partId={part.id} name={`${part.sku} · ${part.name}`} quantity={quantity} unit={part.unit}
@@ -179,6 +189,41 @@ function StatusConfirm({ partId, name, quantity, unit, active, onClose, onDone }
             </ul>
           </>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * 다시 사용 요청 창 (기술자, 2026-12-02) — POST /inventory/part-requests/reactivations
+ *   부품은 바로 바뀌지 않는다. 관리자가 [부품 요청 관리]에서 승인하면 다시 사용 중이 된다.
+ *   이미 처리 전 요청이 있으면 서버가 409 와 이유를 돌려준다.
+ */
+function ReactivateRequest({ partId, name, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    setError("");
+    setSaving(true);
+    try {
+      onDone(await requestReactivation(partId, reason.trim()));
+    } catch (err) {
+      setError(inventoryErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="다시 사용 요청" description={name}
+      footer={<><Button variant="secondary" onClick={onClose}>취소</Button>
+        <Button disabled={saving} onClick={submit}>{saving ? "요청 중…" : "요청 보내기"}</Button></>}>
+      <div className="grid gap-3 text-[13px]">
+        {error && <Alert tone="error">{error}</Alert>}
+        <p>관리자에게 이 부품을 다시 사용하게 해 달라고 요청합니다. 관리자가 승인하면 입고·사용·요청을 다시 할 수 있습니다.</p>
+        <Field label="사유 (선택)" as="textarea" placeholder="예: 같은 모델로 교체 작업이 다시 생김" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
       </div>
     </Modal>
   );

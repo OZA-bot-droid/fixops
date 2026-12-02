@@ -70,8 +70,8 @@ export default function PartRequestTab({ prefill }) {
 
   const columns = [
     { key: "requestedAt", label: "요청 시각", render: (r) => formatTime(r.requestedAt) },
-    { key: "partName", label: "부품", className: "font-semibold" },
-    { key: "quantity", label: "수량" },
+    { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
+    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
     { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
@@ -136,4 +136,10 @@ export default function PartRequestTab({ prefill }) {
       </div>
     </>
   );
+}
+
+/** 다시 사용 요청 표시 (2026-12-02). 일반 부품 요청과 구분한다 */
+export function ReactivateTag({ request }) {
+  if (request.requestType !== "REACTIVATE") return null;
+  return <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-normal text-blue-700">다시 사용 요청</span>;
 }
