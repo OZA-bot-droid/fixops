@@ -40,8 +40,8 @@ Asset records are owned by this service and reference Location through an Asset 
 |---|---|---|
 | GET | `/api/assets?organizationId=12&complexId=44` | List assets in an organization/complex |
 | GET | `/api/assets?organizationId=12` | List assets with no complex (for example, factory assets) |
-| GET | `/api/assets/categories?organizationId=12&industryType=BUILDING` | List categories for the industry |
-| POST | `/api/assets` | Create an asset under an active, same-scope Location |
+| GET | `/api/assets/categories?organizationId=12&industryType=BUILDING` | List categories and their management-code abbreviations |
+| POST | `/api/assets` | Create an asset under an active, same-scope Location; the server assigns its code |
 | PATCH | `/api/assets/{id}?organizationId=12&complexId=44` | Update name/description or mark active/inactive |
 
 Create body:
@@ -52,13 +52,15 @@ Create body:
   "complexId": 44,
   "locationId": 1203,
   "categoryId": 1,
-  "assetCode": "PUMP-001",
+  "siteCode": "A10019883",
   "name": "급수 펌프",
   "description": "지하 기계실 급수 설비"
 }
 ```
 
-V2 creates `asset_category` and `asset`; it seeds one `GENERAL` category per industry so the first asset can be registered. Asset creation verifies that its Location belongs to the requested organization/complex, is active, and has the same industry type as its category.
+The server generates a code in the form `{siteCode}-{categoryCode}-{sequence}` (for example, `A10019883-WP-0001`). `siteCode` is the selected complex's K-apt code; omit it for a manually registered complex, where the Member complex ID is used. Factory codes use the business registration number entered on the factory root Location (for example, `1234567890-MCT-0001`).
+
+V2 creates `asset_category` and `asset`; V4/V5 seed representative categories per organization. V8 adds category abbreviations, an atomic per-site sequence, and a required 10-digit business registration number on factory root Locations for automatic asset codes. V9 removes duplicated MCT and CMM abbreviations from category names. Asset creation verifies that its Location belongs to the requested organization/complex, is active, and has the same industry type as its category.
 
 Use the category ID returned by `GET /api/assets/categories` in the Asset create request; the `categoryId` in the JSON example is illustrative.
 
