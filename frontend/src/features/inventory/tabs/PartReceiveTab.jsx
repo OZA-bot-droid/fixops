@@ -141,7 +141,7 @@ function ExistingReceiptForm({ onDone, prefill }) {
   return (
     <form onSubmit={submit} className="grid gap-5">
       {error && <Alert tone="error">{error}</Alert>}
-      <Field label="부품" as="select" value={form.partId} onChange={set("partId")}>
+      <Field label="부품" as="select" searchable value={form.partId} onChange={set("partId")}>
         <option value="">부품을 선택하세요</option>
         {parts.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (현재 {p.quantity})</option>)}
       </Field>

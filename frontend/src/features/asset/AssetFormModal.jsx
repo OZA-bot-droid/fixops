@@ -122,7 +122,7 @@ export default function AssetFormModal({
             )}
             <Field
               label="설치 위치"
-              as="select"
+              as="select" searchable
               value={locationId}
               required
               disabled={busy || !activeLocations.length}

@@ -7,13 +7,37 @@ export function LocationField({ ctx, value, onChange, disabled = false }) {
     (item) => item.status === "ACTIVE",
   );
 
+  const options = [
+    {
+      value: "",
+      label: ctx.locationsLoading ? "위치 조회 중…" : "작업 위치 선택",
+    },
+
+    ...(value && !active.some((item) => sameId(item.id, value))
+      ? [
+          {
+            value: String(value),
+            label: `기존 위치: ${locationName(ctx, value)}`,
+            disabled: true,
+          },
+        ]
+      : []),
+
+    ...active.map((item) => ({
+      value: String(item.id),
+      label: locationName(ctx, item.id),
+    })),
+  ];
+
   return (
     <div className="grid gap-2">
       <Field
         label="작업 위치"
         as="select"
+        searchable
         required
-        value={value ?? ""}
+        value={String(value ?? "")}
+        options={options}
         disabled={
           disabled ||
           ctx.locationsLoading ||
@@ -21,24 +45,13 @@ export function LocationField({ ctx, value, onChange, disabled = false }) {
           active.length === 0
         }
         onChange={(e) => onChange(e.target.value)}
-        className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
-      >
-        <option value="">
-          {ctx.locationsLoading ? "위치 조회 중…" : "작업 위치 선택"}
-        </option>
-
-        {value && !active.some((item) => sameId(item.id, value)) && (
-          <option value={value} disabled>
-            기존 위치: {locationName(ctx, value)}
-          </option>
-        )}
-
-        {active.map((item) => (
-          <option key={item.id} value={item.id}>
-            {locationName(ctx, item.id)}
-          </option>
-        ))}
-      </Field>
+        className="
+    disabled:bg-fixops-background
+    disabled:text-fixops-muted
+    disabled:cursor-not-allowed
+    disabled:opacity-100
+  "
+      />
 
       {ctx.locationsError && (
         <>

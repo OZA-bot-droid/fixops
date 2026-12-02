@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import RagDocumentPanel from "./RagDocumentPanel";
+import { Button } from "../../components/ui";
+import Icon from "../../components/ui/Icon";
 
 export default function DocumentManagementModal({
   open,
@@ -23,6 +25,7 @@ export default function DocumentManagementModal({
     closeButtonRef.current?.focus();
 
     function handleKeyDown(event) {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -40,7 +43,11 @@ export default function DocumentManagementModal({
           'select:not([disabled]), textarea:not([disabled]), ' +
           'a[href], [tabindex]:not([tabindex="-1"])'
         )
-      ).filter((element) => element.getClientRects().length > 0);
+      ).filter((element) =>
+        element.tabIndex >= 0 &&
+        !element.closest('[inert], [aria-hidden="true"]') &&
+        element.getClientRects().length > 0
+      );
 
       if (elements.length === 0) {
         event.preventDefault();
@@ -114,15 +121,14 @@ export default function DocumentManagementModal({
             </p>
           </div>
 
-          <button
+          <Button variant="icon" size="icon"
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="닫기"
-            className="text-xl text-fixops-muted hover:text-fixops-text"
           >
-            ×
-          </button>
+            <Icon name="close" size={20} />
+          </Button>
         </header>
 
         {/* Content */}
@@ -137,13 +143,12 @@ export default function DocumentManagementModal({
 
         {/* Footer */}
         <footer className="flex shrink-0 justify-end border-t border-fixops-border px-7 py-5">
-          <button
+          <Button variant="secondary" size="md"
             type="button"
             onClick={onClose}
-            className="min-h-10 rounded-lg bg-slate-100 px-6 text-sm font-semibold text-fixops-text hover:bg-slate-200"
           >
             닫기
-          </button>
+          </Button>
         </footer>
       </section>
     </div>

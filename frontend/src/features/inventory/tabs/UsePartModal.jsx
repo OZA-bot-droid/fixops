@@ -38,7 +38,7 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
       <div className="grid gap-4">
         {error && <Alert tone="error">{error}</Alert>}
         <Field label="작업지시 번호" type="number" min="1" placeholder="예: 1045" value={form.workOrderId} onChange={set("workOrderId")} />
-        <Field label="부품" as="select" value={form.partId} onChange={set("partId")}>
+        <Field label="부품" as="select" searchable value={form.partId} onChange={set("partId")}>
           <option value="">부품을 선택하세요</option>
           {parts.map((p) => <option key={p.id} value={p.id} disabled={p.quantity === 0}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
         </Field>

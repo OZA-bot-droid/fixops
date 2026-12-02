@@ -623,7 +623,7 @@ export default function AIChatPage() {
           <div className="flex items-center justify-between gap-2 px-2 py-3">
             <h2 className="text-[17px] font-bold">대화 목록</h2>
 
-            <button
+            <Button variant="primary" size="sm"
               type="button"
               onClick={startNewChat}
               disabled={
@@ -632,10 +632,9 @@ export default function AIChatPage() {
                 loadingHistory ||
                 loadingMessages
               }
-              className="rounded-lg bg-fixops-primary px-3 py-2 text-xs font-semibold text-white hover:bg-fixops-primary-hover"
             >
               + 새 대화
-            </button>
+            </Button>
           </div>
 
           <div className="mt-3 flex flex-col gap-3">
@@ -682,7 +681,7 @@ export default function AIChatPage() {
                     {conversation.title}
                   </button>
 
-                  <button
+                  <Button variant="ghost" size="sm"
                     type="button"
                     disabled={
                       sending ||
@@ -693,11 +692,10 @@ export default function AIChatPage() {
                     onClick={() =>
                       handleRenameConversation(conversation)
                     }
-                    className="rounded px-2 py-1 text-xs text-fixops-primary hover:bg-blue-50"
                     aria-label={`${conversation.title} 이름 변경`}
                   >
                     수정
-                  </button>
+                  </Button>
 
                   <button
                     type="button"
