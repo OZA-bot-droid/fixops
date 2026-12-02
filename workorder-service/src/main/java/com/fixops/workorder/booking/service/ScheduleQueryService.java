@@ -224,8 +224,18 @@ public class ScheduleQueryService {
         // 1. WorkOrder가 아직 생성되지 않은 경우
         if (report.getWorkOrderId() == null) {
 
-            return new ReportBookingContextDTO(report.getId(), report.getStatus(), null, null, null, false, null, false,
-                                               "연결된 작업지시가 없습니다.");
+            return new ReportBookingContextDTO(
+                    report.getId(),
+                    report.getStatus(),
+                    null,   // workOrderId
+                    null,   // workOrderTitle
+                    null,   // workOrderStatus
+                    null,   // technicianId
+                    false,
+                    null,
+                    false,
+                    "연결된 작업지시가 없습니다."
+            );
         }
 
 
@@ -281,34 +291,32 @@ public class ScheduleQueryService {
         } else if (workOrder.getStatus() == WorkOrderStatus.REPORTED) {
 
             unavailableReason = "담당 기술자 배정을 기다리고 있습니다.";
+
+        } else if (!isBookableWorkOrder(workOrder)) {
+
+            unavailableReason = "종료된 작업지시는 신규 방문 예약을 요청할 수 없습니다.";
+
+        } else if (workOrder.getAssignedTo() == null) {
+
+            unavailableReason = "담당 기술자가 배정되지 않았습니다.";
         }
 
 
         boolean canRequestBooking = unavailableReason == null;
 
 
-        // 6. 신고 및 예약 관련 최소 정보 반환
+        // 6. 연결된 작업지시가 있는 경우 - 신고 및 예약 관련 최소 정보 반환
         return new ReportBookingContextDTO(
-
                 report.getId(),
-
                 report.getStatus(),
-
                 workOrder.getId(),
-
+                workOrder.getTitle(),
                 workOrder.getStatus(),
-
                 workOrder.getAssignedTo(),
-
                 hasActiveSchedule,
-
                 activeScheduleId,
-
                 canRequestBooking,
-
-                unavailableReason
-
-        );
+                unavailableReason);
     }
 
     // =====================================

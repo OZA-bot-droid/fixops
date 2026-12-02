@@ -9,6 +9,8 @@ import { Info } from "./Info";
 import { LocationField } from "./LocationField";
 import { positive, inScope, sameId } from "../utils/ids";
 import { locationName } from "../utils/displayNames";
+import { AssetField } from "./AssetField";
+import { selectableAssets } from "../utils/assets";
 
 export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
   const editing = mode === "editReport",
@@ -20,6 +22,15 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
   const [loc, setLoc] = useState(
     item?.locationId ?? ctx.residentLocationId ?? "",
   );
+
+  const [assetId, setAssetId] = useState(
+    followUp ? String(item?.assetId ?? "") : "",
+  );
+
+  function changeLocation(value) {
+    if (!sameId(loc, value)) setAssetId("");
+    setLoc(value);
+  }
 
   // 입주민 여부 변수
   const residentReport = isReport && ctx.role === "USER" && ctx.building;
@@ -95,6 +106,22 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           );
         }
 
+        const selectedAssetId = isReport
+          ? null
+          : positive(ctx.role === "ADMIN" ? assetId : f.get("assetId"), true);
+
+        if (
+          ctx.role === "ADMIN" &&
+          selectedAssetId != null &&
+          !selectableAssets(ctx, locationId).some((asset) =>
+            sameId(asset.id, selectedAssetId),
+          )
+        ) {
+          throw new Error(
+            "선택한 작업 위치에 등록된 활성 설비를 선택해 주세요. 설비가 필요하지 않다면 선택 안 함으로 변경하세요.",
+          );
+        }
+
         const values = {
           locationId,
           title,
@@ -109,8 +136,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
             ? {
                 reportId: conversion ? item.id : null,
 
-                // 기존 설비 ID 입력 기능 유지
-                assetId: positive(f.get("assetId"), true),
+                assetId: selectedAssetId,
 
                 // 후속 작업일 경우에만 기존 작업 ID 연결
                 relatedWorkOrderId: followUp ? positive(item.id) : null,
@@ -177,7 +203,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         <LocationField
           ctx={ctx}
           value={loc}
-          onChange={setLoc}
+          onChange={changeLocation}
           disabled={followUp}
         />
       )}
@@ -209,13 +235,22 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               </option>
             ))}
           </Field>
-          <Field
-            label="설비 ID (선택)"
-            name="assetId"
-            type="number"
-            min="1"
-            defaultValue={followUp ? (item?.assetId ?? "") : ""}
-          />{" "}
+          {ctx.role === "ADMIN" ? (
+            <AssetField
+              ctx={ctx}
+              locationId={loc}
+              value={assetId}
+              onChange={setAssetId}
+            />
+          ) : (
+            <Field
+              label="설비 ID (선택)"
+              name="assetId"
+              type="number"
+              min="1"
+              defaultValue={followUp ? (item?.assetId ?? "") : ""}
+            />
+          )}
           <Field
             label="연관 작업지시"
             value={followUp ? item.title : ""}

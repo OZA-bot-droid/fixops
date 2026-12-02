@@ -15,6 +15,7 @@ import { OrderHistory } from "./OrderHistory";
 import { locationName, memberName } from "../utils/displayNames";
 import { RecordForm } from "../components/RecordForm";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
+import { assetName } from "../utils/assets";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -56,7 +57,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 items={[
                   ["basic", "기본 정보"],
                   ["history", "상태 이력"],
-                  ["assignments", "배정 이력"],
+
+                  // 관리자에게만 배정 이력 표시
+                  ...(isAdmin ? [["assignments", "배정 이력"]] : []),
+
                   ["schedules", "예약 이력"],
                 ]}
                 value={tab}
@@ -80,20 +84,17 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       ["우선순위", <State value={w.priority} />],
 
-                      ["설비 ID", w.assetId],
+                      isAdmin
+                        ? ["설비 이름", assetName(ctx, w.assetId)]
+                        : ["설비 ID", w.assetId],
 
                       [
                         "연관 작업지시",
 
-                        isAdmin ? (
-                          <WorkOrderTitle
-                            ctx={ctx}
-                            workOrderId={w.relatedWorkOrderId}
-                            emptyText="미지정"
-                          />
-                        ) : (
-                          (w.relatedWorkOrderId ?? "미지정")
-                        ),
+                        w.relatedWorkOrderId
+                          ? w.relatedWorkOrderTitle ||
+                            `#${w.relatedWorkOrderId}`
+                          : "미지정",
                       ],
 
                       [
@@ -177,7 +178,13 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </Button>
                 )}
 
-                <Button variant="secondary" onClick={q.reload}>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    q.reload();
+                    if (isAdmin) ctx.reloadAssets?.();
+                  }}
+                >
                   최신 정보 조회
                 </Button>
               </div>

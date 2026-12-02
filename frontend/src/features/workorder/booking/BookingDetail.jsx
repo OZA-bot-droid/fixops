@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
-import { inScope } from "../utils/ids";
+import { inScope, sameId } from "../utils/ids";
 import { formatDate } from "../utils/dateTime";
 import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "../components/QueryState";
@@ -9,9 +9,14 @@ import { State } from "../components/State";
 import { Info } from "../components/Info";
 import { ProposalHistory } from "./ProposalHistory";
 import { BookingActionModal } from "./BookingActionModal";
+import { memberName } from "../utils/displayNames";
+import { useNavigate } from "react-router-dom";
 
 export function BookingDetail({ id, ctx, onBack }) {
+  const navigate = useNavigate();
+
   const q = useQuery(id, (s) => bookings.detail(id, s));
+
   const [action, setAction] = useState(null),
     [notice, setNotice] = useState(""),
     [rev, setRev] = useState(0);
@@ -25,6 +30,14 @@ export function BookingDetail({ id, ctx, onBack }) {
     setAction(null);
     q.reload();
   }
+
+  // 연결된 작업지시 상세로 이동
+  function goWorkOrder(workOrderId) {
+    if (!workOrderId) return;
+
+    navigate(`/workorder?tab=order&id=${workOrderId}`);
+  }
+
   return (
     <div className="grid gap-4">
       <div>
@@ -51,11 +64,20 @@ export function BookingDetail({ id, ctx, onBack }) {
                   items={[
                     ["방문 시작 (KST)", formatDate(b.startAt)],
                     ["방문 종료 (KST)", formatDate(b.endAt)],
-                    ["예약 요청자", `#${b.requestedBy}`],
-                    ["담당 기술자", `#${b.technicianId}`],
+                    [
+                      "예약 요청자",
+                      b.requestedByName || memberName(ctx, b.requestedBy),
+                    ],
+                    [
+                      "담당 기술자",
+                      b.technicianName || memberName(ctx, b.technicianId),
+                    ],
                     [
                       "응답 차례",
-                      b.expectedResponderId ? `#${b.expectedResponderId}` : "—",
+                      b.expectedResponderId
+                        ? b.expectedResponderName ||
+                          memberName(ctx, b.expectedResponderId)
+                        : "—",
                     ],
                     [
                       "개별 응답 기한",
@@ -101,6 +123,19 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Alert>상대방의 응답을 기다리고 있습니다.</Alert>
                 ) : null}
                 <div className="flex flex-wrap justify-end gap-2">
+                  {/* 연결 작업지시 상세 이동 */}
+                  {b.workOrderId &&
+                    (ctx.role === "ADMIN" ||
+                      (ctx.role === "TECHNICIAN" &&
+                        sameId(b.technicianId, ctx.actor))) && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => goWorkOrder(b.workOrderId)}
+                      >
+                        연결 작업지시 보기
+                      </Button>
+                    )}
+
                   <Button variant="secondary" onClick={q.reload}>
                     최신 정보 조회
                   </Button>
@@ -142,7 +177,7 @@ export function BookingDetail({ id, ctx, onBack }) {
               </Card>
               <Card className="grid gap-4 p-6">
                 <h3 className="font-bold">일정 협의 이력</h3>
-                <ProposalHistory key={rev} id={id} />
+                <ProposalHistory key={rev} id={id} ctx={ctx} />
               </Card>
               {action && (
                 <BookingActionModal

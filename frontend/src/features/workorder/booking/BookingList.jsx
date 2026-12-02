@@ -11,8 +11,9 @@ import { Pager } from "../components/Pager";
 import { State } from "../components/State";
 import { Tabs } from "../components/Tabs";
 import { Calendar } from "./Calendar";
+import { memberName } from "../utils/displayNames";
 
-const cols = [
+const cols = (ctx) => [
   ["예약 번호", (r) => `#${r.id}`],
   [
     "작업지시",
@@ -24,7 +25,7 @@ const cols = [
   ],
   ["방문 시작 (KST)", (r) => formatDate(r.startAt)],
   ["종료", (r) => formatTime(r.endAt)],
-  ["기술자", (r) => `#${r.technicianId}`],
+  ["기술자", (r) => r.technicianName || memberName(ctx, r.technicianId)],
   [
     "상태",
     (r) => (
@@ -135,7 +136,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
               <>
                 <Table
                   rows={data.content ?? []}
-                  columns={cols}
+                  columns={cols(ctx)}
                   onOpen={(r) => onOpen(r.id)}
                 />
                 <Pager data={data} page={page} setPage={setPage} />

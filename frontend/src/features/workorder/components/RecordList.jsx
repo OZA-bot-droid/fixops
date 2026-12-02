@@ -83,9 +83,12 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
     setSearchError("");
 
     // 장소 검색 결과 선택 여부
-    if (role === "ADMIN" && locationKeyword.trim() && !draft.locationId) {
+    if (
+      ["ADMIN", "TECHNICIAN"].includes(role) &&
+      locationKeyword.trim() &&
+      !draft.locationId
+    ) {
       setSearchError("검색할 장소를 선택해 주세요.");
-
       return;
     }
 
@@ -197,8 +200,9 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
               </option>
             ))}
           </Field>
-          {/* 관리자 장소 이름 검색 */}
-          {role === "ADMIN" && (
+
+          {/* 관리자 및 기술자 장소 이름 검색 */}
+          {["ADMIN", "TECHNICIAN"].includes(role) && (
             <NameSearchField
               label="장소 이름"
               placeholder="동 번호, 호수, 장소명 검색"
@@ -214,22 +218,6 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
               }
               loading={ctx.locationsLoading}
               error={ctx.locationsError}
-            />
-          )}
-
-          {/* 기술자 기존 검색 방식 유지 */}
-          {role === "TECHNICIAN" && (
-            <Field
-              label="장소 ID"
-              type="number"
-              min="1"
-              value={draft.locationId}
-              onChange={(e) =>
-                setDraft((v) => ({
-                  ...v,
-                  locationId: e.target.value,
-                }))
-              }
             />
           )}
 

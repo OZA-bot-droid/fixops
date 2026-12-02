@@ -10,6 +10,7 @@ import { ReportDetail } from "./report/ReportDetail";
 import { OrderDetail } from "./order/OrderDetail";
 import { ResidentScopeField } from "./components/ResidentScopeField";
 import { useResidentScope } from "./hooks/useResidentScope";
+import { useAssetNames } from "./hooks/useAssetNames";
 
 export default function WorkOrderPage() {
   const base = useScope();
@@ -31,11 +32,18 @@ function WorkOrderContent({ base }) {
   const navigate = useNavigate();
 
   const resident = useResidentScope(base);
+  const assetData = useAssetNames(
+    base.scope,
+    base.role,
+    base.actor,
+    base.building,
+  );
 
   const residentLocationId = resident.residentLocationId;
 
   const ctx = {
     ...base,
+    ...assetData,
     residentLocationId,
     residentUnit: resident.residentUnit,
     residentUnits: resident.residentUnits,
@@ -114,6 +122,7 @@ function WorkOrderContent({ base }) {
             id={id}
             ctx={ctx}
             onBack={back}
+            onOrder={(i) => open("order", i)}
             goBooking={goBooking}
           />
         )

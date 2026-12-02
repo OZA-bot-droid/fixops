@@ -143,7 +143,11 @@ public class WorkOrderService {
         // ADMIN 또는 해당 작업 담당 TECHNICIAN
         workOrderAuthorization.requireRead(bearer, workOrder);
 
-        return WorkOrderResponseDTO.fromEntity(workOrder);
+        // 연관 작업지시 제목 조회
+        String relatedWorkOrderTitle =
+                findRelatedWorkOrderTitle(workOrder);
+
+        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle);
     }
 
     // 작업자 배정 또는 재배정
@@ -515,6 +519,26 @@ public class WorkOrderService {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
     }
+
+    // 연관 작업지시 제목 조회
+    private String findRelatedWorkOrderTitle(WorkOrder workOrder) {
+
+        Long relatedWorkOrderId = workOrder.getRelatedWorkOrderId();
+
+        // 연관 작업지시가 없는 경우
+        if (relatedWorkOrderId == null) {
+
+            return null;
+        }
+
+        // 연관 작업지시 조회 및 조직·단지·장소 일치 검증
+        return workOrderRepository.findById(relatedWorkOrderId).filter(
+                related -> Objects.equals(related.getOrganizationId(), workOrder.getOrganizationId()) && Objects.equals(
+                        related.getComplexId(), workOrder.getComplexId()) && Objects.equals(related.getLocationId(),
+                                                                                            workOrder.getLocationId())).map(
+                WorkOrder::getTitle).orElse(null);
+    }
+
 
     // 조직·단지 검색 조건 기본 검증
     private void validateScope(Long organizationId, Long complexId) {

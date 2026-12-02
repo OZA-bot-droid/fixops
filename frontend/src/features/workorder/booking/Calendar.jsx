@@ -189,7 +189,7 @@ export function Calendar({ ctx, onOpen }) {
                 return (
                   <div
                     key={day}
-                    className={`min-h-24 rounded-lg border border-fixops-border p-2 ${
+                    className={`flex h-40 min-w-0 flex-col overflow-hidden rounded-lg border border-fixops-border p-2 ${
                       isHoliday
                         ? "bg-red-50"
                         : isClosed
@@ -198,7 +198,7 @@ export function Calendar({ ctx, onOpen }) {
                     }`}
                   >
                     {/* 날짜 및 공휴일 이름 */}
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
                       <span
                         className={`text-xs font-semibold ${
                           isHoliday || isSunday
@@ -223,40 +223,42 @@ export function Calendar({ ctx, onOpen }) {
 
                     {/* 예약 불가 날짜 안내 */}
                     {isClosed && (
-                      <p className="mt-1 text-[11px] text-fixops-muted">
+                      <p className="mt-1 shrink-0 text-[11px] text-fixops-muted">
                         예약 불가
                       </p>
                     )}
 
                     {/* 기존 예약 일정은 그대로 표시 */}
-                    {list.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => onOpen(r.id)}
-                        className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
-                          r.overdue
-                            ? "bg-red-100 text-red-700"
-                            : r.delayRisk
-                              ? "bg-orange-100 text-orange-800"
-                              : r.status === "CONFIRMED"
-                                ? "bg-blue-50 text-blue-700"
-                                : "bg-amber-50 text-amber-800"
-                        }`}
-                        title={r.workOrderTitle}
-                      >
-                        {formatTime(r.startAt)}{" "}
-                        {r.workOrderTitle || `#${r.workOrderId}`}
-                        {/* 예정 시간 초과 표시 */}
-                        {r.overdue && (
-                          <span className="block">예정 시간 초과</span>
-                        )}
-                        {/* 방문 지연 가능성 표시 */}
-                        {r.delayRisk && (
-                          <span className="block">방문 지연 가능</span>
-                        )}
-                      </button>
-                    ))}
+                    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+                      {list.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => onOpen(r.id)}
+                          className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
+                            r.overdue
+                              ? "bg-red-100 text-red-700"
+                              : r.delayRisk
+                                ? "bg-orange-100 text-orange-800"
+                                : r.status === "CONFIRMED"
+                                  ? "bg-blue-50 text-blue-700"
+                                  : "bg-amber-50 text-amber-800"
+                          }`}
+                          title={r.workOrderTitle}
+                        >
+                          {formatTime(r.startAt)}{" "}
+                          {r.workOrderTitle || `#${r.workOrderId}`}
+                          {/* 예정 시간 초과 표시 */}
+                          {r.overdue && (
+                            <span className="block">예정 시간 초과</span>
+                          )}
+                          {/* 방문 지연 가능성 표시 */}
+                          {r.delayRisk && (
+                            <span className="block">방문 지연 가능</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 );
               })}

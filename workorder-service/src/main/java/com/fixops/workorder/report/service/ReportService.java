@@ -11,6 +11,11 @@ import com.fixops.workorder.report.dto.ReportSaveDTO;
 import com.fixops.workorder.report.dto.ReportUpdateDTO;
 import com.fixops.workorder.report.policy.ReportAuthorization;
 import com.fixops.workorder.report.repository.ReportRepository;
+import com.fixops.workorder.workorder.domain.WorkOrder;
+import com.fixops.workorder.workorder.repository.WorkOrderRepository;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
@@ -31,6 +36,7 @@ public class ReportService {
 
     private final ReportRepository reportRepository;
     private final ReportAuthorization reportAuthorization;
+    private final WorkOrderRepository workOrderRepository;
 
     // 유저 신고 등록
     public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
@@ -98,8 +104,9 @@ public class ReportService {
                 Sort.by(Sort.Direction.DESC, "id")));
 
         // 8. 조건 없음 - 전체 조회
-        return reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
-                                                     keyword, pageable).map(ReportResponseDTO::fromEntity);
+        return toReadPage(
+                reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
+                                                      keyword, pageable));
     }
 
     // 신고 수정
@@ -194,7 +201,9 @@ public class ReportService {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
-        return reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword, pageable).map(ReportResponseDTO::fromEntity);
+        return toReadPage(
+                reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword,
+                                                  pageable));
     }
 
     // 신고 상세 조회
@@ -211,7 +220,7 @@ public class ReportService {
         reportAuthorization.requireOwner(bearer, report);
 
 
-        return ReportResponseDTO.fromEntity(report);
+        return toReadDTO(report);
     }
 
     // 신고 반려
@@ -251,7 +260,40 @@ public class ReportService {
         // 실제 신고의 조직 및 단지 권한 검증
         reportAuthorization.requireAdmin(bearer, report);
 
-        return ReportResponseDTO.fromEntity(report);
+        return toReadDTO(report);
+    }
+
+    // 신고 단건 조회용 메서드
+    private ReportResponseDTO toReadDTO(Report report) {
+
+        String workOrderTitle = null;
+
+        if (report.getWorkOrderId() != null) {
+
+            workOrderTitle = workOrderRepository.findById(report.getWorkOrderId()).filter(
+                    order -> matchesScope(report, order)).map(WorkOrder::getTitle).orElse(null);
+        }
+
+        return ReportResponseDTO.fromEntity(report, workOrderTitle);
+    }
+
+    // 신고 목록 조회용 메서드 - 신고 목록에서 각 작업지시를 개별 조회하면 N+1 문제가 발생할 수 있으므로 일괄 조회
+    private Page<ReportResponseDTO> toReadPage(Page<Report> reports) {
+
+        var workOrderIds = reports.getContent().stream().map(Report::getWorkOrderId).filter(
+                Objects::nonNull).distinct().toList();
+
+        Map<Long, WorkOrder> orders = workOrderRepository.findAllById(workOrderIds).stream().collect(
+                Collectors.toMap(WorkOrder::getId, order -> order));
+
+        return reports.map(report -> {
+
+            WorkOrder order = orders.get(report.getWorkOrderId());
+
+            String title = order != null && matchesScope(report, order) ? order.getTitle() : null;
+
+            return ReportResponseDTO.fromEntity(report, title);
+        });
     }
 
 //    ==============================
@@ -396,5 +438,10 @@ public class ReportService {
         }
     }
 
+    private boolean matchesScope(Report report, WorkOrder order) {
 
+        return Objects.equals(report.getOrganizationId(), order.getOrganizationId()) && Objects.equals(
+                report.getComplexId(), order.getComplexId()) && Objects.equals(report.getLocationId(),
+                                                                               order.getLocationId());
+    }
 }
