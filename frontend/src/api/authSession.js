@@ -37,6 +37,7 @@ let expiresAt = 0;
 let refreshPromise = null;
 let loginPromise = null;
 let logoutPromise = null;
+let passwordPromise = null;
 let generation = 0;
 let lastLocalMutation = 0;
 let restoreBlock = null;
@@ -184,7 +185,7 @@ export function clearAuth(notice = null) {
 // 기존 Context API 이름 유지. 실제 서버 로그아웃 또는 Cookie 삭제가 아니다.
 // 사용자 명시 로그인으로 Cookie를 교체하도록 하여 다른 탭의 Cookie 삭제를 방지한다.
 export function clearBrowserAuth(notice = null) {
-  if (loginPromise || refreshPromise || logoutPromise) {
+  if (loginPromise || refreshPromise || logoutPromise || passwordPromise) {
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
   }
   const uncertain =
@@ -226,6 +227,7 @@ export function signIn(email, password) {
   if (loginPromise) return loginPromise;
   if (
     logoutPromise ||
+    passwordPromise ||
     refreshPromise ||
     !["anonymous", "unavailable"].includes(state.status)
   ) {
@@ -266,7 +268,7 @@ async function refreshInsideLock(expectedGeneration, identity) {
 
 function performRefresh() {
   if (refreshPromise) return refreshPromise;
-  if (logoutPromise || loginPromise) {
+  if (logoutPromise || loginPromise || passwordPromise) {
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
   }
   const expectedGeneration = generation;
@@ -307,7 +309,7 @@ export function refreshAuth() {
 }
 
 export function restoreAuth() {
-  if (loginPromise || logoutPromise || state.status === "logoutFailed") {
+  if (loginPromise || logoutPromise || passwordPromise || state.status === "logoutFailed") {
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
   }
   if (state.status === "authenticated") return Promise.resolve(state.user);
@@ -328,6 +330,7 @@ export function signOut(all = false) {
   if (logoutPromise) return logoutPromise;
   if (
     loginPromise ||
+    passwordPromise ||
     !["authenticated", "logoutFailed"].includes(state.status)
   ) {
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
@@ -402,6 +405,51 @@ export function signOut(all = false) {
   // 업무 요청을 즉시 차단한다. 이미 처리된 서버 요청은 취소하지 않는다.
   publish({ status: "signingOut", logoutAllRequested: all });
   return logoutPromise;
+}
+
+// Update only the name; never overwrite memberships or tokens with a stale response.
+export function acceptProfileName(member, expectedGeneration, expectedMemberId) {
+  assertGeneration(expectedGeneration);
+  if (state.status !== "authenticated" || String(state.user?.id) !== String(expectedMemberId) ||
+      String(member?.id) !== String(expectedMemberId) || typeof member?.name !== "string") {
+    throw new Error("AUTH_SESSION_CHANGED");
+  }
+  publish({ user: { ...state.user, name: member.name } });
+}
+
+export function changePassword(currentPassword, newPassword) {
+  if (passwordPromise || loginPromise || logoutPromise || state.status !== "authenticated")
+    return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
+  const identity = currentIdentity();
+  if (!identity) return Promise.reject(new Error("INVALID_SESSION"));
+  const expected = generation;
+  let dispatched = false;
+  passwordPromise = Promise.resolve().then(async () => {
+    if (refreshPromise) await refreshPromise;
+    return withAuthLock(async () => {
+      assertGeneration(expected);
+      if (isAccessTokenExpiring()) await refreshInsideLock(expected, identity);
+      assertGeneration(expected);
+      // Block automatic restoration if the response is lost or the page reloads.
+      setRestoreBlock("reauth");
+      dispatched = true;
+      await authHttp.post("/members/password/change", { currentPassword, newPassword }, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      notifyAuthChange(AUTH_EVENT.LOGOUT_ALL, identity);
+      if (generation === expected) clearAuth("비밀번호가 변경되었습니다. 다시 로그인해 주세요.");
+      return true;
+    });
+  }).catch(error => {
+    if (generation === expected) {
+      const status = error?.response?.status;
+      if (isInvalidSession(error) || (dispatched && (!status || status >= 500))) {
+        clearAuth("비밀번호 변경 결과를 확인할 수 없습니다. 다시 로그인해 주세요.");
+      } else if (dispatched) setRestoreBlock(null);
+    }
+    throw error;
+  }).finally(() => { passwordPromise = null; });
+  return passwordPromise;
 }
 
 export function retryLogout() {

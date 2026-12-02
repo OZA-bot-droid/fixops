@@ -81,6 +81,29 @@ public class AuthController {
         return Api.ok(auth.currentMember(Long.parseLong(user.getName())));
     }
 
+    public record ProfileUpdate(@NotBlank @Size(max = 100) String name) {}
+    public record PasswordChange(@NotBlank @Size(max = 100) String currentPassword,
+                                 @NotBlank @Size(min = 12, max = 100) String newPassword) {}
+
+    @PatchMapping("/me")
+    public Map<String, Object> updateProfile(@Valid @RequestBody ProfileUpdate req, JwtAuthenticationToken user) {
+        Long id = Long.valueOf(user.getName());
+        limiter.check("profile-update", id.toString(), 10, 60);
+        return Api.ok(auth.updateProfile(id, req.name()));
+    }
+
+    @PostMapping("/password/change")
+    public ResponseEntity<Map<String, Object>> changePassword(
+            @Valid @RequestBody PasswordChange req,
+            @CookieValue(name = RefreshCookieSupport.COOKIE_NAME, required = false) String refreshToken,
+            JwtAuthenticationToken user) {
+        requireCookie(refreshToken);
+        Long id = Long.valueOf(user.getName());
+        limiter.check("password-change", id.toString(), 5, 300);
+        auth.changePassword(id, sid(user), refreshToken, req.currentPassword(), req.newPassword());
+        return cleared(Map.of("passwordChanged", true));
+    }
+
     @PostMapping("/clear-cookie")
     public ResponseEntity<Map<String, Object>> clearCookie() {
         // 명시적인 브라우저 쿠키 초기화 API. 서버 세션 종료는 보장하지 않는다.

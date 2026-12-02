@@ -31,7 +31,9 @@ export function normalizeOptions(children, options) {
     }));
     return new Set(rows.map((o) => o.value)).size === rows.length ? rows : null;
   }
-  const nodes = flatten(children);
+  const nodes = flatten(children).filter(
+    (child) => typeof child !== "string" || child.trim() !== "",
+  );
   if (
     nodes.some(
       (n) =>
