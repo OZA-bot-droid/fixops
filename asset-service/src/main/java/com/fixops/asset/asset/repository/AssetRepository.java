@@ -23,4 +23,6 @@ public interface AssetRepository extends JpaRepository<Asset, Long> {
             Long organizationId, Collection<Long> locationIds, Collection<Long> causeLocationIds);
     /** 조직 내 설비가 카테고리를 참조하는지 확인해 사용 중 삭제를 막는다. */
     boolean existsByCategory_IdAndOrganizationId(Long categoryId, Long organizationId);
+    boolean existsByOrganizationIdAndComplexIdAndAssetCode(Long organizationId, Long complexId, String assetCode);
+    boolean existsByOrganizationIdAndComplexIdIsNullAndAssetCode(Long organizationId, String assetCode);
 }

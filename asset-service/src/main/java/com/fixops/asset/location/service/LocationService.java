@@ -45,6 +45,8 @@ public class LocationService {
 
     @Transactional
     public LocationResponse create(LocationCreateRequest request) {
+        validateBusinessRegistrationNumber(request.locationType(), request.parentId(),
+                request.businessRegistrationNumber());
         // 부모가 있으면 동일 조직·단지 내 활성 노드인지 확인한 뒤 문서상 계층 전이도 검사한다.
         Location parent = null;
         if (request.parentId() != null) {
@@ -59,7 +61,8 @@ public class LocationService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "ROOT_LOCATION_TYPE_REQUIRED");
         }
         Location saved = locations.saveAndFlush(new Location(request.organizationId(), request.complexId(), parent,
-                request.locationType(), request.code().trim(), request.name().trim()));
+                request.locationType(), request.code().trim(), request.name().trim(),
+                trimToNull(request.businessRegistrationNumber())));
         return LocationResponse.from(saved);
     }
 
@@ -67,12 +70,18 @@ public class LocationService {
     public LocationResponse update(Long id, Long organizationId, Long complexId,
                                    LocationUpdateRequest request) {
         Location location = findInScope(id, organizationId, complexId);
+        // 기존 클라이언트가 번호 필드를 보내지 않아도 등록 번호가 지워지지 않도록 보존한다.
+        String businessRegistrationNumber = request.businessRegistrationNumber() == null
+                ? location.getBusinessRegistrationNumber() : request.businessRegistrationNumber();
+        validateBusinessRegistrationNumber(location.getLocationType(), location.getParentId(),
+                businessRegistrationNumber);
         if (request.status() == LocationStatus.ACTIVE && !allParentsActive(location)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "INACTIVE_PARENT_LOCATION");
         }
 
         LocationStatus previousStatus = location.getStatus();
-        location.update(request.code().trim(), request.name().trim(), request.status());
+        location.update(request.code().trim(), request.name().trim(), request.status(),
+                trimToNull(businessRegistrationNumber));
 
         // 위치 상태가 바뀌면 하위 위치와 그 위치에 설치된 설비 상태도 함께 처리한다.
         if (previousStatus != request.status()) {
@@ -184,5 +193,19 @@ public class LocationService {
                 ? locations.findByIdAndOrganizationIdAndComplexIdIsNull(id, organizationId)
                 : locations.findByIdAndOrganizationIdAndComplexId(id, organizationId, complexId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND"));
+    }
+
+    private void validateBusinessRegistrationNumber(LocationType type, Long parentId, String number) {
+        boolean factoryRoot = type == LocationType.FACTORY && parentId == null;
+        if (factoryRoot && (number == null || !number.matches("[0-9]{10}"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "FACTORY_BUSINESS_REGISTRATION_NUMBER_REQUIRED");
+        }
+        if (!factoryRoot && number != null && !number.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "FACTORY_BUSINESS_REGISTRATION_NUMBER_ONLY");
+        }
+    }
+
+    private String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

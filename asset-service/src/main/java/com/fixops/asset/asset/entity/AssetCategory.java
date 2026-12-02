@@ -38,18 +38,28 @@ public class AssetCategory {
     @Column(nullable = false, length = 100)
     private String name;
 
+    @NotBlank
+    @Size(max = 12)
+    @Column(nullable = false, length = 12)
+    private String code;
+
     protected AssetCategory() {}
 
-    public AssetCategory(Long organizationId, IndustryType industryType, String name) {
+    public AssetCategory(Long organizationId, IndustryType industryType, String name, String code) {
         this.organizationId = organizationId;
         this.industryType = industryType;
         this.name = name;
+        this.code = code;
     }
 
     public Long getId() { return id; }
     public Long getOrganizationId() { return organizationId; }
     public IndustryType getIndustryType() { return industryType; }
     public String getName() { return name; }
+    public String getCode() { return code; }
 
-    public void rename(String name) { this.name = name; }
+    public void update(String name, String code) {
+        this.name = name;
+        this.code = code;
+    }
 }
