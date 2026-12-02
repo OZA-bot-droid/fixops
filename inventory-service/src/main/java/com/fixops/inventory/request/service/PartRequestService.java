@@ -5,10 +5,12 @@ import com.fixops.inventory.part.entity.PartStatus;
 import com.fixops.inventory.part.exception.DuplicateSkuException;
 import com.fixops.inventory.part.exception.PartInactiveException;
 import com.fixops.inventory.part.exception.PartNotFoundException;
+import com.fixops.inventory.request.dto.PartReactivationRequest;
 import com.fixops.inventory.request.dto.PartRequestCreateRequest;
 import com.fixops.inventory.request.dto.PartRequestImageFile;
 import com.fixops.inventory.request.dto.PartRequestImageInfo;
 import com.fixops.inventory.request.dto.PartRequestResult;
+import com.fixops.inventory.request.exception.PartReactivationConflictException;
 import com.fixops.inventory.request.exception.PartRequestAlreadyDecidedException;
 import com.fixops.inventory.request.exception.PartRequestNotFoundException;
 import java.sql.ResultSet;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.sql.DataSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -122,6 +125,37 @@ public class PartRequestService {
         return attachImages(List.of(saved)).get(0);
     }
 
+    /**
+     * 다시 사용 요청 (TECHNICIAN·ADMIN, 2026-12-02). 사용 중지된 부품을 다시 쓰게 해 달라고 관리자에게 요청한다.
+     *   부품은 바꾸지 않는다. 관리자가 승인할 때 ACTIVE 로 바뀐다 (다시 사용은 관리자만, 2026-12-01 결정)
+     *   - 없거나 다른 조직 부품 → 404
+     *   - 이미 사용 중인 부품 → 409
+     *   - 같은 부품에 처리 전 요청이 이미 있음 → 409 (V7 부분 유일 색인. 동시에 눌러도 한 건만 남는다)
+     */
+    public PartRequestResult requestReactivation(long organizationId, long memberId, PartReactivationRequest r) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT sku, name, category, unit, safety_stock, status FROM part WHERE id = ? AND organization_id = ?",
+                r.partId(), organizationId);
+        if (rows.isEmpty()) {
+            throw new PartNotFoundException(r.partId());
+        }
+        Map<String, Object> p = rows.get(0);
+        if (!"INACTIVE".equals(p.get("status"))) {
+            throw new PartReactivationConflictException("이미 사용 중인 부품입니다.");
+        }
+        try {
+            PartRequestResult created = jdbc.queryForObject(
+                    "INSERT INTO part_request (organization_id, part_id, part_name, sku, category, unit, safety_stock, "
+                            + "quantity, reason, requested_by, request_type) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'REACTIVATE') RETURNING *",
+                    ROW, organizationId, r.partId(), p.get("name"), p.get("sku"), p.get("category"), p.get("unit"),
+                    p.get("safety_stock"), blankToNull(r.reason()), memberId);
+            return attachImages(List.of(created)).get(0);
+        } catch (DuplicateKeyException e) {
+            throw new PartReactivationConflictException("이미 다시 사용 요청을 보냈습니다. 관리자 처리를 기다려 주세요.");
+        }
+    }
+
     /** 첨부 사진 한 장 (TECHNICIAN 은 onlyRequester 에 자기 번호를 넣어 자기 요청만) */
     public PartRequestImageFile image(long organizationId, long requestId, long imageId, Long onlyRequester) {
         return images.load(organizationId, requestId, imageId, onlyRequester);
@@ -161,7 +195,7 @@ public class PartRequestService {
         return new PageResult<>(attachImages(content), page, size, total == null ? 0 : total);
     }
 
-    /** 승인 (ADMIN). 기록만 하고 재고는 바꾸지 않는다 */
+    /** 승인 (ADMIN). 재고는 바꾸지 않는다. 다시 사용 요청(REACTIVATE)이면 같은 트랜잭션에서 부품을 ACTIVE 로 바꾼다 */
     public PartRequestResult approve(long organizationId, long adminId, long requestId) {
         return decide(organizationId, adminId, requestId, "APPROVED", null);
     }
@@ -173,11 +207,19 @@ public class PartRequestService {
 
     private PartRequestResult decide(long organizationId, long adminId, long requestId, String next, String rejectReason) {
         // 확인(REQUESTED 인가)과 변경을 한 문장으로. 바뀐 줄이 없으면 아래에서 이유를 구분한다
-        List<PartRequestResult> updated = jdbc.query(
-                "UPDATE part_request SET status = ?, reject_reason = ?, decided_by = ?, decided_at = now() "
-                        + "WHERE id = ? AND organization_id = ? AND status = 'REQUESTED' RETURNING *",
-                ROW, next, rejectReason, adminId, requestId, organizationId);
-        if (!updated.isEmpty()) {
+        // 다시 사용 승인은 "요청 승인 + 부품 ACTIVE" 를 한 트랜잭션으로 (둘 중 하나만 되는 일이 없게)
+        List<PartRequestResult> updated = tx.execute(status -> {
+            List<PartRequestResult> rows = jdbc.query(
+                    "UPDATE part_request SET status = ?, reject_reason = ?, decided_by = ?, decided_at = now() "
+                            + "WHERE id = ? AND organization_id = ? AND status = 'REQUESTED' RETURNING *",
+                    ROW, next, rejectReason, adminId, requestId, organizationId);
+            if (!rows.isEmpty() && "APPROVED".equals(next) && "REACTIVATE".equals(rows.get(0).requestType())) {
+                jdbc.update("UPDATE part SET status = 'ACTIVE', updated_at = now() WHERE id = ? AND organization_id = ?",
+                        rows.get(0).partId(), organizationId);
+            }
+            return rows;
+        });
+        if (updated != null && !updated.isEmpty()) {
             return attachImages(updated).get(0);
         }
         List<String> current = jdbc.queryForList(
@@ -191,7 +233,7 @@ public class PartRequestService {
     // ---- 도우미 ----
 
     private static final RowMapper<PartRequestResult> ROW = (rs, i) -> new PartRequestResult(
-            rs.getLong("id"), nullableLong(rs, "part_id"), rs.getString("part_name"), rs.getString("sku"),
+            rs.getLong("id"), rs.getString("request_type"), nullableLong(rs, "part_id"), rs.getString("part_name"), rs.getString("sku"),
             rs.getString("category"), rs.getString("unit"), nullableInt(rs, "safety_stock"), rs.getInt("quantity"),
             nullableLong(rs, "work_order_id"), rs.getString("reason"), rs.getString("status"),
             rs.getString("reject_reason"), rs.getLong("requested_by"), nullableLong(rs, "decided_by"),

@@ -5,6 +5,7 @@ import com.fixops.inventory.common.exception.auth.UnauthenticatedException;
 import com.fixops.inventory.part.exception.DuplicateSkuException;
 import com.fixops.inventory.part.exception.PartInactiveException;
 import com.fixops.inventory.part.exception.PartNotFoundException;
+import com.fixops.inventory.request.exception.PartReactivationConflictException;
 import com.fixops.inventory.request.exception.PartRequestAlreadyDecidedException;
 import com.fixops.inventory.request.exception.PartRequestNotFoundException;
 import com.fixops.inventory.stock.exception.ReturnExceedsUsageException;
@@ -119,6 +120,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PartRequestAlreadyDecidedException.class)
     public ResponseEntity<ErrorResponse> handleAlreadyDecided(PartRequestAlreadyDecidedException e) {
         return respond(ErrorCode.INVALID_STATE_TRANSITION, null, e);
+    }
+
+    // 409: 다시 사용 요청을 받을 수 없음 (이미 사용 중 / 처리 전 요청이 이미 있음, 2026-12-02). 이유 문장을 그대로 보여 준다
+    @ExceptionHandler(PartReactivationConflictException.class)
+    public ResponseEntity<ErrorResponse> handleReactivationConflict(PartReactivationConflictException e) {
+        return respond(ErrorCode.INVALID_STATE_TRANSITION.status(), ErrorCode.INVALID_STATE_TRANSITION.name(), e.getMessage(), null, e);
     }
 
     // 409: 진행 중이 아닌 작업에 부품 사용 (D8)
