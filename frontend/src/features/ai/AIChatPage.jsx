@@ -13,6 +13,8 @@ import { Button } from "../../components/ui/index";
 import { useOrganization } from "../member/OrganizationProvider"
 import DocumentManagementModal from "./DocumentManagementModal";
 import { explainError } from "../../api/errors";
+import { createPortal } from "react-dom";
+import ConversationActionModal from "./ConversationActionModal";
 
 function getAIChatErrorMessage(error) {
   const code = error?.response?.data?.error?.code;
@@ -54,7 +56,10 @@ export default function AIChatPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [managingConversation, setManagingConversation] = useState(false);  // 생성 및 삭제 중 화면 버튼 상태에 반영
+  const [conversationMenu, setConversationMenu] = useState(null);
+  const [conversationAction, setConversationAction] = useState(null);
 
+  const conversationMenuRef = useRef(null);
   const messagesRef = useRef(null);
   const textareaRef = useRef(null);
   const sendingRef = useRef(false); // 중복 요청 방지
@@ -178,6 +183,93 @@ export default function AIChatPage() {
       textarea.scrollHeight > 180 ? "auto" : "hidden";
   }, [message]);
 
+  // 조직 또는 단지 변경 시 열려 있던 메뉴를 닫음
+  useEffect(() => {
+    setConversationMenu(null);
+  }, [organizationId, complexId]);
+
+  // 메뉴 닫기 이벤트
+  useEffect(() => {
+    if (!conversationMenu) return;
+
+    function handlePointerDown(event) {
+      if (conversationMenuRef.current?.contains(event.target)) {
+        return;
+      }
+
+      if (event.target.closest("[data-conversation-menu-trigger]")) {
+        return;
+      }
+
+      setConversationMenu(null);
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setConversationMenu(null);
+      }
+    }
+
+    // 화면이 이동하면 기존 위치 정보가 유효하지 않으므로 닫음
+    function handleScroll() {
+      setConversationMenu(null);
+    }
+
+    function handleResize() {
+      setConversationMenu(null);
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [conversationMenu]);
+
+  function toggleConversationMenu(event, conversationId) {
+    if (conversationMenu?.id === conversationId) {
+      setConversationMenu(null);
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    const menuWidth = 160;
+    const menuHeight = 92;
+    const margin = 8;
+    const gap = 6;
+
+    // 오른쪽 공간이 부족하면 왼쪽으로 표시
+    const openLeft =
+      window.innerWidth - rect.right < menuWidth + gap + margin;
+
+    const left = openLeft
+      ? Math.max(margin, rect.left - menuWidth - gap)
+      : rect.right + gap;
+
+    // 버튼의 위쪽을 기준으로 정렬
+    // 화면 아래쪽에서는 메뉴가 잘리지 않도록 보정
+    const top = Math.max(
+      margin,
+      Math.min(
+        rect.top,
+        window.innerHeight - menuHeight - margin,
+      ),
+    );
+
+    setConversationMenu({
+      id: conversationId,
+      top,
+      left,
+    });
+  }
+
   async function startNewChat() {
     if (
       sending ||
@@ -207,64 +299,50 @@ export default function AIChatPage() {
   }
 
   // 삭제 기능과 동일한 상태 잠금 구조를 사용
-  async function handleRenameConversation(conversation) {
-  if (
-    sending ||
-    loadingHistory ||
-    loadingMessages ||
-    managingConversation ||
-    sendingRef.current ||
-    managingRef.current
-  ) {
-    return;
+  async function handleRenameConversation(conversation, title) {
+    if (
+      sendingRef.current ||
+      managingRef.current ||
+      loadingHistory ||
+      loadingMessages
+    ) {
+      throw new Error("다른 작업이 진행 중입니다.");
+    }
+
+    const trimmedTitle = title.trim();
+
+    if (!trimmedTitle || trimmedTitle.length > 200) {
+      throw new Error("대화 이름은 1~200자로 입력해 주세요.");
+    }
+
+    if (trimmedTitle === conversation.title) return;
+
+    managingRef.current = true;
+    setManagingConversation(true);
+
+    try {
+      const updated = await renameConversation({
+        organizationId: Number(organizationId),
+        conversationId: conversation.id,
+        title: trimmedTitle,
+      });
+
+      setConversations((previous) =>
+        previous
+          .map((item) =>
+            item.id === updated.id ? updated : item
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updated_at) -
+              new Date(a.updated_at)
+          )
+      );
+    } finally {
+      managingRef.current = false;
+      setManagingConversation(false);
+    }
   }
-
-  const input = window.prompt(
-    "새로운 채팅방 이름을 입력하세요.",
-    conversation.title,
-  );
-
-  // 취소 버튼을 누른 경우
-  if (input === null) return;
-
-  const title = input.trim();
-
-  if (!title || title.length > 200) {
-    setError("채팅방 이름은 1~200자로 입력해 주세요.");
-    return;
-  }
-
-  if (title === conversation.title) return;
-
-  managingRef.current = true;
-  setManagingConversation(true);
-  setError("");
-
-  try {
-    const updated = await renameConversation({
-      organizationId: Number(organizationId),
-      conversationId: conversation.id,
-      title,
-    });
-
-    setConversations((previous) =>
-      previous
-        .map((item) =>
-          item.id === updated.id ? updated : item
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.updated_at) -
-            new Date(a.updated_at)
-        )
-    );
-  } catch (err) {
-    setError(getAIChatErrorMessage(err));
-  } finally {
-    managingRef.current = false;
-    setManagingConversation(false);
-  }
-}
 
   async function handleDeleteConversation(conversationId) {
     if (
@@ -277,7 +355,6 @@ export default function AIChatPage() {
 
     managingRef.current = true;
     setManagingConversation(true);
-    setError("");
 
     try {
       await deleteConversation({
@@ -295,8 +372,6 @@ export default function AIChatPage() {
         setActiveId(remaining[0]?.id ?? null);
         setMessages([]);
       }
-    } catch (err) {
-      setError(getAIChatErrorMessage(err));
     } finally {
       managingRef.current = false;
       setManagingConversation(false);
@@ -612,6 +687,27 @@ export default function AIChatPage() {
 
   return (
     <section>
+      {conversationAction && (
+        <ConversationActionModal
+          key={`${conversationAction.action}-${conversationAction.conversation.id}`}
+          action={conversationAction.action}
+          conversation={conversationAction.conversation}
+          onClose={() => setConversationAction(null)}
+          onConfirm={(title) => {
+            if (conversationAction.action === "rename") {
+              return handleRenameConversation(
+                conversationAction.conversation,
+                title
+              );
+            }
+
+            return handleDeleteConversation(
+              conversationAction.conversation.id
+            );
+          }}
+        />
+      )}
+
       <PageHeader
         title="AI 점검·채팅센터"
         description="설비 매뉴얼과 과거 점검 이력을 기반으로 AI가 답합니다."
@@ -619,7 +715,7 @@ export default function AIChatPage() {
 
       <div className="grid h-[calc(100dvh-210px)] min-h-[560px] gap-5 lg:grid-cols-[285px_minmax(0,1fr)]">
         {/* 대화 목록 */}
-        <aside className="flex h-full min-h-0 flex-col overflow-y-auto rounded-[14px] border border-fixops-border bg-white p-[14px]">
+        <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-[14px]">
           <div className="flex items-center justify-between gap-2 px-2 py-3">
             <h2 className="text-[17px] font-bold">대화 목록</h2>
 
@@ -637,7 +733,7 @@ export default function AIChatPage() {
             </Button>
           </div>
 
-          <div className="mt-3 flex flex-col gap-3">
+          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1">
             {loadingHistory && (
               <p className="text-sm text-fixops-muted">
                 대화 목록을 불러오는 중...
@@ -681,45 +777,38 @@ export default function AIChatPage() {
                     {conversation.title}
                   </button>
 
-                  <Button variant="ghost" size="sm"
-                    type="button"
-                    disabled={
-                      sending ||
-                      managingConversation ||
-                      loadingHistory ||
-                      loadingMessages
-                    }
-                    onClick={() =>
-                      handleRenameConversation(conversation)
-                    }
-                    aria-label={`${conversation.title} 이름 변경`}
-                  >
-                    수정
-                  </Button>
-
                   <button
                     type="button"
+                    data-conversation-menu-trigger
                     disabled={
                       sending ||
                       managingConversation ||
                       loadingHistory ||
                       loadingMessages
                     }
-                    onClick={() =>
-                      handleDeleteConversation(conversation.id)
-                    }
-                    className="rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                    aria-label={`${conversation.title} 삭제`}
+                    onClick={(event) => {
+                      toggleConversationMenu(event, conversation.id);
+                    }}
+                    aria-label={`${conversation.title} 메뉴`}
+                    aria-haspopup="menu"
+                    aria-expanded={conversationMenu?.id === conversation.id}
+                    className="
+                      flex h-8 w-8 shrink-0 items-center justify-center
+                      rounded-lg text-lg font-bold text-slate-500
+                      transition-colors hover:bg-slate-200
+                      hover:text-slate-800
+                      disabled:cursor-not-allowed disabled:opacity-40
+                    "
                   >
-                    삭제
+                    <span aria-hidden="true">···</span>
                   </button>
                 </div>
               ))}
-          </div>
 
-          <p className="mt-auto px-2 pt-6 text-xs leading-relaxed text-fixops-muted">
-            대화 내역은 서버에 저장되며 다시 로그인해도 유지됩니다.
-          </p>
+            <p className="mt-auto px-2 pt-6 text-xs leading-relaxed text-fixops-muted">
+              대화 내역은 서버에 저장되며 다시 로그인해도 유지됩니다.
+            </p>
+          </div>
         </aside>
 
         {/* 채팅 패널 */}
@@ -857,6 +946,77 @@ export default function AIChatPage() {
           role={activeRole}
         />
       </div>
+
+      {conversationMenu &&
+        createPortal(
+          <div
+            ref={conversationMenuRef}
+            role="menu"
+            aria-label="대화 관리"
+            className="
+              fixed z-[100] w-40 overflow-hidden
+              rounded-xl border border-slate-200
+              bg-white p-1 shadow-lg
+            "
+            style={{
+              top: conversationMenu.top,
+              left: conversationMenu.left,
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="
+                flex w-full items-center rounded-lg
+                px-3 py-2 text-left text-sm
+                text-slate-700 hover:bg-slate-100
+              "
+              onClick={() => {
+                const conversation = conversations.find(
+                  (item) => item.id === conversationMenu.id
+                );
+
+                setConversationMenu(null);
+
+                if (conversation) {
+                  setConversationAction({
+                    action: "rename",
+                    conversation,
+                  });
+                }
+              }}
+            >
+              수정
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="
+                flex w-full items-center rounded-lg
+                px-3 py-2 text-left text-sm
+                text-red-600 hover:bg-red-50
+              "
+              onClick={() => {
+                const conversation = conversations.find(
+                  (item) => item.id === conversationMenu.id
+                );
+
+                setConversationMenu(null);
+
+                if (conversation) {
+                  setConversationAction({
+                    action: "delete",
+                    conversation,
+                  });
+                }
+              }}
+            >
+              삭제
+            </button>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }
