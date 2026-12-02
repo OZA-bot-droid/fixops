@@ -716,7 +716,7 @@ export default function AIChatPage() {
       <div className="grid h-[calc(100dvh-210px)] min-h-[560px] gap-5 lg:grid-cols-[285px_minmax(0,1fr)]">
         {/* 대화 목록 */}
         <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-[14px]">
-          <div className="flex items-center justify-between gap-2 px-2 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-2 px-2 py-3">
             <h2 className="text-[17px] font-bold">대화 목록</h2>
 
             <Button variant="primary" size="sm"
@@ -733,7 +733,7 @@ export default function AIChatPage() {
             </Button>
           </div>
 
-          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1">
+          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-auto pr-1">
             {loadingHistory && (
               <p className="text-sm text-fixops-muted">
                 대화 목록을 불러오는 중...
@@ -746,66 +746,67 @@ export default function AIChatPage() {
               </p>
             )}
 
-            {!loadingHistory &&
-              conversations.map((conversation) => (
-                <div
-                  key={conversation.id}
-                  className={`flex items-center gap-2 rounded-lg p-2 ${
-                    conversation.id === activeId
-                      ? "bg-[#eaf1ff]"
-                      : "bg-fixops-background"
-                  }`}
+            {!loadingHistory && conversations.map((conversation) => (
+              <div
+                key={conversation.id}
+                className={`flex items-center gap-2 rounded-lg p-2 ${
+                  conversation.id === activeId
+                    ? "bg-[#eaf1ff]"
+                    : "bg-fixops-background"
+                }`}
+              >
+                <button
+                  type="button"
+                  disabled={
+                    sending ||
+                    loadingMessages ||
+                    managingConversation
+                  }
+                  onClick={() => {
+                    // 다른 채팅방으로 이동하면 이전 요청 키 제거
+                    if (activeId !== conversation.id) {
+                      retryRequestRef.current = null;
+                    }
+
+                    setActiveId(conversation.id);
+                    setError("");
+                  }}
+                  className="min-w-0 flex-1 truncate text-left text-sm"
                 >
-                  <button
-                    type="button"
-                    disabled={
-                      sending ||
-                      loadingMessages ||
-                      managingConversation
-                    }
-                    onClick={() => {
-                      // 다른 채팅방으로 이동하면 이전 요청 키 제거
-                      if (activeId !== conversation.id) {
-                        retryRequestRef.current = null;
-                      }
+                  {conversation.title}
+                </button>
 
-                      setActiveId(conversation.id);
-                      setError("");
-                    }}
-                    className="min-w-0 flex-1 truncate text-left text-sm"
-                  >
-                    {conversation.title}
-                  </button>
+                <button
+                  type="button"
+                  data-conversation-menu-trigger
+                  disabled={
+                    sending ||
+                    managingConversation ||
+                    loadingHistory ||
+                    loadingMessages
+                  }
+                  onClick={(event) => {
+                    toggleConversationMenu(event, conversation.id);
+                  }}
+                  aria-label={`${conversation.title} 메뉴`}
+                  aria-haspopup="menu"
+                  aria-expanded={conversationMenu?.id === conversation.id}
+                  className="
+                    flex h-8 w-8 shrink-0 items-center justify-center
+                    rounded-lg text-lg font-bold text-slate-500
+                    transition-colors hover:bg-slate-200
+                    hover:text-slate-800
+                    disabled:cursor-not-allowed disabled:opacity-40
+                  "
+                >
+                  <span aria-hidden="true">···</span>
+                </button>
+              </div>
+            ))}
+          </div>
 
-                  <button
-                    type="button"
-                    data-conversation-menu-trigger
-                    disabled={
-                      sending ||
-                      managingConversation ||
-                      loadingHistory ||
-                      loadingMessages
-                    }
-                    onClick={(event) => {
-                      toggleConversationMenu(event, conversation.id);
-                    }}
-                    aria-label={`${conversation.title} 메뉴`}
-                    aria-haspopup="menu"
-                    aria-expanded={conversationMenu?.id === conversation.id}
-                    className="
-                      flex h-8 w-8 shrink-0 items-center justify-center
-                      rounded-lg text-lg font-bold text-slate-500
-                      transition-colors hover:bg-slate-200
-                      hover:text-slate-800
-                      disabled:cursor-not-allowed disabled:opacity-40
-                    "
-                  >
-                    <span aria-hidden="true">···</span>
-                  </button>
-                </div>
-              ))}
-
-            <p className="mt-auto px-2 pt-6 text-xs leading-relaxed text-fixops-muted">
+          <div className="shrink-0 border-t border-fixops-border px-2 pt-4 pb-2">
+            <p className="text-xs leading-relaxed text-fixops-muted">
               대화 내역은 서버에 저장되며 다시 로그인해도 유지됩니다.
             </p>
           </div>
@@ -830,7 +831,7 @@ export default function AIChatPage() {
           {/* 메시지 영역 */}
           <div
             ref={messagesRef}
-            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 py-6"
+            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-auto px-6 py-6"
             role="log"
             aria-label="AI 채팅 메시지"
             aria-live="polite"
@@ -905,32 +906,57 @@ export default function AIChatPage() {
           {/* 입력창 */}
           <form
             onSubmit={handleSubmit}
-            className="mx-4 mb-4 flex shrink-0 items-end gap-2 rounded-[22px] border border-fixops-border bg-fixops-background p-2 shadow-sm sm:mx-6 sm:mb-6"
+            className="
+              mx-4 mb-4 flex shrink-0 items-center gap-2
+              rounded-[22px] border border-fixops-border
+              bg-fixops-background p-2 shadow-sm
+              transition-colors
+              focus-within:border-fixops-primary
+              focus-within:ring-2
+              focus-within:ring-fixops-primary/30
+              sm:mx-6 sm:mb-6
+            "
           >
             <textarea
               ref={textareaRef}
               value={message}
               onChange={(event) => setMessage(event.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={sending}
               maxLength={4000}
               rows={1}
-              placeholder={sending? "전송 중..." : "무엇이든 질문해보세요..."}
+              placeholder="무엇이든 질문해보세요..."
               aria-label="AI에게 질문"
-              aria-busy={sending}
-              className="min-h-[42px] min-w-0 flex-1 resize-none border-0 bg-transparent px-3 py-2.5 text-[14px] leading-6 text-fixops-text outline-none placeholder:text-fixops-muted"
+              className="
+                min-h-[40px] min-w-0 flex-1
+                resize-none !border-0 bg-transparent
+                px-3 py-2 text-[14px] leading-6
+                text-fixops-text placeholder:text-fixops-muted
+                !outline-none !ring-0 shadow-none
+                focus:!border-0
+                focus:!outline-none
+                focus:!ring-0
+                focus:shadow-none
+                focus-visible:!outline-none
+                focus-visible:ring-0
+              "
             />
 
             <button
               type="submit"
               disabled={
                 sending ||
-                managingConversation ||
                 loadingHistory ||
                 loadingMessages ||
                 !message.trim()
               }
-              className="mb-1 shrink-0 rounded-full bg-fixops-primary px-5 py-2 text-xs font-bold text-white hover:bg-fixops-primary-hover"
+              className="
+                flex h-10 shrink-0 items-center justify-center
+                rounded-full bg-fixops-primary px-5
+                text-center text-[13px] font-semibold leading-none
+                text-white transition-colors
+                hover:bg-fixops-primary-hover
+                disabled:cursor-not-allowed disabled:opacity-50
+              "
             >
               {sending ? "전송 중" : "전송"}
             </button>
