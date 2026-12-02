@@ -84,11 +84,11 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
         <div className="flex gap-2">
           {/* 관리자: 중지·다시 사용 둘 다 / 기술자: 중지만 (다시 사용은 관리자) */}
           {(!readOnly || (canDeactivate && !inactive)) && (
-            <Button variant={inactive ? "primary" : "danger"} className="min-h-9 px-4" onClick={() => { setConfirming(true); setNotice(""); }}>
+            <Button variant={inactive ? "primary" : "danger"} size="sm" onClick={() => { setConfirming(true); setNotice(""); }}>
               {inactive ? "다시 사용" : "사용 중지"}
             </Button>
           )}
-          <Button variant="secondary" className="min-h-9 px-4" onClick={onBack}>← 목록으로</Button>
+          <Button variant="secondary" size="sm" onClick={onBack}>← 목록으로</Button>
         </div>
       </div>
       {inactive && (
@@ -107,11 +107,11 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
           <span className="text-fixops-muted">늘어난 합계 <b className="text-fixops-primary">+{totalIn}</b> · 줄어든 합계 <b className="text-fixops-danger">-{totalOut}</b></span>
         </div>
         {!readOnly && <div className="flex gap-2">
-          <Button className="min-h-9 px-4" variant="secondary"
+          <Button size="sm" variant="secondary"
             onClick={() => { setFormMode((m) => (m === "adjust" ? null : "adjust")); setNotice(""); }}>
             {form === "adjust" ? "조정 닫기" : "- 재고 조정"}
           </Button>
-          <Button className="min-h-9 px-4" variant={receiving ? "secondary" : "primary"} disabled={inactive}
+          <Button size="sm" variant={receiving ? "secondary" : "primary"} disabled={inactive}
             title={inactive ? "사용 중지된 부품에는 입고할 수 없습니다" : undefined}
             onClick={() => { setFormMode((m) => (m === "receive" ? null : "receive")); setNotice(""); }}>
             {receiving ? "입고 닫기" : "+ 부품 입고"}
