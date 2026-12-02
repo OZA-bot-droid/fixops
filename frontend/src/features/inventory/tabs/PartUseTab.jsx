@@ -20,7 +20,7 @@ import useLoad, { PAGE_SIZE } from "./useLoad";
  *   사용 내역     ✅ GET /inventory/usages (D12)
  *   요약 카드 4개를 누르면 그 값에 해당하는 목록으로 조회된다
  *     사용 가능 부품 → 부품 표 "사용 가능" / 부족 부품 → 부품 표 "부족"
- *     오늘 사용 → 사용 내역 "오늘" / 최근 사용 → 사용 내역 "전체"
+ *     오늘 사용 → 사용 내역 "오늘" / 비활성 부품 → 부품 목록 "비활성" (2026-12-02, 원래 "최근 사용")
  *
  * TECHNICIAN 은 입고·등록·수정을 할 수 없다 (버튼 자체가 없음, 서버도 403).
  */
@@ -35,11 +35,15 @@ export default function PartUseTab({ onNavigate }) {
   const [returning, setReturning] = useState(null);   // 반납할 사용 기록 (D14)
   const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품   // undefined: 닫힘, null: 부품 미선택으로 열림, 객체: 그 부품으로 열림
   const [notice, setNotice] = useState("");
-  const parts = useLoad((signal) => listParts({ q, status: "ACTIVE", size: 100 }, signal), [q, notice]);
+  // 사용 중 + 사용 중지 부품을 함께 받아서, "비활성" 필터일 때만 중지된 부품을 보여 준다 (2026-12-02)
+  const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
   const usages = useLoad(() => listUsages(), [notice]);
-  const all = parts.data?.content || [];
+  const everything = parts.data?.content || [];
+  const all = everything.filter((p) => p.status !== "INACTIVE");          // 사용 중인 부품 (요약 카드·사용 등록은 이것만)
+  const inactiveParts = everything.filter((p) => p.status === "INACTIVE"); // 사용 중지된 부품
   const isShort = (p) => p.quantity < p.safetyStock;
-  const list = all.filter((p) => filter === "ALL" || (filter === "SHORT" ? isShort(p) : p.quantity > 0));
+  const list = filter === "INACTIVE" ? inactiveParts
+    : all.filter((p) => filter === "ALL" || (filter === "SHORT" ? isShort(p) : p.quantity > 0));
   const lastPage = Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1);
   const shownPage = Math.min(page, lastPage);                         // 필터로 목록이 줄면 마지막 쪽으로
   const pageItems = list.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE);
@@ -89,8 +93,8 @@ export default function PartUseTab({ onNavigate }) {
           onClick={() => pickParts("SHORT")} active={filter === "SHORT"} />
         <StatCard label="오늘 사용" value={`${todayCount}건`}
           onClick={() => pickUsages("TODAY")} active={usageFilter === "TODAY"} />
-        <StatCard label="최근 사용" value={`${allUsages.length}건`}
-          onClick={() => pickUsages("ALL")} active={usageFilter === "ALL"} />
+        <StatCard label="비활성 부품" value={`${inactiveParts.length}종`} tone="text-fixops-muted"
+          onClick={() => pickParts("INACTIVE")} active={filter === "INACTIVE"} />
       </div>
       </>)}
 
@@ -106,15 +110,17 @@ export default function PartUseTab({ onNavigate }) {
             <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="⌕ SKU, 부품명 검색"
               className="h-10 w-full rounded-[9px] sm:w-[220px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
             <Pills value={filter} onChange={(v) => { setFilter(v); setPage(0); }}
-              options={[{ value: "ALL", label: "전체" }, { value: "AVAILABLE", label: "사용 가능" }, { value: "SHORT", label: "부족" }]} />
+              options={[{ value: "ALL", label: "전체" }, { value: "AVAILABLE", label: "사용 가능" }, { value: "SHORT", label: "부족" }, { value: "INACTIVE", label: `비활성 ${inactiveParts.length}` }]} />
           </div>
         </div>
         {parts.error && <Alert tone="error">{parts.error}</Alert>}
         {parts.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-          : pageItems.length ? <PartGrid parts={pageItems} onOpen={setSelected} actions={(p) => actionButtons(p, true)} />
+          : pageItems.length ? <PartGrid parts={pageItems} onOpen={setSelected}
+              actions={(p) => p.status === "INACTIVE"
+                ? <p className="w-full py-1.5 text-center text-[11px] text-fixops-muted">사용 중지 · 눌러서 다시 사용 요청</p>
+                : actionButtons(p, true)} />
           : <p className="p-8 text-center text-fixops-muted">조건에 맞는 부품이 없습니다.</p>}
         {!parts.loading && <Pagination page={shownPage} size={PAGE_SIZE} total={list.length} onChange={goPage} />}
-        <p className="mt-3 text-[12px] text-fixops-muted">카드(사진·정보)를 누르면 그 부품의 재고 변동 이력을 볼 수 있습니다. 재고가 없거나 부족하면 [요청]으로 관리자에게 부품을 요청하세요.</p>
         </>)}
       </Card>
 
@@ -123,14 +129,14 @@ export default function PartUseTab({ onNavigate }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[16px] font-bold">사용 내역</h2>
           <Pills value={usageFilter} onChange={setUsageFilter}
-            options={[{ value: "RECENT", label: "최근 5건" }, { value: "TODAY", label: "오늘" }, { value: "ALL", label: "전체" }]} />
+            options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 5건" }, { value: "ALL", label: "전체" }]} />
         </div>
         <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
           empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
-        <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중(IN_PROGRESS)일 때만 부품을 사용할 수 있습니다.</p>
+        <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
         <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
       </Card>
       </>)}
