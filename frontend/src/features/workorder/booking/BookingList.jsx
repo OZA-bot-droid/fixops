@@ -59,14 +59,17 @@ export function BookingList({ ctx, onOpen, onCreate }) {
   const [status, setStatus] = useState(""),
     [draft, setDraft] = useState(""),
     [page, setPage] = useState(0),
-    [mode, setMode] = useState("list");
+    [mode, setMode] = useState("list"),
+    [sort, setSort] = useState("createdAt,desc");
+
   const params = {
     ...listScope(ctx),
     ...(status ? { status } : {}),
     page,
     size: 10,
-    sort: "startAt,asc",
+    sort,
   };
+
   const q = useQuery(JSON.stringify([ctx.role, params]), async (s) =>
     assertListScope(await bookings.list(ctx.role, params, s), params),
   );
@@ -137,6 +140,24 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 </option>
               ))}
             </Field>
+            <Field
+              label="정렬"
+              as="select"
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="createdAt,desc">최신순</option>
+
+              <option value="createdAt,asc">오래된 순</option>
+
+              <option value="startAt,asc">방문 예정일 빠른 순</option>
+
+              <option value="startAt,desc">방문 예정일 늦은 순</option>
+            </Field>
+
             <Button type="submit">검색</Button>
           </form>
           <QueryState query={q}>

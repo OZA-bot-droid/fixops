@@ -3,17 +3,12 @@ import { Alert, Button, Card } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
 import { ACTIVE } from "../utils/constants";
 import { listScope, assertListScope } from "../utils/queryScope";
-import {
-  todayKST,
-  monthDate,
-  kstInstant,
-  formatTime,
-  rangeDate,
-} from "../utils/dateTime";
+import { todayKST, monthDate, kstInstant } from "../utils/dateTime";
 import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "../components/QueryState";
 import { CalendarTimeView } from "./CalendarTimeView";
-import { calendarRange, moveCalendarDate } from "../utils/calendarUtils";
+import { calendarRange, formatCalendarTitle } from "../utils/calendarUtils";
+import { CalendarDatePicker } from "./CalendarDatePicker";
 
 // 월간 목록은 실제 예약 조회 API로 필요한 모든 페이지를 조회한다. 공휴일 목록 API가 없으므로 별도 달력 공휴일 판정은 하지 않는다.
 export function Calendar({ ctx, onOpen }) {
@@ -30,12 +25,10 @@ export function Calendar({ ctx, onOpen }) {
   const range = calendarRange(anchor, view);
 
   // 캘린더 제목
-  const rangeTitle =
-    view === "month"
-      ? `${month.replace("-", "년 ")}월`
-      : view === "week"
-        ? `${range.start} ~ ${rangeDate(range.end, -1)}`
-        : anchor;
+  const rangeTitle = formatCalendarTitle(anchor, view);
+
+  // 현재 한국 시간 기준 오늘 날짜
+  const today = todayKST();
 
   const next = monthDate(month, 1);
   const days = new Date(
@@ -143,59 +136,70 @@ export function Calendar({ ctx, onOpen }) {
 
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-bold">{rangeTitle}</h2>
+      {/* 캘린더 상단 */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        {/* 날짜 제목 */}
+        <h2 className="min-w-0 flex-1 text-xl font-bold leading-7">
+          {rangeTitle}
+        </h2>
 
-        {/* 조회 모드 선택 */}
-        <div className="flex flex-wrap gap-2">
-          {[
-            ["month", "월"],
-            ["week", "주"],
-            ["day", "일"],
-          ].map(([key, label]) => (
+        {/* 버튼 영역 */}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+          {/* 월 / 주 / 일 보기 선택 */}
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-fixops-border bg-fixops-background p-1">
+            {[
+              ["month", "월"],
+              ["week", "주"],
+              ["day", "일"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={view === key}
+                onClick={() => setView(key)}
+                className={`flex h-8 w-11 shrink-0 items-center justify-center rounded-md text-sm font-semibold ${
+                  view === key
+                    ? "bg-blue-600 text-white"
+                    : "text-fixops-muted hover:bg-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* 날짜 선택 및 새로고침 */}
+          <div className="flex shrink-0 items-center gap-2">
+            {/* 미니 캘린더 */}
+            <CalendarDatePicker value={anchor} onChange={setAnchor} />
+
+            {/* 오늘 */}
             <Button
-              key={key}
               type="button"
-              variant={view === key ? "primary" : "secondary"}
-              aria-pressed={view === key}
-              onClick={() => setView(key)}
+              variant="secondary"
+              className="h-10 whitespace-nowrap"
+              onClick={() => setAnchor(todayKST())}
             >
-              {label}
+              오늘
             </Button>
-          ))}
-        </div>
 
-        {/* 날짜 이동 */}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => setAnchor((d) => moveCalendarDate(d, view, -1))}
-          >
-            이전
-          </Button>
+            {/* 새로고침 */}
+            <Button
+              type="button"
+              variant="secondary"
+              className="h-10 whitespace-nowrap"
+              onClick={() => {
+                q.reload();
 
-          <Button variant="secondary" onClick={() => setAnchor(todayKST())}>
-            오늘
-          </Button>
-
-          <Button
-            variant="secondary"
-            onClick={() => setAnchor((d) => moveCalendarDate(d, view, 1))}
-          >
-            다음
-          </Button>
-
-          <Button
-            variant="secondary"
-            onClick={() => {
-              q.reload();
-              closedQuery.reload();
-            }}
-          >
-            새로고침
-          </Button>
+                closedQuery.reload();
+              }}
+            >
+              새로고침
+            </Button>
+          </div>
         </div>
       </div>
+
       {/* 캘린더 색상 범례 */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-fixops-border p-3 text-xs text-fixops-muted">
         {/* 확정 예약 */}
@@ -272,6 +276,9 @@ export function Calendar({ ctx, onOpen }) {
                     // 1. 날짜 계산
                     const day = `${month}-${String(i + 1).padStart(2, "0")}`;
 
+                    // 오늘 날짜 여부
+                    const isToday = day === today;
+
                     // 요일 확인 (0: 일요일, 6: 토요일)
                     const dayOfWeek = new Date(`${day}T00:00:00Z`).getUTCDay();
 
@@ -305,7 +312,12 @@ export function Calendar({ ctx, onOpen }) {
                     return (
                       <div
                         key={day}
-                        className={`flex h-40 min-w-0 flex-col overflow-hidden rounded-lg border border-fixops-border p-2 ${
+                        aria-current={isToday ? "date" : undefined}
+                        className={`flex h-40 min-w-0 flex-col overflow-hidden rounded-lg border p-2 ${
+                          isToday
+                            ? "border-blue-500 ring-1 ring-inset ring-blue-500"
+                            : "border-fixops-border"
+                        } ${
                           isHoliday
                             ? "bg-red-50"
                             : isClosed
@@ -326,6 +338,13 @@ export function Calendar({ ctx, onOpen }) {
                           >
                             {i + 1}
                           </span>
+
+                          {/* 오늘 날짜 표시 */}
+                          {isToday && (
+                            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              오늘
+                            </span>
+                          )}
 
                           {isHoliday && (
                             <span
