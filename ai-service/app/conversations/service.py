@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
 from app.agent.tools.document_tools import create_document_tools
+from app.agent.tools.inventory_tools import create_inventory_tools
 from app.conversations.access import (
     filter_history_messages,
     get_allowed_document_ids,
@@ -244,7 +245,14 @@ async def send_conversation_message(
             body.message,
             user,
             history,
-            extra_tools=document_tools,
+            extra_tools=[
+                *document_tools,
+                *create_inventory_tools(
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                ),
+            ],
         )
 
         # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
@@ -383,7 +391,14 @@ async def start_conversation_message(
             body.message,
             user,
             [],
-            extra_tools=document_tools,
+            extra_tools=[
+                *document_tools,
+                *create_inventory_tools(
+                    user=user,
+                    complex_id=body.complex_id,
+                    access_token=access_token,
+                ),
+            ],
         )
 
         # 4. 짧은 DB 트랜잭션에서 최종 저장

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import jwt
 
-from app.core.config import PROJECT_ROOT, get_settings
+from app.core.config import get_settings
 
 
 class JWTConfigurationError(Exception):
@@ -22,12 +22,9 @@ def verify_access_token(token: str) -> dict:
         raise JWTConfigurationError("JWT verification configuration is incomplete")
 
     try:
-        public_key_path = Path(settings.jwt_public_key_path)
-
-        if not public_key_path.is_absolute():
-            public_key_path = PROJECT_ROOT / public_key_path
-
-        public_key = public_key_path.read_bytes()
+        public_key = Path(
+            settings.jwt_public_key_path
+        ).read_bytes()
     except OSError as exc:
         raise JWTConfigurationError(
             "JWT public key file could not be loaded"

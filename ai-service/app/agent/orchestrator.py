@@ -213,11 +213,20 @@ def build_system_message(
         "사용자 승인 없이 업무 데이터를 변경하지 마세요.",
     ]
 
+    instructions.append("현재 재고는 이번 요청의 성공한 Inventory Tool 결과로만 답하세요. 조회할 수 없거나 오류가 반환되면 그 사실을 알리고 수량을 추측하지 마세요.")
+
     if user.role in ("ADMIN", "TECHNICIAN"):
         if "search_facility_manuals" in available_tool_names:
             instructions.append(
                 "PDF 내용 검색에는 search_facility_manuals를 사용하세요."
             )
+
+        if "search_parts" in available_tool_names:
+            instructions.append("부품명이나 SKU 검색에는 search_parts를 사용하세요.")
+        if "get_part_stock" in available_tool_names:
+            instructions.append("부품 ID가 있으면 get_part_stock으로 실제 재고를 확인하세요.")
+        if "get_low_stock_parts" in available_tool_names:
+            instructions.append("안전재고 미만 품목은 get_low_stock_parts로 확인하세요.")
 
         # ADMIN 전용 문서 목록 조회
         if (
