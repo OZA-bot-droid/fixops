@@ -73,6 +73,12 @@ info:
       - 부품 요청의 안전 재고: 등록된 부품이면 "변경 제안"으로 저장하고 부품은 바꾸지 않는다. 관리자가 입고할 때 확인 후 PATCH 로 바꾼다.
       - 개발용 가짜 WorkOrder(FakeWorkOrderClient) 삭제 (WorkOrder 병합).
 
+    2026-12-03 결정 사항
+      - 부품 요청 입고 완료: 입고(POST /inventory/receipts)에 partRequestId 를 주면 같은 트랜잭션에서 요청에
+        received_at·received_movement_id 를 남긴다 (V8). 화면은 [입고 등록 →] 대신 "입고 완료"를 보여 준다.
+        같은 요청으로 두 번 입고하면 409 INVALID_STATE_TRANSITION (입고도 되지 않음).
+      - WorkOrder 호출에서 X-Member-Id 헤더 삭제. JWT(Authorization)만 전달한다.
+
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
       2. docs/04 에 없는 오류 코드 추가 요청: DUPLICATE_SKU, PART_INACTIVE, WORK_ORDER_NOT_IN_PROGRESS,
@@ -437,6 +443,7 @@ paths:
           description: |
             IDEMPOTENCY_KEY_REUSE : 같은 operationKey 로 다른 내용(부품·수량)을 보냄.
             PART_INACTIVE         : 비활성 부품에는 입고할 수 없음.
+            INVALID_STATE_TRANSITION : partRequestId 의 요청으로 입고할 수 없음 (이미 입고, 승인 전, 다른 부품. 2026-12-03). 이유는 error.message.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
@@ -1084,6 +1091,14 @@ components:
         quantity: { type: integer, minimum: 1 }
         operationKey: { type: string, minLength: 8, maxLength: 100 }
         note: { type: string, maxLength: 200, description: 입고 메모. stock_movement.note 에 저장 }
+        partRequestId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            2026-12-03. 승인된 부품 요청으로 입고할 때 그 요청 번호 (선택).
+            같은 트랜잭션에서 요청에 입고 완료(receivedAt)를 남긴다. 새 부품 요청이면 요청의 partId 도 이 부품으로 채운다.
+            승인된 일반 요청(STOCK)이 아니거나, 이미 입고했거나, 다른 부품이면 409 INVALID_STATE_TRANSITION 이고 입고도 되지 않는다.
 
     UsageRequest:
       type: object
@@ -1231,6 +1246,7 @@ components:
         decidedBy: { type: [integer, 'null'], format: int64 }
         requestedAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time, description: '이 요청으로 입고를 등록한 시각. 없으면 아직 입고 전 (2026-12-03)' }
         images:
           type: array
           description: 첨부 사진 정보 (내용은 GET .../images/{imageId})
