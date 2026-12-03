@@ -14,6 +14,7 @@ public record LocationResponse(
         LocationType locationType,
         String code,
         String name,
+        String businessRegistrationNumber,
         LocationStatus status,
         Instant createdAt,
         Instant updatedAt) {
@@ -21,6 +22,6 @@ public record LocationResponse(
     public static LocationResponse from(Location location) {
         return new LocationResponse(location.getId(), location.getOrganizationId(), location.getComplexId(),
                 location.getParentId(), location.getLocationType(), location.getCode(), location.getName(),
-                location.getStatus(), location.getCreatedAt(), location.getUpdatedAt());
+                location.getBusinessRegistrationNumber(), location.getStatus(), location.getCreatedAt(), location.getUpdatedAt());
     }
 }

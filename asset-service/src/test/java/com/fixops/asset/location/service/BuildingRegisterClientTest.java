@@ -28,11 +28,16 @@ class BuildingRegisterClientTest {
         assertTrue(BuildingRegisterClient.residential(commercial).isEmpty());
         assertEquals(NON_RESIDENTIAL_CANDIDATE,BuildingRegisterClient.classify(row("아파트 상가","101","101호")).type());
     }
-    @Test void ambiguousOrMissingCodesRequireReview(){
-        for(var r:java.util.List.of(row("오피스텔","101","101호"),row("아파트","","301호"),row("아파트 A동","A","301호"))){
+    @Test void ambiguousBuildingCodesRequireReviewAndMissingBuildingUsesVirtualLocation(){
+        for(var r:java.util.List.of(row("오피스텔","101","101호"),row("아파트 A동","A","301호"))){
             assertEquals(REVIEW_REQUIRED,BuildingRegisterClient.classify(r).type());
             assertTrue(BuildingRegisterClient.residential(r).isEmpty());
         }
+        var withoutBuilding=row("아파트","","301호");
+        var virtualUnit=BuildingRegisterClient.residential(withoutBuilding).orElseThrow();
+        assertEquals(RESIDENTIAL_CANDIDATE,BuildingRegisterClient.classify(withoutBuilding).type());
+        assertTrue(virtualUnit.virtualBuilding());
+        assertEquals(BuildingRegisterClient.NO_DONG_CODE,virtualUnit.buildingNo());
     }
     @Test void requiresExactParcel(){
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->new BuildingRegisterClient.Parcel("11680","10100","0","0000","0000"));
