@@ -51,6 +51,7 @@ class Settings(BaseSettings):
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
+    mcp_service_key: str = Field(default="")
 
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
