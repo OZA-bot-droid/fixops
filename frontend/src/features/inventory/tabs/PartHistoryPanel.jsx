@@ -4,6 +4,7 @@ import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, rec
 import { Delta, MovementBadge, Pills, StockBadge, Table, formatTime } from "../inventoryUi";
 import { PartImage } from "../inventoryImages";
 import useLoad from "./useLoad";
+import MovementCsvButton from "./MovementCsvButton";
 
 /**
  * 부품 하나의 재고 변동 이력 (부품·재고 목록에서 SKU 또는 부품명을 누르면 열림)
@@ -34,7 +35,8 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
   const totalOut = rows.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
   const [status, setStatus] = useState(part.status);         // 사용 중지·다시 사용 후 바뀐 상태를 바로 보여 주기 위해
   const [confirming, setConfirming] = useState(false);        // 사용 중지·다시 사용 확인 창
-  const [askingReactivate, setAskingReactivate] = useState(false);   // 다시 사용 요청 창 (기술자)
+  const [askingReactivate, setAskingReactivate] = useState(false);
+  const [csvError, setCsvError] = useState("");   // CSV 내려받기 실패·잘림 문구   // 다시 사용 요청 창 (기술자)
   const inactive = status === "INACTIVE";
   const current = { ...part, quantity, status };
 
@@ -133,10 +135,14 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       {receiving && <ReceiveForm partId={part.id} onDone={handleReceived} />}
       {form === "adjust" && <AdjustForm partId={part.id} current={quantity} onDone={handleAdjusted} />}
 
-      <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <Pills value={type} onChange={setType}
           options={[{ value: "ALL", label: "전체" }, { value: "RECEIPT", label: "입고" }, { value: "USAGE", label: "사용" }, { value: "STOCK_RETURN", label: "반납" }, { value: "ADJUSTMENT", label: "조정" }]} />
+        {/* 이 부품의 이력(지금 고른 구분) 전부를 CSV 로 (2026-12-03). 기술자도 자기 화면의 부품 이력은 받을 수 있다 */}
+        <MovementCsvButton type={type} partId={part.id} fileHint={part.sku} disabled={loading || rows.length === 0}
+          onError={setCsvError} className="sm:ml-auto" />
       </div>
+      {csvError && <div className="mb-3"><Alert tone="error">{csvError}</Alert></div>}
       {error && <Alert tone="error">{error}</Alert>}
       {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
         : <Table columns={columns} rows={rows} rowKey={(m) => m.movementId} empty="변동 이력이 없습니다." />}
