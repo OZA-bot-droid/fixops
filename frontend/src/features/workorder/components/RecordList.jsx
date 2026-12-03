@@ -53,8 +53,17 @@ const orderColumns = (ctx) => [
 ];
 export function RecordList({ kind, ctx, onOpen, onCreate }) {
   const { role } = ctx;
-  const mine = role === "USER" || role === "TECHNICIAN";
+
+  // 현재 신고 목록인지 작업지시 목록인지 구분
   const report = kind === "report";
+
+  // 기술자 신고 접수 목록 여부
+  const technicianReport = role === "TECHNICIAN" && report;
+
+  // 일반 사용자는 본인 신고,
+  // 기술자는 본인 작업지시만 mine 처리
+  const mine = role === "USER" || (role === "TECHNICIAN" && !report);
+
   const [draft, setDraft] = useState({
     title: "",
     status: "",
@@ -67,7 +76,17 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
   const [searchError, setSearchError] = useState("");
   const [filter, setFilter] = useState({});
   const [page, setPage] = useState(0);
-  const params = { ...listScope(ctx), ...filter, page, size: 10 };
+  const params = {
+    ...listScope(ctx),
+    ...filter,
+
+    // 기술자 신고 목록은 접수 상태로 고정
+    ...(technicianReport ? { status: "REPORTED" } : {}),
+
+    page,
+    size: 10,
+  };
+
   const query = useQuery(JSON.stringify([kind, role, params]), async (signal) =>
     assertListScope(
       await (report
@@ -149,9 +168,11 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold">
             {report
-              ? mine
-                ? "내 신고"
-                : "신고 목록"
+              ? technicianReport
+                ? "접수 가능한 신고"
+                : mine
+                  ? "내 신고"
+                  : "신고 목록"
               : mine
                 ? "내 배정 작업"
                 : "작업지시 목록"}
@@ -175,6 +196,14 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
             )}
           </div>
         </div>
+
+        {technicianReport && (
+          <Alert>
+            아직 담당자가 지정되지 않은 신고를 확인할 수 있습니다. 신고 상세에서
+            작업지시를 생성하면 본인에게 자동 배정됩니다.
+          </Alert>
+        )}
+
         <form
           className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
           onSubmit={search}
@@ -185,21 +214,35 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
             onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))}
             placeholder="제목 검색"
           />
-          <Field
-            label="상태"
-            as="select"
-            value={draft.status}
-            onChange={(e) =>
-              setDraft((v) => ({ ...v, status: e.target.value }))
-            }
-          >
-            <option value="">전체 상태</option>
-            {WORK_STATES.map((s) => (
-              <option key={s} value={s}>
-                {labels[s]}
-              </option>
-            ))}
-          </Field>
+
+          {technicianReport ? (
+            <Field
+              label="상태"
+              value="미접수"
+              disabled
+              className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+            />
+          ) : (
+            <Field
+              label="상태"
+              as="select"
+              value={draft.status}
+              onChange={(e) =>
+                setDraft((v) => ({
+                  ...v,
+                  status: e.target.value,
+                }))
+              }
+            >
+              <option value="">전체 상태</option>
+
+              {WORK_STATES.map((s) => (
+                <option key={s} value={s}>
+                  {labels[s]}
+                </option>
+              ))}
+            </Field>
+          )}
 
           {/* 관리자 및 기술자 장소 이름 검색 */}
           {["ADMIN", "TECHNICIAN"].includes(role) && (

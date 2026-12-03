@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../../components/layout/AppLayout";
 import { useScope } from "./hooks/useScope";
-import { ScopeText } from "./components/ScopeText";
 import { Tabs } from "./components/Tabs";
 import { RecordList } from "./components/RecordList";
 import { RecordForm } from "./components/RecordForm";
@@ -57,7 +56,9 @@ function WorkOrderContent({ base }) {
     ctx.role === "USER"
       ? "report"
       : ctx.role === "TECHNICIAN"
-        ? "order"
+        ? params.get("tab") === "report"
+          ? "report"
+          : "order"
         : params.get("tab") === "order"
           ? "order"
           : "report";
@@ -72,30 +73,36 @@ function WorkOrderContent({ base }) {
           ctx.role === "USER"
             ? "내 신고"
             : ctx.role === "TECHNICIAN"
-              ? "내 배정 작업"
+              ? "작업 관리"
               : "작업 관리"
         }
         description={
           ctx.role === "USER"
             ? "시설 고장 및 불편 사항을 신고하고 처리 현황을 확인합니다."
             : ctx.role === "TECHNICIAN"
-              ? "배정된 작업지시를 확인하고 작업 진행 상태를 관리합니다."
+              ? "접수 가능한 신고를 확인하고 담당 작업을 관리합니다."
               : "시설 신고, 작업지시 및 진행 상태를 관리합니다."
         }
       />
-      <div className="mb-5">
-        <ScopeText {...ctx} />
-      </div>
-      {ctx.role === "ADMIN" && (
+
+      {["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
         <Tabs
-          items={[
-            ["report", "신고 관리"],
-            ["order", "작업지시 관리"],
-          ]}
+          items={
+            ctx.role === "TECHNICIAN"
+              ? [
+                  ["report", "신고 접수"],
+                  ["order", "내 배정 작업"],
+                ]
+              : [
+                  ["report", "신고 관리"],
+                  ["order", "작업지시 관리"],
+                ]
+          }
           value={kind}
           onChange={(k) => setParams({ tab: k })}
         />
       )}
+
       {!id && needsResidentScope && (
         <ResidentScopeField
           residentUnits={resident.residentUnits}

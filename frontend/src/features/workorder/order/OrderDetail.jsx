@@ -196,7 +196,19 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       ? "기술자 배정 / 재배정"
                       : `작업 상태 변경 · ${labels[action]}`
                   }
-                  description="현재 작업지시 버전을 기준으로 변경합니다. 재배정·취소 시 활성 예약에 영향을 줄 수 있습니다."
+                  description={
+                    action === "assign"
+                      ? w.assignedTo
+                        ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
+                        : "작업을 수행할 담당 기술자를 지정합니다."
+                      : action === "IN_PROGRESS"
+                        ? "배정된 작업을 시작하고 진행 중 상태로 변경합니다."
+                        : action === "COMPLETED"
+                          ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
+                          : action === "CANCELLED"
+                            ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
+                            : "작업지시 상태를 변경합니다."
+                  }
                   onClose={() => {
                     setAction(null);
                     q.reload();

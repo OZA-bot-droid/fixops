@@ -4,7 +4,6 @@ import { reports } from "../api/reportApi";
 import { orders } from "../api/workOrderApi";
 import { PRIORITIES, labels } from "../utils/constants";
 import { ActionModal } from "./ActionModal";
-import { ScopeText } from "./ScopeText";
 import { Info } from "./Info";
 import { LocationField } from "./LocationField";
 import { positive, inScope, sameId } from "../utils/ids";
@@ -17,6 +16,9 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
     conversion = mode === "convert",
     followUp = mode === "followUp",
     isReport = mode === "newReport" || editing;
+
+  // 기술자 신고 직접 접수 여부
+  const technicianAccept = conversion && ctx.role === "TECHNICIAN";
 
   // 세대 ID
   const [loc, setLoc] = useState(
@@ -41,17 +43,54 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         editing
           ? "신고 수정"
           : conversion
-            ? "신고 기반 작업지시 생성"
+            ? technicianAccept
+              ? "신고 접수 및 작업지시 생성"
+              : "신고 기반 작업지시 생성"
             : followUp
               ? "후속 작업지시 등록"
               : isReport
                 ? "신고 등록"
                 : "작업지시 등록"
       }
+      // 모달 기능 설명 추가
+      description={
+        editing
+          ? "등록한 신고의 제목과 내용을 수정합니다."
+          : conversion
+            ? technicianAccept
+              ? "신고 내용을 확인하여 작업지시를 생성합니다. 생성된 작업은 본인에게 자동 배정됩니다."
+              : "접수된 신고를 기반으로 작업지시를 생성합니다."
+            : followUp
+              ? "완료 또는 취소된 작업과 연관된 후속 작업지시를 생성합니다."
+              : isReport
+                ? "시설 고장이나 불편 사항을 신고합니다."
+                : "시설 유지보수에 필요한 신규 작업지시를 등록합니다."
+      }
       onClose={onClose}
       onSuccess={onSuccess}
       build={(f) => {
+        // 기술자는 신고 기반 작업지시만 생성 가능
+        if (ctx.role === "TECHNICIAN" && (!conversion || !item?.id)) {
+          throw new Error(
+            "기술자는 신고 접수를 통해서만 작업지시를 생성할 수 있습니다.",
+          );
+        }
+
+        // 신고 접수 가능 상태 검증
+        if (
+          conversion &&
+          (!item ||
+            item.status !== "REPORTED" ||
+            item.workOrderId != null ||
+            !inScope(item, ctx.scope))
+        ) {
+          throw new Error(
+            "접수 가능한 신고가 아닙니다. 최신 신고 정보를 확인해 주세요.",
+          );
+        }
+
         const title = String(f.get("title") ?? "").trim();
+
         if (!title || title.length > 200)
           throw new Error("제목을 1~200자로 입력해 주세요.");
         const locationId = positive(loc);
@@ -154,7 +193,6 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
             : orders.create(body)
       }
     >
-      <ScopeText {...ctx} />
       {conversion ? (
         <Info
           items={[
@@ -223,6 +261,17 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
       />
       {!isReport && (
         <>
+          {/* 기술자 직접 접수 시 본인 자동 배정 */}
+          {technicianAccept && (
+            <Field
+              label="담당 기술자"
+              value="본인 자동 배정"
+              disabled
+              className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+              hint="작업지시 생성과 동시에 본인에게 배정됩니다."
+            />
+          )}
+
           <Field
             label="우선순위"
             name="priority"
