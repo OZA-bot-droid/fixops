@@ -130,6 +130,8 @@ const MOVEMENT_TYPES = {
   STOCK_RETURN: ["반납", "bg-emerald-50 text-emerald-700"],
   ADJUSTMENT: ["조정", "bg-slate-100 text-slate-600"],
 };
+/** 원장 구분 → 한글 (CSV 등 글자로만 필요할 때) */
+export const movementLabel = (type) => MOVEMENT_TYPES[type]?.[0] || type;
 export function MovementBadge({ type }) {
   const [label, tone] = MOVEMENT_TYPES[type] || [type, "bg-slate-100 text-slate-600"];
   return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${tone}`}>{label}</span>;
@@ -148,6 +150,40 @@ export function RequestBadge({ status }) {
   const [label, tone] = REQUEST_STATUS[status] || [status, "bg-slate-100 text-slate-600"];
   return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${tone}`}>{label}</span>;
 }
+
+/**
+ * CSV 파일 만들어 내려받기 (2026-12-03, 재고 변동 이력)
+ *   - 맨 앞에 BOM(\uFEFF): 엑셀이 한글을 깨뜨리지 않고 UTF-8 로 읽게 한다
+ *   - 쉼표·따옴표·줄바꿈이 들어 있는 칸은 "..." 로 감싸고, 안의 " 는 "" 로 바꾼다 (CSV 규칙)
+ *   - 글자 칸이 = + - @ 로 시작하면 앞에 ' 를 붙인다: 엑셀이 수식으로 실행하지 않게 (CSV 수식 주입 방지)
+ *     숫자 칸(변동 -3 등)은 숫자 그대로 둔다
+ */
+export function downloadCsv(fileName, headers, rows) {
+  const cell = (v) => {
+    if (v == null) return "";
+    if (typeof v === "number") return String(v);
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const text = [headers, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** 2026-12-03 14:05:09 (CSV 용, 내 컴퓨터 시각) */
+export const formatDateTime = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
 
 export const formatTime = (iso) =>
   iso ? new Date(iso).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";

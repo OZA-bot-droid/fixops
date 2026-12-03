@@ -130,10 +130,29 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0
     total: res.totalElements,
     items: res.content.map((m) => ({
       movementId: m.movementId, partId: m.partId, partName: `${m.sku} · ${m.partName}`, type: m.movementType,
+      sku: m.sku, name: m.partName, workOrderId: m.workOrderId ?? null, actorId: m.actorId ?? null, rawNote: m.note || "",   // CSV 내려받기용 (따로 칸)
       delta: m.quantityDelta, remaining: m.balanceAfter, actor: m.actorId ? `회원 #${m.actorId}` : "—",
       note: m.note || (m.workOrderId ? `WO-${m.workOrderId}` : ""), occurredAt: m.occurredAt,
     })),
   };
+}
+
+/**
+ * 재고 변동 이력 전부 (CSV 내려받기용, 2026-12-03). 지금 화면의 조건(구분·검색·부품) 그대로 모든 쪽을 받는다.
+ *   서버는 한 번에 100건까지라 100건씩 차례로 받는다. 너무 많으면(max) 거기서 멈추고 잘렸다고 알려 준다.
+ *   onProgress(받은 수, 전체 수): 화면에 "내려받는 중 120/350" 을 보여 주기 위해
+ */
+export async function listAllMovements({ type = "ALL", q = "", partId } = {}, { max = 10000, onProgress, signal } = {}) {
+  const items = [];
+  let total = 0;
+  for (let page = 0; ; page += 1) {
+    const res = await listMovementsPage({ type, q, partId, page, size: 100 }, signal);
+    total = res.total;
+    items.push(...res.items);
+    onProgress?.(items.length, total);
+    if (res.items.length < 100 || items.length >= total || items.length >= max) break;
+  }
+  return { items: items.slice(0, max), total, truncated: total > max };
 }
 
 // ---------------------------------------------------------------------------
