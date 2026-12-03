@@ -238,7 +238,8 @@ public class PartRequestService {
             nullableLong(rs, "work_order_id"), rs.getString("reason"), rs.getString("status"),
             rs.getString("reject_reason"), rs.getLong("requested_by"), nullableLong(rs, "decided_by"),
             toInstant(rs.getObject("requested_at", OffsetDateTime.class)),
-            toInstant(rs.getObject("decided_at", OffsetDateTime.class)), List.of());
+            toInstant(rs.getObject("decided_at", OffsetDateTime.class)),
+            toInstant(rs.getObject("received_at", OffsetDateTime.class)), List.of());
 
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {

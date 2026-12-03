@@ -4,6 +4,7 @@ import com.fixops.inventory.stock.dto.ReceiptRequest;
 import com.fixops.inventory.stock.dto.StockChangeResult;
 import com.fixops.inventory.stock.dto.UsageRequest;
 import com.fixops.inventory.stock.dto.UsageResult;
+import com.fixops.inventory.request.exception.PartRequestReceiptConflictException;
 import com.fixops.inventory.stock.client.WorkOrderCaller;
 import com.fixops.inventory.stock.client.WorkOrderClient;
 import com.fixops.inventory.stock.client.WorkOrderInfo;
@@ -105,8 +106,9 @@ public class StockService {
 
             // 5) 원장 기록. 같은 키를 다른 부품에 동시에 쓰면 잠금이 서로 달라 2)를 둘 다 통과할 수 있다.
             //    그때는 DB 의 UNIQUE(organization_id, operation_key) 가 막고, 그 오류를 409 로 바꾼다.
+            StockChangeResult created;
             try {
-                return jdbc.queryForObject(
+                created = jdbc.queryForObject(
                         "INSERT INTO stock_movement (organization_id, part_id, movement_type, quantity_delta, "
                                 + "operation_key, created_by, note) VALUES (?, ?, 'RECEIPT', ?, ?, ?, ?) "
                                 + "RETURNING id, created_at",
@@ -119,6 +121,21 @@ public class StockService {
             } catch (DuplicateKeyException e) {
                 throw new IdempotencyKeyReuseException("operationKey already used: " + operationKey);
             }
+
+            // 6) 부품 요청으로 입고했으면 그 요청에 "입고 완료"를 남긴다 (2026-12-03). 같은 트랜잭션이라 둘 다 되거나 둘 다 안 된다.
+            //    승인된 일반 요청(STOCK)이고, 아직 입고 전이고, 같은 부품일 때만 (새 부품 요청은 part_id 가 비어 있어 지금 부품으로 채운다)
+            //    조건이 안 맞으면 409 → 입고도 취소된다 (같은 요청으로 두 번 입고하는 것을 막는다)
+            if (r.partRequestId() != null) {
+                int linked = jdbc.update(
+                        "UPDATE part_request SET received_movement_id = ?, received_at = now(), part_id = COALESCE(part_id, ?) "
+                                + "WHERE id = ? AND organization_id = ? AND status = 'APPROVED' AND request_type = 'STOCK' "
+                                + "AND received_movement_id IS NULL AND (part_id IS NULL OR part_id = ?)",
+                        created.movementId(), partId, r.partRequestId(), organizationId, partId);
+                if (linked == 0) {
+                    throw new PartRequestReceiptConflictException(r.partRequestId());
+                }
+            }
+            return created;
         });
     }
 

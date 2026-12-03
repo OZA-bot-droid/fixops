@@ -6,6 +6,7 @@ import com.fixops.inventory.part.exception.DuplicateSkuException;
 import com.fixops.inventory.part.exception.PartInactiveException;
 import com.fixops.inventory.part.exception.PartNotFoundException;
 import com.fixops.inventory.request.exception.PartReactivationConflictException;
+import com.fixops.inventory.request.exception.PartRequestReceiptConflictException;
 import com.fixops.inventory.request.exception.PartRequestAlreadyDecidedException;
 import com.fixops.inventory.request.exception.PartRequestNotFoundException;
 import com.fixops.inventory.stock.exception.ReturnExceedsUsageException;
@@ -125,6 +126,12 @@ public class GlobalExceptionHandler {
     // 409: 다시 사용 요청을 받을 수 없음 (이미 사용 중 / 처리 전 요청이 이미 있음, 2026-12-02). 이유 문장을 그대로 보여 준다
     @ExceptionHandler(PartReactivationConflictException.class)
     public ResponseEntity<ErrorResponse> handleReactivationConflict(PartReactivationConflictException e) {
+        return respond(ErrorCode.INVALID_STATE_TRANSITION.status(), ErrorCode.INVALID_STATE_TRANSITION.name(), e.getMessage(), null, e);
+    }
+
+    // 409: 부품 요청으로 입고할 수 없음 (이미 입고했거나, 승인 전이거나, 다른 부품, 2026-12-03). 입고도 되지 않는다
+    @ExceptionHandler(PartRequestReceiptConflictException.class)
+    public ResponseEntity<ErrorResponse> handleRequestReceiptConflict(PartRequestReceiptConflictException e) {
         return respond(ErrorCode.INVALID_STATE_TRANSITION.status(), ErrorCode.INVALID_STATE_TRANSITION.name(), e.getMessage(), null, e);
     }
 

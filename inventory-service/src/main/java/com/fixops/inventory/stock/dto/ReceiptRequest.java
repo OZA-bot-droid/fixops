@@ -12,9 +12,13 @@ import jakarta.validation.constraints.Size;
  *
  * operationKey 는 화면이 입고 화면을 열 때 만들고, 재시도할 때 같은 값을 다시 보낸다.
  * Idempotency-Key 헤더와 같은 값이어야 한다 (D7 결정, Controller 에서 확인).
+ *
+ * partRequestId (선택, 2026-12-03): 승인된 부품 요청으로 입고할 때 그 요청 번호.
+ *   입고와 같은 트랜잭션에서 요청에 "입고 완료"를 기록한다 (part_request.received_at).
  */
 public record ReceiptRequest(
         @NotNull @Positive Long partId,
         @NotNull @Min(1) Integer quantity,
         @NotBlank @Size(min = 8, max = 100) String operationKey,
-        @Size(max = 200) String note) {}
+        @Size(max = 200) String note,
+        @Positive Long partRequestId) {}
