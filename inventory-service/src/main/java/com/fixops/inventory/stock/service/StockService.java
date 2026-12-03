@@ -194,7 +194,7 @@ public class StockService {
 
         // 3) 작업 확인
         //    authorization: 사용자가 보낸 JWT 를 WorkOrder 에 그대로 전달한다 (D11, "누가 묻는지")
-        WorkOrderCaller caller = new WorkOrderCaller(authorization, member.memberId());
+        WorkOrderCaller caller = new WorkOrderCaller(authorization);
         WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, r.workOrderId(), caller)
                 .orElseThrow(() -> new WorkOrderNotFoundException(r.workOrderId()));
         if (workOrder.organizationId() != organizationId) {
