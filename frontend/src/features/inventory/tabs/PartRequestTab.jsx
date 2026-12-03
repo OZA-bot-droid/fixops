@@ -73,7 +73,7 @@ export default function PartRequestTab({ prefill }) {
     { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
 
   return (

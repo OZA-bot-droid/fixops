@@ -66,8 +66,9 @@ export async function fetchPartImage(partId, signal) {
 }
 
 /** 입고 (POST /inventory/receipts). ADMIN */
-export async function receiveStock({ partId, quantity, note }, key) {
-  return unwrap(await api.post("/inventory/receipts", { partId, quantity, note: note || undefined, operationKey: key }, idem(key)));
+//   partRequestId: 승인된 부품 요청으로 입고할 때 그 요청 번호 (요청에 "입고 완료"가 남는다, 2026-12-03)
+export async function receiveStock({ partId, quantity, note, partRequestId }, key) {
+  return unwrap(await api.post("/inventory/receipts", { partId, quantity, note: note || undefined, operationKey: key, partRequestId: partRequestId || undefined }, idem(key)));
 }
 
 /** 반납 (POST /inventory/returns, D14). 그 사용을 기록한 본인만. 재고 +, 원장 STOCK_RETURN */
@@ -148,7 +149,7 @@ const toRequestView = (r) => ({
   workOrderId: r.workOrderId,
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
   status: r.status, rejectReason: r.rejectReason, requester: `회원 #${r.requestedBy}`,
-  requestedAt: r.requestedAt, decidedAt: r.decidedAt,
+  requestedAt: r.requestedAt, decidedAt: r.decidedAt, receivedAt: r.receivedAt || null,   // receivedAt: 이 요청으로 입고한 시각
   images: r.images || [],   // 첨부 사진 정보 (내용은 fetchPartRequestImage 로 따로)
 });
 

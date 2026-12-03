@@ -63,6 +63,7 @@ function NewPartForm({ onDone, prefill }) {
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const fromRequest = !!(prefill && !prefill.partId && prefill.image);
+  const [requestDone, setRequestDone] = useState(false);   // 요청에서 온 입고를 이미 마쳤으면 다음 저장부터는 요청과 연결하지 않는다
   usePrefillRequestImage(prefill && !prefill.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
@@ -73,7 +74,10 @@ function NewPartForm({ onDone, prefill }) {
     try {
       const part = await createPart({ sku: form.sku.trim(), name: form.name.trim(), category: form.category || undefined, unit: form.unit || undefined, safetyStock: Number(form.safetyStock) || 0 }, keys.part, images[0]);
       const qty = Number(form.initialQuantity) || 0;
-      if (qty > 0) await receiveStock({ partId: part.id, quantity: qty, note: "최초 입고" }, keys.receipt);
+      // 미등록 부품 요청에서 왔으면 그 요청에 "입고 완료"를 남긴다 (입고 수량이 있을 때만)
+      const partRequestId = prefill && !prefill.partId && !requestDone ? prefill.requestId : undefined;
+      if (qty > 0) await receiveStock({ partId: part.id, quantity: qty, note: "최초 입고", partRequestId }, keys.receipt);
+      if (qty > 0 && partRequestId) setRequestDone(true);
       onDone(`${part.sku} · ${part.name} 을(를) 등록했습니다${qty > 0 ? ` (입고 ${qty})` : ""}.`);
       setForm(empty);
       setImages([]);
@@ -121,6 +125,9 @@ function ExistingReceiptForm({ onDone, prefill }) {
   const safetyValue = form.safetyStock ?? selected?.safetyStock ?? "";
   const safetyChanged = selected != null && form.safetyStock !== null && form.safetyStock !== "" && Number(form.safetyStock) !== selected.safetyStock;
   const fromRequest = !!(prefill?.partId && prefill.image);
+  const [requestDone, setRequestDone] = useState(false);   // 요청에서 온 입고를 이미 마쳤으면 다음 입고부터는 요청과 연결하지 않는다
+  // 요청한 그 부품을 입고할 때만 요청과 연결한다 (다른 부품으로 바꾸면 일반 입고)
+  const partRequestId = prefill?.partId && !requestDone && String(prefill.partId) === form.partId ? prefill.requestId : undefined;
   usePrefillRequestImage(prefill?.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
@@ -139,7 +146,8 @@ function ExistingReceiptForm({ onDone, prefill }) {
       if (safetyChanged) await updatePart(partId, { safetyStock: Number(form.safetyStock) });
       const done = [];
       if (qty > 0) {
-        const r = await receiveStock({ partId, quantity: qty, note: form.note }, key);
+        const r = await receiveStock({ partId, quantity: qty, note: form.note, partRequestId }, key);
+        if (partRequestId) setRequestDone(true);
         done.push(`입고했습니다. 현재 재고 ${r.remainingQuantity}`);
       }
       if (safetyChanged) done.push(`안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)}`);

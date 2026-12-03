@@ -58,14 +58,18 @@ export default function PartRequestAdminTab({ onNavigate }) {
     ) },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
           <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : "승인"}</Button>
           <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
         </>}
-        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && (
+        {/* 이 요청으로 입고를 마쳤으면 [입고 등록 →] 대신 "입고 완료" (서버 기록 receivedAt, 2026-12-03) */}
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && r.receivedAt && (
+          <Button size="sm" variant="secondary" disabled title={`입고 완료 ${formatTime(r.receivedAt)}`}>입고 완료 ✓</Button>
+        )}
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !r.receivedAt && (
           <Button size="sm" variant="secondary"
             onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
               // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다
