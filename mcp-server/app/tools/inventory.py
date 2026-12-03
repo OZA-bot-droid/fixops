@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import os
 import uuid
+import hmac
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
 import httpx
-from pydantic import Field
-
+from mcp.server.mcpserver import Context
+from pydantic import Field, ValidationError
+from app.core.config import get_settings
+from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
 # Inventory 주소. compose 에서는 http://inventory:8084, 내 컴퓨터에서 따로 띄우면 http://localhost:8084
 INVENTORY_URL = os.getenv("INVENTORY_SERVICE_URL", "http://localhost:8084").rstrip("/")
 # Inventory 가 이 시간 안에 답하지 않으면 DEPENDENCY_UNAVAILABLE(재시도 가능)로 돌려준다
@@ -37,28 +40,33 @@ MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: tru
 # 사용자 정보 (위임 컨텍스트)
 # ======================================================================
 
-def _delegated_headers() -> dict[str, str] | None:
-    """Inventory 에 "누가 묻는지"(회원·역할·단지)를 알리는 헤더를 만든다.
+def _delegated_headers(ctx: Context) -> tuple[dict[str, str], dict[str, int]] | None:
+    """검증된 AI Service 요청의 토큰 및 조직 범위를 Inventory로 전달한다."""
+    incoming = ctx.headers or {}
+    service_key = get_settings().mcp_service_key
+    supplied_key = incoming.get("x-fixops-mcp-key", "")
+    bearer = incoming.get("authorization", "")
+    organization_id = incoming.get("x-organization-id", "")
+    complex_id = incoming.get("x-complex-id", "")
 
-    ⏳ 미정 — 빈 자리. 서비스 신원 + 위임 컨텍스트를 어떤 형식으로 넘길지(위임 JWT? 서명된 헤더?)는
-       팀장님(MCP 보안 담당)·하진철님과 정한 뒤 이 함수 하나만 채운다. 도구 3개는 고치지 않는다.
+    if (len(service_key.encode("utf-8")) < 43
+            or not hmac.compare_digest(service_key.encode("utf-8"), supplied_key.encode("utf-8"))):
+        return None
+    if not bearer.startswith("Bearer ") or not bearer[7:].strip():
+        return None
+    try:
+        org = int(organization_id)
+        complex_value = int(complex_id) if complex_id else None
+    except (ValueError, TypeError):
+        return None
+    if org <= 0 or (complex_value is not None and complex_value <= 0):
+        return None
 
-    채울 때 함께 넘겨야 하는 것 (2026-11-27 Inventory 인증 변경, Asset 과 같은 방식):
-      1) 헤더  Authorization: Bearer <사용자를 대신하는 JWT>
-      2) 쿼리  ?organizationId=<조직>  (+ BUILDING 조직이면 &complexId=<단지>)
-         → Inventory 는 이 둘을 Member(/internal/authorization/check)에 보내 "이 사람이 이 조직의 ADMIN/TECHNICIAN 인지" 확인한다.
-           organizationId 가 없으면 400, 토큰이 없으면 401 이다.
-      그래서 헤더만으로는 부족하다. 조직·단지 번호도 도구 입력이 아니라 위임 컨텍스트에서 꺼내
-      _call() 의 params 에 합쳐야 한다 (예: 이 함수가 headers 와 scope 를 함께 돌려주게 바꾸기).
-      예전 방식(X-Member-Id, X-User-Role, X-Org-Id 헤더)은 Inventory 가 더 이상 읽지 않는다.
-
-    지금은 항상 None 을 돌려준다 → 모든 도구가 UNAUTHENTICATED 로 거부한다.
-    "정보가 없으니 아무 단지로 일단 조회"는 절대 하지 않는다 (남의 단지 재고가 보일 수 있다).
-
-    주의: 회원·역할·단지 값을 도구 입력에서 받지 않는다 (docs/05: 도구 입력을 권한의 근거로 쓰지 않음).
-          AI 가 "3번 단지 재고"라고 해도 단지 번호를 바꿀 길이 없게 하기 위해서다.
-    """
-    return None
+    params = {"organizationId": org}
+    if complex_value is not None:
+        params["complexId"] = complex_value
+    # JWT 유효성·권한은 원본 Inventory/Member가 최종 검증한다.
+    return {"Authorization": bearer}, params
 
 
 # ======================================================================
@@ -67,18 +75,21 @@ def _delegated_headers() -> dict[str, str] | None:
 
 def get_part_stock(
     partId: Annotated[int, Field(ge=1, description="부품 번호")],
+    ctx: Context,
 ) -> dict[str, Any]:
     """부품 하나의 현재 재고 수량과 안전재고를 조회한다. 부품 번호를 알 때 쓴다.
 
     결과의 belowSafetyStock 이 true 면 안전재고보다 적게 남은 것이다.
     """
     # ⏳ 원본 GET /api/inventory/parts/{partId} 는 팀장님 승인 대기 (승인되지 않으면 이 도구를 뺀다)
-    result = _call("get_part_stock", f"/inventory/parts/{partId}", params=None)
+    result = _call("get_part_stock", f"/inventory/parts/{partId}", params=None, ctx=ctx, response_model=PartStockResponse)
     if not result["ok"]:
         return result
     p, body = result["data"], result["body"]
     item, cut = _part(p, ["sku", "name", "quantity", "unit", "safetyStock", "status"])
-    item["belowSafetyStock"] = p.get("quantity", 0) < p.get("safetyStock", 0)
+    if p["id"] != partId:
+        return _error("get_part_stock", "DEPENDENCY_UNAVAILABLE", False, None)
+    item["belowSafetyStock"] = p["quantity"] < p["safetyStock"]
     data = {"partId": p.get("id"), **item}
     if cut:
         data["truncated"] = True
@@ -87,10 +98,11 @@ def get_part_stock(
 
 def get_low_stock_parts(
     limit: Annotated[int, Field(ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
+    *, ctx: Context,
 ) -> dict[str, Any]:
     """안전재고보다 적게 남은 부품을 수량이 적은 순서로 조회한다. 발주가 필요한 부품을 찾을 때 쓴다."""
     result = _call("get_low_stock_parts", "/inventory/parts",
-                   params={"lowStockOnly": "true", "size": limit, "sort": "quantity,asc"})
+                   params={"lowStockOnly": "true", "size": limit, "sort": "quantity,asc"}, ctx=ctx, response_model=LowStockPageResponse)
     if not result["ok"]:
         return result
     return _ok(_list(result["data"], ["sku", "name", "quantity", "safetyStock", "unit"]),
@@ -100,13 +112,14 @@ def get_low_stock_parts(
 def search_parts(
     query: Annotated[str, Field(min_length=1, max_length=100, description="SKU 또는 부품 이름의 일부")],
     limit: Annotated[int, Field(ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
+    *, ctx: Context,
 ) -> dict[str, Any]:
     """SKU 또는 이름으로 부품을 찾고 현재 수량을 함께 보여 준다. 부품 번호를 모를 때 먼저 쓴다.
 
     사용 중(ACTIVE)인 부품만 찾는다.
     """
     # status 를 보내지 않으면 Inventory 기본값 ACTIVE (설계서: 비활성 부품은 AI 응답에 나오지 않음)
-    result = _call("search_parts", "/inventory/parts", params={"q": query, "size": limit})
+    result = _call("search_parts", "/inventory/parts", params={"q": query, "size": limit}, ctx=ctx, response_model=PartPageResponse)
     if not result["ok"]:
         return result
     return _ok(_list(result["data"], ["sku", "name", "quantity", "unit", "status"]),
@@ -132,18 +145,23 @@ _ERROR_MAP: dict[int, tuple[str, bool]] = {
     401: ("UNAUTHENTICATED", False),
     403: ("ORG_ACCESS_DENIED", False),
     404: ("RESOURCE_NOT_FOUND", False),
+    429: ("RATE_LIMITED", True),
     503: ("DEPENDENCY_UNAVAILABLE", True),
 }
 
 
-def _call(tool_name: str, path: str, params: dict[str, Any] | None) -> dict[str, Any]:
+def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx: Context, response_model: type) -> dict[str, Any]:
     """Inventory 를 부르고, 성공이면 {ok: True, data, body}, 실패면 도구 오류를 돌려준다."""
-    headers = _delegated_headers()
-    if headers is None:
-        # 누가 묻는지 모르면 부르지 않는다 (빈 자리 상태)
+    delegated = _delegated_headers(ctx)
+    if delegated is None:
         return _error(tool_name, "UNAUTHENTICATED", retryable=False, trace_id=None)
+    headers, scope_params = delegated
+    request_params = {**(params or {}), **scope_params}
     try:
-        res = httpx.get(INVENTORY_URL + path, params=params, headers=headers, timeout=TIMEOUT)
+        res = httpx.get(
+            INVENTORY_URL + path, params=request_params, headers=headers,
+            timeout=TIMEOUT, follow_redirects=False,
+        )
     except httpx.TimeoutException:
         return _error(tool_name, "DEPENDENCY_UNAVAILABLE", retryable=True, trace_id=None)
     except httpx.HTTPError:
@@ -152,7 +170,11 @@ def _call(tool_name: str, path: str, params: dict[str, Any] | None) -> dict[str,
 
     body = _json(res)
     if res.status_code == 200 and body.get("success") is True:
-        return {"ok": True, "data": body.get("data") or {}, "body": body}
+        try:
+            data = response_model.model_validate(body.get("data")).model_dump()
+        except ValidationError:
+            return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+        return {"ok": True, "data": data, "body": body}
 
     code, retryable = _ERROR_MAP.get(res.status_code, ("DEPENDENCY_UNAVAILABLE", res.status_code >= 500))
     return _error(tool_name, code, retryable=retryable, trace_id=body.get("traceId"))
