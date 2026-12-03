@@ -72,7 +72,7 @@ def get_part_stock(
 
     결과의 belowSafetyStock 이 true 면 안전재고보다 적게 남은 것이다.
     """
-    # ⏳ 원본 GET /api/inventory/parts/{partId} 는 팀장님 승인 대기 (승인되지 않으면 이 도구를 뺀다)
+    # 원본 GET /api/inventory/parts/{partId} (D12 팀장 승인 완료)
     result = _call("get_part_stock", f"/inventory/parts/{partId}", params=None)
     if not result["ok"]:
         return result

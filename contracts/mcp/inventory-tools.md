@@ -65,7 +65,7 @@
 }
 ```
 
-**원본:** `GET /api/inventory/parts/{partId}` — **신규 필요** (`docs/04` 필수 목록에 없음, 아래 5장 참고)
+**원본:** `GET /api/inventory/parts/{partId}` — D12 팀장 승인 완료 (`docs/04` 필수 목록에는 아직 없음)
 
 ## 3. get_low_stock_parts
 
@@ -146,6 +146,8 @@ SKU 또는 이름으로 부품을 찾는다.
 
 | Inventory REST | Tool 오류 코드 | retryable |
 |---|---|---|
+| 400 `INVALID_INPUT` | `INVALID_INPUT` | false |
+| 401 `UNAUTHENTICATED` (위임 정보 없음 포함) | `UNAUTHENTICATED` | false |
 | 403 `ORG_ACCESS_DENIED` | `ORG_ACCESS_DENIED` | false |
 | 404 `RESOURCE_NOT_FOUND` | `RESOURCE_NOT_FOUND` | false |
 | 503 `DEPENDENCY_UNAVAILABLE` | `DEPENDENCY_UNAVAILABLE` | true |
@@ -155,9 +157,18 @@ SKU 또는 이름으로 부품을 찾는다.
 
 ## 6. 미결 항목
 
-1. **`GET /api/inventory/parts/{partId}` 신규 추가** — `get_part_stock`에 필요한데 `docs/04` 필수 API 목록에는 컬렉션 경로(`GET/POST /api/inventory/parts`)만 있다. D9에 구현은 해 두었고(PartController, inventory.yaml에 "승인 대기" 표시) **팀장 승인 필요**. 승인되지 않으면 API와 `get_part_stock` 도구를 함께 뺀다.
+1. ~~`GET /api/inventory/parts/{partId}` 신규 추가~~ (D12 팀장 승인 완료) — `get_part_stock`의 원본. `docs/04` 필수 API 목록 반영은 팀장님께 요청해 둔 상태.
 2. **MCP Server와 Inventory 사이의 인증 방식** — 서비스 신원 + 사용자 위임 컨텍스트를 어떤 형식으로 전달할지 (팀장·하진철 협의). 코드에서는 `_delegated_headers()` 한 곳이 빈 자리로 남아 있고, 정해지기 전까지 모든 도구가 `UNAUTHENTICATED`로 거부한다.
    - **2026-11-27 Inventory 인증 변경 (Asset 방식)**: Inventory는 이제 `Authorization: Bearer <JWT>` 헤더와 `?organizationId=`(BUILDING이면 `&complexId=`) 쿼리를 **둘 다** 받아 Member `/internal/authorization/check`로 확인한다. 예전 `X-Member-Id`·`X-User-Role`·`X-Org-Id` 헤더는 읽지 않는다.
    - 따라서 빈 자리를 채울 때는 헤더뿐 아니라 **조직·단지 번호도 위임 컨텍스트에서 꺼내 쿼리에 붙여야** 한다. 이 값들은 여전히 Tool 입력에 두지 않는다(1장 원칙).
 3. ~~MCP SDK 미확정~~ (D9 확정) — `mcp` 2.x(`mcp-server/pyproject.toml`). 구현은 `mcp-server/app/tools/inventory.py`, 등록은 `register(mcp)`. `server.py` 연결은 하진철님과 맞춘 뒤에 한다.
-4. **`visibility` 값 집합** — 현재 `ORG` 하나만 쓴다. 다른 서비스가 다른 값을 쓰면 맞춘다.
+4. **`visibility` 값 집합** — 현재 `ORG` 하나만 쓴다. 병합된 Asset 도구(`mcp-server/app/tools/asset.py`)는 `organization` / `complex`를 쓴다. 등록 전에 하진철님과 한 가지로 맞춘다 (Inventory 는 조직 단위라 `organization` 이 자연스러움).
+
+### 등록 전에 하진철님 공용 코드와 맞출 것 (2026-12-03 확인)
+
+`mcp-server`에 공용 실행 코드가 병합되었다. `inventory.py`는 그보다 먼저 만들어서 아래가 다르다. 위임 방식(2번)을 정해 `server.py`에 등록할 때 함께 맞춘다.
+
+5. **성공 응답 모양** — 공용 `ToolSuccess`(`app/schemas/tool_result.py`)는 `{ok, data, toolName, traceId}`이고 다른 칸을 허용하지 않는다(`extra="forbid"`). 이 문서와 `inventory.py`는 `{ok, data, meta}`다. Asset 도구처럼 메타(`sourceService`, `resourceId`, `checkedAt`, `visibility`)를 `data` 안으로 옮기고 `toolName`, `traceId`를 붙인다. 실패 응답은 이미 같은 모양(`docs/05` 7장).
+6. **HTTP 호출 방식** — `inventory.py`는 `httpx.get`(동기)이다. 공용 클라이언트(`app/clients/http_client.py`)와 Asset 도구는 `async`다. 동기 호출은 서버가 그동안 다른 요청을 처리하지 못하게 할 수 있으므로 `async def` + `httpx.AsyncClient`(또는 공용 클라이언트)로 바꾼다.
+7. **위임 정보 형식** — Asset 도구는 `DelegatedAssetContext(access_token, organization_id, complex_id)`를 받는다. `_delegated_headers()`도 같은 모양의 값을 받아 `Authorization` 헤더와 `organizationId`·`complexId` 쿼리를 만들도록 맞춘다.
+8. **오류 변환** — 공용 `map_http_error`는 400·401·403·404·429·5xx만 다루고 그 밖의 코드는 예외를 낸다. Inventory 조회 API는 409를 내지 않으므로 공용 함수를 그대로 써도 된다.
