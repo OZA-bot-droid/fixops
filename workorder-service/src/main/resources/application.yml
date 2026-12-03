@@ -49,7 +49,7 @@ booking:
   # 방문 시간 정책
   time-zone: "Asia/Seoul"
   business-start-time: "09:00"
-  business-end-time: "20:00"
+  business-end-time: "18:00"
   slot-interval-minutes: 30
   minimum-duration-minutes: 30
   maximum-duration-minutes: 480

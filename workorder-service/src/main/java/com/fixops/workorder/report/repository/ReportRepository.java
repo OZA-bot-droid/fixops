@@ -101,6 +101,36 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
             Pageable pageable
     );
 
+
+    // 기술자용 미접수 신고 목록 조회
+    @Query("""
+            SELECT r
+            FROM Report r
+            WHERE r.organizationId = :organizationId
+              AND (
+                  (:complexId IS NULL AND r.complexId IS NULL)
+                  OR r.complexId = :complexId
+              )
+              AND (
+                  :locationId IS NULL
+                  OR r.locationId = :locationId
+              )
+              AND r.status = :status
+              AND r.workOrderId IS NULL
+              AND (
+                  :keyword = ''
+                  OR LOWER(r.title) LIKE
+                     LOWER(CONCAT('%', :keyword, '%'))
+              )
+            """)
+    Page<Report> findAvailableReports(
+            @Param("organizationId") Long organizationId,
+            @Param("complexId") Long complexId,
+            @Param("locationId") Long locationId,
+            @Param("status") ReportStatus status,
+            @Param("keyword") String keyword,
+            Pageable pageable);
+
     // =======================================
     // SELECT FOR UPDATE 사용
 

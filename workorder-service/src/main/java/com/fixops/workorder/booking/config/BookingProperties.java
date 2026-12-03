@@ -61,7 +61,7 @@ public class BookingProperties { // 예약 정책 설정값 관리
 
     // 업무 종료 시각
     @NotNull
-    private LocalTime businessEndTime = LocalTime.of(20, 0);
+    private LocalTime businessEndTime = LocalTime.of(18, 0);
 
 
     // 후보 생성 간격

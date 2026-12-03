@@ -13,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
+import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.report.domain.ReportStatus;
+
 
 @Component
 @RequiredArgsConstructor
@@ -41,6 +44,29 @@ public class ReportAuthorization {
         return requireAdmin(bearer, report.getOrganizationId(), report.getComplexId());
     }
 
+    // 관리자 및 기술자 신고 목록 조회 권한
+    public AuthorizationDecision requireStaffRead(String bearer, Long organizationId, Long complexId) {
+
+        return authorizationService.requireStaff(bearer, organizationId, complexId);
+    }
+
+
+    // 관리자 및 기술자 신고 상세 조회 권한
+    public AuthorizationDecision requireStaffRead(String bearer, Report report) {
+
+        AuthorizationDecision decision = requireStaffRead(bearer, report.getOrganizationId(), report.getComplexId());
+
+        // 기술자는 아직 접수되지 않은 신고만 조회 가능
+        if (decision.role() == MemberRole.TECHNICIAN) {
+
+            if (report.getStatus() != ReportStatus.REPORTED || report.getWorkOrderId() != null) {
+
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            }
+        }
+
+        return decision;
+    }
 
     // 본인 신고 접근 권한
     public AuthorizationDecision requireOwner(String bearer, Report report) {

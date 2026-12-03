@@ -59,7 +59,7 @@ public class ReportController {
         return ResponseEntity.ok(ApiResponse.success(reportService.cancelReport(reportId, bearer)));
     }
 
-    // 관리자 - 조직 전체 및 필터별 신고 목록 조회
+    // 관리자 및 기술자 - 신고 목록 조회
     @GetMapping("/report")
     public ResponseEntity<?> getAdminReports(@RequestHeader(value = "Authorization", required = false) String bearer, @RequestParam Long organizationId,
                                              @RequestParam(required = false) Long complexId, @RequestParam(required = false) Long locationId,
@@ -68,7 +68,7 @@ public class ReportController {
         return ResponseEntity.ok(ApiResponse.success(reportService.getAdminReports(bearer, organizationId, complexId, locationId, title, status, page, size)));
     }
 
-    // 관리자 - 신고 상세 조회
+    // 관리자 및 기술자 - 신고 상세 조회
     @GetMapping("/report/{reportId}")
     public ResponseEntity<ApiResponse<ReportResponseDTO>> getAdminReportDetail(@PathVariable Long reportId, @RequestHeader(value = "Authorization", required = false) String bearer) {
         return ResponseEntity.ok(ApiResponse.success(reportService.getAdminReportDetail(reportId, bearer)));
