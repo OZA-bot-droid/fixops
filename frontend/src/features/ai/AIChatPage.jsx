@@ -98,7 +98,6 @@ export default function AIChatPage() {
         if (cancelled) return;
 
         setConversations(data);
-        setActiveId(data[0]?.id ?? null);
       } catch (err) {
         if (!cancelled) {
           setError(explainError(err));
@@ -483,8 +482,11 @@ export default function AIChatPage() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    return sendMessage(message);
+  }
 
-    const text = message.trim();
+  async function sendMessage(content, failedMessageId = null) {
+    const text = content.trim();
 
     if (
       !text ||
@@ -554,10 +556,20 @@ export default function AIChatPage() {
     setStreamContent("");
     setSending(true);
     setError("");
-    setMessage("");
 
-    // 사용자 질문 즉시 표시
-    setMessages((previous) => [...previous, pendingMessage]);
+    if (failedMessageId === null) {
+      setMessage("");
+    }
+
+    // 일반 전송은 새 메시지를 추가
+    // 재전송은 기존 실패 메시지를 임시 메시지로 교체
+    setMessages((previous) =>
+      failedMessageId === null
+        ? [...previous, pendingMessage]
+        : previous.map((item) =>
+            item.id === failedMessageId ? pendingMessage : item,
+          ),
+    );
 
     // 기존 대화면 기존 ID 사용,
     // 새 대화면 아래에서 생성된 ID로 변경
@@ -864,62 +876,67 @@ export default function AIChatPage() {
                 </p>
               )}
 
-              {!loadingHistory &&
-                conversations.map((conversation) => (
-                  <div
-                    key={conversation.id}
-                    className={`flex items-center gap-2 rounded-lg p-2 ${
-                      conversation.id === activeId
-                        ? "bg-[#eaf1ff]"
-                        : "bg-fixops-background"
-                    }`}
+              {!loadingHistory && conversations.map((conversation) => (
+                <div
+                  key={conversation.id}
+                  className={`flex items-center rounded-lg ${
+                    conversation.id === activeId
+                      ? "bg-[#eaf1ff]"
+                      : "bg-fixops-background hover:bg-[#eaf1ff]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={
+                      sending || loadingMessages || managingConversation
+                    }
+                    onClick={() => {
+                      // 다른 채팅방으로 이동하면 이전 요청 키 제거
+                      if (activeId !== conversation.id) {
+                        retryRequestRef.current = null;
+                      }
+
+                      setActiveId(conversation.id);
+                      setError("");
+                    }}
+                    className="
+                      min-h-12 min-w-0 flex-1 cursor-pointer
+                      truncate rounded-lg px-2 py-2
+                      text-left text-sm
+                      disabled:cursor-not-allowed
+                    "
                   >
-                    <button
-                      type="button"
-                      disabled={
-                        sending || loadingMessages || managingConversation
-                      }
-                      onClick={() => {
-                        // 다른 채팅방으로 이동하면 이전 요청 키 제거
-                        if (activeId !== conversation.id) {
-                          retryRequestRef.current = null;
-                        }
+                    {conversation.title}
+                  </button>
 
-                        setActiveId(conversation.id);
-                        setError("");
-                      }}
-                      className="min-w-0 flex-1 truncate text-left text-sm"
-                    >
-                      {conversation.title}
-                    </button>
-
-                    <button
-                      type="button"
-                      data-conversation-menu-trigger
-                      disabled={
-                        sending ||
-                        managingConversation ||
-                        loadingHistory ||
-                        loadingMessages
-                      }
-                      onClick={(event) => {
-                        toggleConversationMenu(event, conversation.id);
-                      }}
-                      aria-label={`${conversation.title} 메뉴`}
-                      aria-haspopup="menu"
-                      aria-expanded={conversationMenu?.id === conversation.id}
-                      className="
-                      flex h-8 w-8 shrink-0 items-center justify-center
+                  <button
+                    type="button"
+                    data-conversation-menu-trigger
+                    disabled={
+                      sending ||
+                      managingConversation ||
+                      loadingHistory ||
+                      loadingMessages
+                    }
+                    onClick={(event) => {
+                      toggleConversationMenu(event, conversation.id);
+                    }}
+                    aria-label={`${conversation.title} 메뉴`}
+                    aria-haspopup="menu"
+                    aria-expanded={conversationMenu?.id === conversation.id}
+                    className="
+                      mr-2 flex h-8 w-8 shrink-0 cursor-pointer
+                      items-center justify-center
                       rounded-lg text-lg font-bold text-slate-500
                       transition-colors hover:bg-slate-200
                       hover:text-slate-800
                       disabled:cursor-not-allowed disabled:opacity-40
                     "
-                    >
-                      <span aria-hidden="true">···</span>
-                    </button>
-                  </div>
-                ))}
+                  >
+                    <span aria-hidden="true">···</span>
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -988,26 +1005,26 @@ export default function AIChatPage() {
                   <div>{item.content}</div>
 
                   {item.failed && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <span className="text-xs text-red-600">전송 실패</span>
-
-                      <button
-                        type="button"
-                        disabled={sending}
-                        onClick={() => {
-                          setMessage(item.content);
-
-                          setMessages((previous) =>
-                            previous.filter((entry) => entry.id !== item.id),
-                          );
-
-                          textareaRef.current?.focus();
-                        }}
-                        className="text-xs font-semibold text-fixops-primary underline"
-                      >
-                        다시 작성
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        sending ||
+                        managingConversation ||
+                        loadingHistory ||
+                        loadingMessages
+                      }
+                      onClick={() => sendMessage(item.content, item.id)}
+                      className="
+                        inline-flex cursor-pointer items-center
+                        rounded-md border border-fixops-border
+                        bg-white px-2.5 py-1 mt-2
+                        text-xs font-semibold text-fixops-primary
+                        transition-colors hover:bg-fixops-background
+                        disabled:cursor-not-allowed
+                      "
+                    >
+                      다시 전송
+                    </button>
                   )}
 
                   {item.role === "assistant" && (
@@ -1122,76 +1139,75 @@ export default function AIChatPage() {
         />
       </div>
 
-      {conversationMenu &&
-        createPortal(
-          <div
-            ref={conversationMenuRef}
-            role="menu"
-            aria-label="대화 관리"
+      {conversationMenu && createPortal(
+        <div
+          ref={conversationMenuRef}
+          role="menu"
+          aria-label="대화 관리"
+          className="
+            fixed z-[100] w-40 overflow-hidden
+            rounded-xl border border-slate-200
+            bg-white p-1 shadow-lg
+          "
+          style={{
+            top: conversationMenu.top,
+            left: conversationMenu.left,
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
             className="
-              fixed z-[100] w-40 overflow-hidden
-              rounded-xl border border-slate-200
-              bg-white p-1 shadow-lg
+              flex w-full items-center rounded-lg
+              px-3 py-2 text-left text-sm
+              text-slate-700 hover:bg-slate-100
             "
-            style={{
-              top: conversationMenu.top,
-              left: conversationMenu.left,
+            onClick={() => {
+              const conversation = conversations.find(
+                (item) => item.id === conversationMenu.id,
+              );
+
+              setConversationMenu(null);
+
+              if (conversation) {
+                setConversationAction({
+                  action: "rename",
+                  conversation,
+                });
+              }
             }}
           >
-            <button
-              type="button"
-              role="menuitem"
-              className="
-                flex w-full items-center rounded-lg
-                px-3 py-2 text-left text-sm
-                text-slate-700 hover:bg-slate-100
-              "
-              onClick={() => {
-                const conversation = conversations.find(
-                  (item) => item.id === conversationMenu.id,
-                );
+            제목 수정
+          </button>
 
-                setConversationMenu(null);
+          <button
+            type="button"
+            role="menuitem"
+            className="
+              flex w-full items-center rounded-lg
+              px-3 py-2 text-left text-sm
+              text-red-600 hover:bg-red-50
+            "
+            onClick={() => {
+              const conversation = conversations.find(
+                (item) => item.id === conversationMenu.id,
+              );
 
-                if (conversation) {
-                  setConversationAction({
-                    action: "rename",
-                    conversation,
-                  });
-                }
-              }}
-            >
-              제목 수정
-            </button>
+              setConversationMenu(null);
 
-            <button
-              type="button"
-              role="menuitem"
-              className="
-                flex w-full items-center rounded-lg
-                px-3 py-2 text-left text-sm
-                text-red-600 hover:bg-red-50
-              "
-              onClick={() => {
-                const conversation = conversations.find(
-                  (item) => item.id === conversationMenu.id,
-                );
-
-                setConversationMenu(null);
-
-                if (conversation) {
-                  setConversationAction({
-                    action: "delete",
-                    conversation,
-                  });
-                }
-              }}
-            >
-              삭제
-            </button>
-          </div>,
-          document.body,
-        )}
+              if (conversation) {
+                setConversationAction({
+                  action: "delete",
+                  conversation,
+                });
+              }
+            }}
+          >
+            삭제
+          </button>
+        </div>,
+        document.body,
+      )}
     </section>
   );
 }
