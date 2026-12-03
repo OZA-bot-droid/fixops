@@ -8,12 +8,35 @@ import {
   kstInstant,
 } from "../utils/dateTime";
 import { ActionModal } from "../components/ActionModal";
+import { errorCode } from "../../../api/errors";
+import { message } from "../utils/errors";
 
 export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
+  function formatBookingError(e) {
+    if (errorCode(e) === "BOOKING_CONFLICT") {
+      if (action === "accept") {
+        return (
+          "다른 예약이 해당 시간대를 점유하고 있어 수락할 수 없습니다. " +
+          "최신 예약 정보를 확인한 후 다른 시간을 제안해 주세요."
+        );
+      }
+
+      if (action === "propose") {
+        return (
+          "제안한 시간이 다른 예약과 겹칩니다. " +
+          "다른 방문 시간을 선택해 주세요."
+        );
+      }
+    }
+
+    return message(e);
+  }
+
   return (
     <ActionModal
       key={action}
       idempotent
+      formatError={formatBookingError}
       title={
         {
           reject: "제안 거절",
@@ -21,6 +44,16 @@ export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
           accept: "제안 수락",
           cancel: "예약 취소",
           complete: "방문 완료",
+        }[action]
+      }
+      description={
+        {
+          reject: "현재 방문 시간 제안을 거절합니다. 사유를 입력해 주세요.",
+          propose: "새로운 방문 시간을 제안합니다.",
+          accept: "현재 제안된 방문 일정으로 예약을 확정합니다.",
+          cancel: "방문 예약을 취소합니다. 취소 사유를 입력해 주세요.",
+          complete:
+            "실제로 수행한 방문을 완료 처리합니다. 작업지시 완료와는 별개입니다.",
         }[action]
       }
       onClose={onClose}
@@ -75,7 +108,7 @@ export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
               month: "2-digit",
               day: "2-digit",
             }).format(new Date(b.startAt))}
-            min={todayKST()}
+            min={rangeDate(todayKST(), 1)}
             max={rangeDate(todayKST(), 30)}
           />
           <div className="grid grid-cols-2 gap-3">
@@ -84,17 +117,18 @@ export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
               name="start"
               type="time"
               min="09:00"
-              max="19:30"
+              max="17:30"
               step="1800"
               required
               defaultValue={formatTime(b.startAt)}
             />
+
             <Field
               label="종료"
               name="end"
               type="time"
               min="09:30"
-              max="20:00"
+              max="18:00"
               step="1800"
               required
               defaultValue={formatTime(b.endAt)}

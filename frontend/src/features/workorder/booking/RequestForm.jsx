@@ -38,7 +38,7 @@ export function RequestForm({ target, onOpen }) {
         <Field
           label="방문 희망일 (KST)"
           type="date"
-          min={todayKST()}
+          min={rangeDate(todayKST(), 1)}
           max={rangeDate(todayKST(), 30)}
           required
           value={date}
@@ -107,8 +107,8 @@ export function RequestForm({ target, onOpen }) {
         onChange={(e) => setReason(e.target.value)}
       />
       <Alert>
-        예약 가능 시간은 조회 시점의 정보입니다. 요청 후 기술자가 수락해야
-        확정됩니다.
+        선택한 방문 시간은 기술자가 수락하기 전까지 확정되지 않습니다. 다른
+        예약이 먼저 확정될 경우 방문 시간 변경이 필요할 수 있습니다.
       </Alert>
       <div className="flex justify-end">
         <Button
@@ -121,7 +121,7 @@ export function RequestForm({ target, onOpen }) {
       {confirm && chosen && (
         <ActionModal
           title="방문 예약 요청"
-          description="선택한 일정을 확인해 주세요."
+          description="선택한 방문 시간으로 예약을 요청합니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
           idempotent
           onClose={() => {
             setConfirm(false);
@@ -148,7 +148,8 @@ export function RequestForm({ target, onOpen }) {
             ]}
           />
           <p className="text-sm">
-            이 요청은 기술자 응답 대기 상태로 등록됩니다.
+            예약 요청 후 기술자가 수락해야 방문 일정이 확정됩니다. 다른 예약이
+            먼저 확정될 경우 방문 시간이 변경될 수 있습니다.
           </p>
         </ActionModal>
       )}

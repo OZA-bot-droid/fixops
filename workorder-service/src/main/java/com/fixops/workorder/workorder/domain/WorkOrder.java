@@ -38,7 +38,7 @@ public class WorkOrder extends BaseEntity {
     @Column(name = "asset_id")
     private Long assetId;
 
-    // 등록자 ID(관리자)
+    // 작업지시 생성자 ID(관리자 또는 기술자)
     @Column(name = "reported_by", nullable = false)
     private Long reportedBy;
 

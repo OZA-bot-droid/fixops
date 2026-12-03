@@ -23,6 +23,10 @@ public class WorkOrderResponseDTO {
     private Long locationId;
     private Long assetId;
     private Long relatedWorkOrderId;
+
+    // 연관 작업지시 제목
+    private String relatedWorkOrderTitle;
+
     private String title;
     private String description;
     private Long reportedBy;
@@ -33,7 +37,16 @@ public class WorkOrderResponseDTO {
     private Instant createdAt;
     private Instant updatedAt;
 
+    // 기존 호출 방식 유지
     public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder) {
+
+        return fromEntity(workOrder, null);
+    }
+
+
+    // 연관 작업지시 제목을 포함한 DTO 생성
+    public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder, String relatedWorkOrderTitle) {
+
         return WorkOrderResponseDTO.builder()
                 .id(workOrder.getId())
                 .organizationId(workOrder.getOrganizationId())
@@ -41,6 +54,7 @@ public class WorkOrderResponseDTO {
                 .locationId(workOrder.getLocationId())
                 .assetId(workOrder.getAssetId())
                 .relatedWorkOrderId(workOrder.getRelatedWorkOrderId())
+                .relatedWorkOrderTitle(relatedWorkOrderTitle)
                 .title(workOrder.getTitle())
                 .description(workOrder.getDescription())
                 .reportedBy(workOrder.getReportedBy())

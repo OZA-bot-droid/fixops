@@ -25,10 +25,7 @@ public class BookingTimePolicy {
     private final BookingCalendarPolicy calendarPolicy;
 
 
-    // =====================================
     // 방문 가능 날짜 범위 검증
-    // =====================================
-
     public void validateDate(LocalDate date, Instant now) {
 
         if (date == null || now == null) {
@@ -36,23 +33,17 @@ public class BookingTimePolicy {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-
         // 업무 기준 시간대로 오늘 날짜 계산
-        LocalDate today = now
+        LocalDate today = now.atZone(bookingProperties.getTimeZone()).toLocalDate();
 
-                .atZone(bookingProperties.getTimeZone())
-
-                .toLocalDate();
-
+        // 당일 예약 불가: 내일부터 예약 가능
+        LocalDate firstDate = today.plusDays(1);
 
         // 최대 예약 가능 날짜
-        LocalDate lastDate = today
+        LocalDate lastDate = today.plusDays(bookingProperties.getMaxAdvanceDays());
 
-                .plusDays(bookingProperties.getMaxAdvanceDays());
-
-
-        // 과거 날짜 또는 최대 예약 범위 초과
-        if (date.isBefore(today) || date.isAfter(lastDate)) {
+        // 당일 및 과거 날짜 또는 최대 예약 범위 초과
+        if (date.isBefore(today.plusDays(1)) || date.isAfter(lastDate)) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }

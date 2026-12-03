@@ -32,14 +32,6 @@ public class MemberAuthorizationClient {
 
         this.key = key;
 
-        // 임시 디버깅 코드 추가
-        System.out.println("Member URL: " + url);
-
-        System.out.println(
-                "WORKORDER_AUTHZ_KEY length: "
-                        + (key == null ? 0 : key.length())
-        );
-
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(
                                                         HttpClient.Redirect.NEVER).build());
 

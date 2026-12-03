@@ -53,11 +53,11 @@ public class Report extends BaseEntity {
     @Column(name = "status", nullable = false, length = 30)
     private ReportStatus status = ReportStatus.REPORTED;
 
-    // 신고를 검토한 관리자 ID
+    // 신고를 검토한 관리자 또는 기술자 ID
     @Column(name = "reviewed_by")
     private Long reviewedBy;
 
-    // 관리자 검토 일시
+    // 신고 검토 일시
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
 
@@ -88,11 +88,11 @@ public class Report extends BaseEntity {
     }
 
     // 신고 검토
-    public void review(Long adminId) {
-        this.reviewedBy = adminId;
+    public void review(Long reviewerId) {
+
+        this.reviewedBy = reviewerId;
         this.reviewedAt = Instant.now();
     }
-
     // 신고 반려
     public void reject(Long adminId, String reason) {
         this.reviewedBy = adminId;

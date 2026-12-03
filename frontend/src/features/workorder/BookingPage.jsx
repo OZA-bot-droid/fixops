@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import { Alert, Button } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 import { useScope } from "./hooks/useScope";
-import { ScopeText } from "./components/ScopeText";
 import { BookingList } from "./booking/BookingList";
 import { BookingDetail } from "./booking/BookingDetail";
 import { ChooseOrder } from "./booking/ChooseOrder";
@@ -56,9 +55,7 @@ function BookingContent({ base }) {
         title={id ? "예약 상세" : creating ? "방문 예약 요청" : "예약 일정"}
         description="방문 예약 및 일정 협의를 관리합니다."
       />
-      <div className="mb-5">
-        <ScopeText {...ctx} />
-      </div>
+
       {!id && !creating && needsResidentScope && (
         <ResidentScopeField
           residentUnits={resident.residentUnits}

@@ -46,6 +46,9 @@ public class ReportResponseDTO {
     // 연동된 작업지시 id
     private Long workOrderId;
 
+    // 연동된 작업지시 제목
+    private String workOrderTitle;
+
     // 신고를 검토한 관리자 ID
     private Long reviewedBy;
 
@@ -58,22 +61,21 @@ public class ReportResponseDTO {
     private Instant createdAt;
     private Instant updatedAt;
 
+    // 기존 호출 방식 유지
     public static ReportResponseDTO fromEntity(Report report) {
-        return ReportResponseDTO.builder()
-                .id(report.getId())
-                .organizationId(report.getOrganizationId())
-                .complexId(report.getComplexId())
-                .locationId(report.getLocationId())
-                .title(report.getTitle())
-                .description(report.getDescription())
-                .reportedBy(report.getReportedBy())
-                .status(report.getStatus())
-                .workOrderId(report.getWorkOrderId())
-                .reviewedBy(report.getReviewedBy())
-                .reviewedAt(report.getReviewedAt())
-                .rejectionReason(report.getRejectionReason())
-                .createdAt(report.getCreatedAt())
-                .updatedAt(report.getUpdatedAt())
-                .build();
+
+        return fromEntity(report, null);
+    }
+
+
+    // 작업지시 제목을 포함한 DTO 생성
+    public static ReportResponseDTO fromEntity(Report report, String workOrderTitle) {
+
+        return ReportResponseDTO.builder().id(report.getId()).organizationId(report.getOrganizationId()).complexId(
+                report.getComplexId()).locationId(report.getLocationId()).title(report.getTitle()).description(
+                report.getDescription()).reportedBy(report.getReportedBy()).status(report.getStatus()).workOrderId(
+                report.getWorkOrderId()).workOrderTitle(workOrderTitle).reviewedBy(report.getReviewedBy()).reviewedAt(
+                report.getReviewedAt()).rejectionReason(report.getRejectionReason()).createdAt(
+                report.getCreatedAt()).updatedAt(report.getUpdatedAt()).build();
     }
 }

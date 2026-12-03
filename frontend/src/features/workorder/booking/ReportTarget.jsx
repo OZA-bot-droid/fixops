@@ -18,7 +18,7 @@ export function ReportTarget({ ctx, reportId, children }) {
         c.canRequestBooking ? (
           children({
             id: c.workOrderId,
-            title: r.title,
+            title: c.workOrderTitle || r.workOrderTitle || r.title,
             assignedTo: c.technicianId,
           })
         ) : (

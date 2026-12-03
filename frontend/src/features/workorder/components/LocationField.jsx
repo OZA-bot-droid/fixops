@@ -3,9 +3,14 @@ import { sameId } from "../utils/ids";
 import { locationName } from "../utils/displayNames";
 
 export function LocationField({ ctx, value, onChange, disabled = false }) {
-  const active = (ctx.locations ?? []).filter(
-    (item) => item.status === "ACTIVE",
-  );
+  const active = (ctx.locations ?? [])
+    .filter((item) => item.status === "ACTIVE")
+    .sort((a, b) =>
+      locationName(ctx, a.id).localeCompare(locationName(ctx, b.id), "ko-KR", {
+        numeric: true,
+        sensitivity: "base",
+      }),
+    );
 
   const options = [
     {

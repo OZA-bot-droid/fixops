@@ -13,8 +13,11 @@ import { ActionModal } from "../components/ActionModal";
 import { TechnicianField } from "../components/TechnicianField";
 import { OrderHistory } from "./OrderHistory";
 import { locationName, memberName } from "../utils/displayNames";
+import { RecordForm } from "../components/RecordForm";
+import { WorkOrderTitle } from "../components/WorkOrderTitle";
+import { assetName } from "../utils/assets";
 
-export function OrderDetail({ id, ctx, onBack, goBooking }) {
+export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
     [action, setAction] = useState(null),
@@ -54,7 +57,10 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                 items={[
                   ["basic", "기본 정보"],
                   ["history", "상태 이력"],
-                  ["assignments", "배정 이력"],
+
+                  // 관리자에게만 배정 이력 표시
+                  ...(isAdmin ? [["assignments", "배정 이력"]] : []),
+
                   ["schedules", "예약 이력"],
                 ]}
                 value={tab}
@@ -78,9 +84,18 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
 
                       ["우선순위", <State value={w.priority} />],
 
-                      ["설비 ID", w.assetId],
+                      isAdmin
+                        ? ["설비 이름", assetName(ctx, w.assetId)]
+                        : ["설비 ID", w.assetId],
 
-                      ["연관 작업지시", w.relatedWorkOrderId],
+                      [
+                        "연관 작업지시",
+
+                        w.relatedWorkOrderId
+                          ? w.relatedWorkOrderTitle ||
+                            `#${w.relatedWorkOrderId}`
+                          : "미지정",
+                      ],
 
                       [
                         "등록자",
@@ -155,11 +170,25 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                     작업 완료
                   </Button>
                 )}
-                <Button variant="secondary" onClick={q.reload}>
+
+                {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
+                {isAdmin && ["COMPLETED", "CANCELLED"].includes(w.status) && (
+                  <Button onClick={() => setAction("followUp")}>
+                    + 후속 작업지시 등록
+                  </Button>
+                )}
+
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    q.reload();
+                    if (isAdmin) ctx.reloadAssets?.();
+                  }}
+                >
                   최신 정보 조회
                 </Button>
               </div>
-              {action && (
+              {action && action !== "followUp" && (
                 <ActionModal
                   key={action}
                   title={
@@ -167,7 +196,19 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                       ? "기술자 배정 / 재배정"
                       : `작업 상태 변경 · ${labels[action]}`
                   }
-                  description="현재 작업지시 버전을 기준으로 변경합니다. 재배정·취소 시 활성 예약에 영향을 줄 수 있습니다."
+                  description={
+                    action === "assign"
+                      ? w.assignedTo
+                        ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
+                        : "작업을 수행할 담당 기술자를 지정합니다."
+                      : action === "IN_PROGRESS"
+                        ? "배정된 작업을 시작하고 진행 중 상태로 변경합니다."
+                        : action === "COMPLETED"
+                          ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
+                          : action === "CANCELLED"
+                            ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
+                            : "작업지시 상태를 변경합니다."
+                  }
                   onClose={() => {
                     setAction(null);
                     q.reload();
@@ -200,6 +241,20 @@ export function OrderDetail({ id, ctx, onBack, goBooking }) {
                     </p>
                   )}
                 </ActionModal>
+              )}
+              {action === "followUp" && (
+                <RecordForm
+                  key={`followUp:${w.id}`}
+                  mode="followUp"
+                  ctx={ctx}
+                  item={w}
+                  onClose={() => setAction(null)}
+                  onSuccess={(result) => {
+                    setAction(null);
+
+                    onOrder(result.id);
+                  }}
+                />
               )}
             </Card>
           )
