@@ -845,8 +845,9 @@ export default function AIChatPage() {
             ref={conversationListRef}
             onScroll={updateListScroll}
             className="
-              ai-conversation-scroll
               min-h-0 flex-1 overflow-y-auto overscroll-y-auto
+              [scrollbar-width:none]
+              [&::-webkit-scrollbar]:hidden
               pl-3 pr-2
             "
           >
