@@ -15,6 +15,9 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
   // 일간 캘린더 여부
   const isDayView = days.length === 1;
 
+  // 주간 캘린더 여부
+  const isWeekView = days.length === 7;
+
   // 오늘 날짜 확인
   const today = todayKST();
 
@@ -78,23 +81,33 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
 
           const closed = Boolean(holiday) || weekday === 0 || weekday === 6;
 
+          // 오늘 날짜 여부 (주간 및 일간)
           const isToday = day === today;
+
+          // 주간 캘린더에서만 테두리 및 배경색 강조
+          const highlightToday = isWeekView && isToday;
 
           return (
             <div
               key={day}
               aria-current={isToday ? "date" : undefined}
-              className={`border-b border-r border-fixops-border p-2 text-sm ${
-                isToday ? "ring-1 ring-inset ring-blue-500" : ""
-              } ${
+              className={`relative border-b border-r border-fixops-border p-2 text-sm ${
                 isHoliday
                   ? "bg-red-50"
                   : closed
                     ? "bg-fixops-background"
-                    : isToday
+                    : highlightToday
                       ? "bg-blue-50"
                       : "bg-white"
               }`}
+              style={
+                highlightToday
+                  ? {
+                      boxShadow:
+                        "inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6, inset 0 2px 0 #3b82f6",
+                    }
+                  : undefined
+              }
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="font-semibold">
@@ -138,7 +151,7 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
         {columns.map(({ day, events, laneCount }) => {
           const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
 
-          const isToday = day === today;
+          const isToday = isWeekView && day === today;
 
           const isHoliday = closedDays.get(day)?.reason === "HOLIDAY";
 
@@ -156,7 +169,17 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
                       ? "bg-blue-50/30"
                       : "bg-white"
               }`}
-              style={{ height: height + 18 }}
+              style={{
+                height: height + 18,
+
+                // 왼쪽, 오른쪽, 하단 파란 테두리
+                ...(isToday
+                  ? {
+                      boxShadow:
+                        "inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6, inset 0 -2px 0 #3b82f6",
+                    }
+                  : {}),
+              }}
             >
               {/* 시간 구분선 */}
               {hours.map((minute) => (
