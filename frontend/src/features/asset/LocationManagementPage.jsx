@@ -78,7 +78,9 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Card className="grid content-start gap-4 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
-            {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} /> : !error && <p className="text-sm text-fixops-muted">등록된 위치가 없습니다.</p>}
+            {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
+              <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} />
+            ) : !error && <p className="text-sm text-fixops-muted">등록된 위치가 없습니다.</p>}
           </Card>
           <Card className="grid content-start gap-4 p-6">
             <h2 className="font-bold">위치 상세</h2>

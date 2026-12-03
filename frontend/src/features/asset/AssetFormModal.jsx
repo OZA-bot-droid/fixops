@@ -83,12 +83,15 @@ export default function AssetFormModal({
   const codePrefix = kind === "BUILDING"
     ? (siteCode || `C${complexId}`)
     : (factoryRoot?.businessRegistrationNumber || "사업자등록번호 미등록");
+  const modalDescription = asset
+    ? `${asset.assetCode} · 설비명·설명과 운영 상태를 관리합니다.`
+    : "카테고리와 설치 위치를 선택해 설비를 등록합니다. 설비코드는 저장 시 자동 부여됩니다.";
 
   return (
     <Modal
       open
       title={asset ? "설비 수정" : "설비 등록"}
-      description={asset ? asset.assetCode : kind === "BUILDING" ? "공동주택 설비" : "공장 설비"}
+      description={`${kind === "BUILDING" ? "공동주택" : "공장"} 설비 · ${modalDescription}`}
       onClose={() => { if (!pending.current) onClose(); }}
     >
       <form className="grid gap-4" onSubmit={submit}>
@@ -114,6 +117,7 @@ export default function AssetFormModal({
               value={categoryId}
               required
               disabled={busy || categoriesLoading || !!categoriesError || !categories.length}
+              hint="등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
               onChange={event => setCategoryId(event.target.value)}
             >
               <option value="">{categoriesLoading ? "카테고리 조회 중…" : "카테고리 선택"}</option>
@@ -129,6 +133,7 @@ export default function AssetFormModal({
               value={locationId}
               required
               disabled={busy || !activeLocations.length}
+              hint="등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
               onChange={event => setLocationId(event.target.value)}
             >
               <option value="">설치 위치 선택</option>
