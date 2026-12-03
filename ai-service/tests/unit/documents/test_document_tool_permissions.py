@@ -35,7 +35,7 @@ def test_admin_has_document_management_tool():
     }
 
 
-def test_technician_has_search_and_listing_tools():
+def test_technician_has_only_search_tool():
     """TECHNICIAN은 관리 목록을 조회할 수 없다."""
     tools = make_tools("TECHNICIAN")
 
@@ -43,7 +43,6 @@ def test_technician_has_search_and_listing_tools():
 
     assert names == {
         "search_facility_manuals",
-        "list_facility_documents",
     }
 
 

@@ -98,6 +98,7 @@ def search_document(data, *, member_id=None):
         member_id=member_id or data["member_id"],
         organization_id=data["organization_id"],
         complex_id=data["complex_id"],
+        role="TECHNICIAN",
     )
 
 

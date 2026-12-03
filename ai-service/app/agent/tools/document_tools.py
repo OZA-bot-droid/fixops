@@ -10,7 +10,6 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies.authorization import authorize_document_access
 from app.db.connection import connect_database
-from app.db.repositories.document_repository import list_searchable_documents
 from app.documents.service import list_documents as get_accessible_documents
 from app.rag.openai_embedding import get_embedding_model
 from app.rag.pgvector_store import PgVectorStore
@@ -149,16 +148,7 @@ def create_document_tools(
 
         def fetch_documents():
             with connect_database() as db_connection:
-                if user.role == "ADMIN":
-                    return get_accessible_documents(
-                        db_connection,
-                        organization_id=scope.organization_id,
-                        complex_id=scope.complex_id,
-                        member_id=scope.member_id,
-                        limit=101,
-                    )
-
-                return list_searchable_documents(
+                return get_accessible_documents(
                     db_connection,
                     organization_id=scope.organization_id,
                     complex_id=scope.complex_id,

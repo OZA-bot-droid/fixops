@@ -16,7 +16,16 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
         if message["role"] != "assistant":
             continue
 
-        for source in message.get("sources") or []:
+        sources = message.get("sources", [])
+        if not isinstance(sources, list):
+            continue
+
+        for source in sources:
+
+            # 잘못된 출처 항목을 수집 대상에서 제외
+            if not isinstance(source, dict):
+                continue
+
             document_id = source.get("document_id")
             if type(document_id) is int and document_id > 0:
                 ids.add(document_id)
@@ -79,13 +88,18 @@ def message_is_accessible(
     message: dict,
     allowed_ids: set[int],
 ) -> bool:
-    """출처가 있는 답변은 모든 문서가 접근 가능해야 한다."""
+    """출처 형식과 문서 접근권한을 모두 확인"""
 
     if message["role"] != "assistant":
         return True
 
-    sources = message.get("sources") or []
+    sources = message.get("sources", [])
 
+    # 비정상 형식은 허용하지 않음
+    if not isinstance(sources, list):
+        return False
+
+    # 일반 AI 답변은 문서 출처가 없을 수 있음
     if not sources:
         return True
 
@@ -94,8 +108,16 @@ def message_is_accessible(
             return False
 
         document_id = source.get("document_id")
+        filename = source.get("filename")
+        page_number = source.get("page_number")
 
-        if type(document_id) is not int:
+        if type(document_id) is not int or document_id <= 0:
+            return False
+
+        if not isinstance(filename, str) or not filename:
+            return False
+
+        if type(page_number) is not int or page_number <= 0:
             return False
 
         if document_id not in allowed_ids:
