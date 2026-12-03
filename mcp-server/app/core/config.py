@@ -1,8 +1,15 @@
 from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE = PROJECT_ROOT / ".env"
 
 class Settings(BaseSettings):
+    mcp_service_key: str = Field(default="", repr=False)
+    inventory_timeout_seconds: float = Field(default=3.0, gt=0)
+
     asset_service_url: str = Field(default="http://localhost:8082")
     workorder_service_url: str = Field(default="http://localhost:8083")
     inventory_service_url: str = Field(default="http://localhost:8084")
@@ -10,7 +17,7 @@ class Settings(BaseSettings):
     http_timeout: float = Field(default=5.0, gt=0)
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )

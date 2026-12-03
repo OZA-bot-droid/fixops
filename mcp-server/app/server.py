@@ -9,9 +9,11 @@ import os
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from app.tools.dev import register_dev_tools
+from app.tools.inventory import register as register_inventory_tools
 
 mcp = MCPServer("FixOps MCP Server")
 register_dev_tools(mcp)
+register_inventory_tools(mcp)
 
 def main() -> None:
     # Limit access at the Compose/Docker network boundary as well.

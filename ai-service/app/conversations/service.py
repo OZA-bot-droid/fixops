@@ -261,10 +261,19 @@ async def send_conversation_message(
             owner_token=owner_token,
         )
 
-        return {
+        response =  {
             "user_message": user_message,
             "assistant_message": assistant_message,
         }
+
+        return await run_in_threadpool(
+            _sanitize_response,
+            response,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            complex_id=conversation["complex_id"],
+            role=user.role,
+        )
 
     except Exception as exc:
         # 실패한 실행이 소유한 미완료 요청만 정리
@@ -392,7 +401,15 @@ async def start_conversation_message(
                     owner_token=owner_token,
                 )
 
-        return await run_in_threadpool(persist)
+        response =  await run_in_threadpool(persist)
+        return await run_in_threadpool(
+            _sanitize_response,
+            response,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            complex_id=body.complex_id,
+            role=user.role,
+        )
 
     except Exception as exc:
         # 현재 실행이 소유한 미완료 요청만 해제
@@ -418,3 +435,22 @@ async def start_conversation_message(
 
         raise
 
+
+def _sanitize_response(
+    response: dict,
+    *,
+    member_id: int,
+    organization_id: int,
+    complex_id: int | None,
+    role: str,
+) -> dict:
+    """응답 반환 직전 현재 문서 ACL을 다시 적용한다."""
+    with connect_database() as connection:
+        return mask_cached_response(
+            response,
+            connection,
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            role=role,
+        )

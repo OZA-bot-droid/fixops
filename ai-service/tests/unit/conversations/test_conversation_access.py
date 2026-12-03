@@ -116,7 +116,6 @@ def test_invalid_document_source_is_rejected(invalid_id):
     ) == []
 
 
-
 def test_invalid_source_does_not_crash():
     """잘못된 출처가 있어도 예외 없이 안전하게 처리한다."""
     messages = make_history([100])

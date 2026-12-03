@@ -201,6 +201,8 @@ def build_system_message(
     user: VerifiedUserContext,
     available_tool_names: set[str],
 ) -> dict[str, str]:
+    """역할과 실제 제공된 Tool을 기준으로 시스템 지침 생성."""
+
     instructions = [
         "당신은 FixOps AI Assistant입니다.",
         "정체성을 물으면 FixOps AI Assistant라고 소개하세요.",
@@ -214,18 +216,30 @@ def build_system_message(
     if user.role in ("ADMIN", "TECHNICIAN"):
         if "search_facility_manuals" in available_tool_names:
             instructions.append(
-                "PDF 검색에는 search_facility_manuals를 사용하세요."
+                "PDF 내용 검색에는 search_facility_manuals를 사용하세요."
             )
 
-        if "list_facility_documents" in available_tool_names:
-            instructions.append(
-                "PDF 목록은 list_facility_documents로 확인하세요."
-            )
-
-    # if "search_assets" in available_tool_names:
-    #     instructions.append(
-    #         "설비 검색 요청에는 search_assets를 사용하세요."
-    #     )
+        # ADMIN 전용 문서 목록 조회
+        if (
+            user.role == "ADMIN"
+            and "list_facility_documents" in available_tool_names
+        ):
+            instructions.extend([
+                "등록된 PDF 목록은 list_facility_documents로 확인하세요.",
+                "문서 공개 범위는 COMPLEX를 '공개', "
+                "RESTRICTED를 '비공개'로 표시하세요.",
+                "'공개'는 해당 조직·단지 범위 내 공개를 의미합니다.",
+                "'비공개' 문서도 현재 계정에 접근권한이 있으면 "
+                "목록에 표시될 수 있습니다.",
+                "PDF 목록 조회 결과와 PDF 본문 검색 결과를 구분하세요.",
+                "목록 조회 결과의 문서 ID, 파일명, 공개 범위는 "
+                "실제 Tool 반환값에 있는 정보만 사용하세요.",
+                "목록만 조회한 경우 PDF 본문을 확인했다고 설명하거나 "
+                "존재하지 않는 페이지 번호를 출처로 제시하지 마세요.",
+                "사용자가 목록의 출처를 요청하면 "
+                "'현재 계정의 등록 PDF 목록 조회 결과'임을 설명하고, "
+                "PDF 본문 출처와는 다르다는 점을 명시하세요.",
+            ])
 
     return {
         "role": "system",
