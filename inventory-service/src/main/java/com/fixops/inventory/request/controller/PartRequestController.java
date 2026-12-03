@@ -4,6 +4,7 @@ import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.response.PageResult;
 import com.fixops.inventory.common.security.CurrentMember;
 import com.fixops.inventory.common.security.InventoryAuthorization;
+import com.fixops.inventory.request.dto.PartReactivationRequest;
 import com.fixops.inventory.request.dto.PartRequestCreateRequest;
 import com.fixops.inventory.request.dto.PartRequestImageFile;
 import com.fixops.inventory.request.dto.PartRequestRejectRequest;
@@ -96,6 +97,22 @@ public class PartRequestController {
      * 첨부 사진 보기. 응답은 JSON 이 아니라 사진 자체(image/jpeg 등).
      * 화면은 로그인 JWT 를 붙여야 해서 img 태그로 바로 부르지 않고, 받아서 보여 준다.
      */
+    /**
+     * 다시 사용 요청 (2026-12-02). 사용 중지된 부품을 다시 쓰게 해 달라고 관리자에게 요청한다.
+     * 관리자가 POST /{id}/approve 로 승인하면 부품이 ACTIVE 가 된다.
+     */
+    @PostMapping("/reactivations")
+    public ResponseEntity<ApiResponse<PartRequestResult>> requestReactivation(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken,
+            @RequestParam(required = false) @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
+            @Valid @RequestBody PartReactivationRequest request) {
+        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        PartRequestResult result = service.requestReactivation(member.organizationId(), member.memberId(), request);
+        return ResponseEntity.created(URI.create("/api/inventory/part-requests/" + result.requestId()))
+                .body(ApiResponse.ok(result));   // 201
+    }
+
     @GetMapping("/{requestId}/images/{imageId}")
     public ResponseEntity<byte[]> image(
             @RequestHeader(value = "Authorization", required = false) String bearerToken,

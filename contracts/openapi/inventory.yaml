@@ -9,14 +9,14 @@ info:
     D5 결정 사항 (2026-11-23)
       - 재고 차감은 SELECT ... FOR UPDATE 로 잔액 행을 잠근 뒤 처리한다.
         여러 부품을 한 번에 차감할 때는 교착을 막기 위해 part_id 오름차순으로 잠근다.
-      - 작업 취소 시 재고 반환은 WorkOrder 서비스가 Inventory 반환 API를 호출한다.
-        반환용 멱등 키는 차감 키 앞에 'return-' 접두사를 붙인다.
+      - (D14 에서 바뀜) 작업 취소 시 재고 반환은 WorkOrder 가 부르지 않는다.
+        사용을 기록한 본인이 POST /inventory/returns 로 확정하고, 멱등 키는 화면이 새로 만든다.
 
     D6 결정 사항 (2026-11-24)
       - SKU 중복은 409 DUPLICATE_SKU (docs/04 추가 요청 필요). details 에 기존 partId, partStatus.
       - 목록 정렬 허용 필드는 sku, name, quantity.
       - 부품 수정(PATCH)은 name, category, unit, safetyStock 만. sku, 수량, status 는 수정 불가.
-      - 재고가 남은 부품은 비활성화하지 않는다. 
+      - (2026-12-01 에서 바뀜) 재고가 남아 있어도 사용 중지할 수 있다. 화면이 남은 수량을 보여 주고 확인을 받는다.
 
     D7 결정 사항 (2026-11-24)
       - 입고 메모(note)는 stock_movement.note 에 저장한다 (V2 마이그레이션).
@@ -28,16 +28,17 @@ info:
       - ADMIN 은 단지 안 모든 작업, TECHNICIAN 은 자기에게 배정된 작업만 (아니면 403).
       - 작업이 없거나 다른 단지 작업이면 404. 부품이 없거나 다른 단지 부품이어도 404.
       - 같은 operationKey 재시도는 WorkOrder 확인 없이 처음 결과를 200 으로 돌려준다.
-      - WorkOrder 조회 API 연결 전까지는 503. 개발용 가짜(FakeWorkOrderClient)는 설정으로만 켠다.
+      - WorkOrder 에 연결할 수 없으면 503 (차감하지 않음). 개발용 가짜(FakeWorkOrderClient)는 D15 에 삭제했다.
 
     D11 결정 사항 (2026-11-26)
       - 부품 사용 시 실제 WorkOrder API(GET /work-orders/{id})로 작업 상태·조직·배정 기사를 확인한다.
-      - 사용자의 Authorization(JWT)을 WorkOrder 호출에 그대로 전달한다 (WorkOrder 도 JWT 방식으로 전환 예정, 박천보 확인).
+      - 사용자의 Authorization(JWT)을 WorkOrder 호출에 그대로 전달한다 (WorkOrder 도 JWT 방식, 2026-12-02 병합으로 확인).
       - WorkOrder 응답 오류 변환: 404→404, 401→401, 403→403, 400·5xx·시간 초과·연결 실패→503 (차감하지 않음).
       - 부품 사용 가능 상태는 IN_PROGRESS 만으로 확정 (기사가 작업 시작 시 IN_PROGRESS 로 바뀜, 박천보 확인).
 
     D12 결정 사항 (2026-11-27, 팀장 승인)
-      - 조회 API 추가: GET /inventory/movements (재고 변동 이력, ADMIN), GET /inventory/usages (작업별 사용 내역, ADMIN·TECHNICIAN).
+      - 조회 API 추가: GET /inventory/movements (재고 변동 이력, ADMIN. 2026-12-01 부터 TECHNICIAN 은 partId 를 줄 때만),
+        GET /inventory/usages (작업별 사용 내역, ADMIN·TECHNICIAN).
       - 재고는 조직 단위로 관리한다. complexId 는 권한 확인(Member)에만 쓰고 데이터를 단지별로 나누지 않는다.
       - 부품 요청(TECHNICIAN 요청 → ADMIN 승인·반려) 추가 승인. 승인은 기록만 하고 재고는 관리자가 입고로 늘린다.
       - GET·PATCH /inventory/parts/{partId} 승인 완료.
@@ -49,13 +50,47 @@ info:
       - complexId 는 권한 확인에만 쓰고, 재고 데이터는 조직 단위 그대로다.
       - Member 에 연결할 수 없으면 503 DEPENDENCY_UNAVAILABLE (아무것도 바꾸지 않음).
 
+    D14 결정 사항 (2026-11-30) — 보상 원장 (원장은 고치지 않고 새 행으로 바로잡는다)
+      - 반납: POST /inventory/returns. 그 사용을 기록한 본인만 확정. STOCK_RETURN(+), usage_id 로 사용과 연결 (V6).
+        반납 합계가 사용 수량을 넘으면 409 RETURN_QUANTITY_EXCEEDED. 비활성 부품도 반납 가능.
+      - 조정: POST /inventory/adjustments. ADMIN. 실사 차이만큼 ADJUSTMENT(±), 사유 필수. 음수가 되면 409 INSUFFICIENT_STOCK.
+      - 둘 다 입고·사용과 같은 멱등 규칙 (Idempotency-Key = operationKey, 다시 보내면 200, 내용이 다르면 409).
+      - 작업별 사용 내역(GET /inventory/usages)에 반납 합계(returnedQuantity)를 함께 보여 준다.
+
+    2026-11-30 결정 사항 — 사진·검색
+      - 부품 사진: 등록할 때 multipart 로 1장, 등록 뒤에는 PUT /inventory/parts/{partId}/image 로 넣거나 바꾼다 (V5).
+        부품 응답에 hasImage. 부품 요청에도 사진 1장 (V4).
+      - 재고 변동 이력에 q(SKU·부품명 검색) 추가.
+
+    2026-12-01 결정 사항 (팀장) — 사용 중지(비활성)
+      - POST /inventory/parts/{partId}/deactivate: ADMIN·TECHNICIAN. activate(다시 사용): ADMIN 만.
+      - 사용 중지된 부품은 입고·사용·요청이 409 PART_INACTIVE. 반납·조정·정보 수정은 된다.
+      - 상태는 재고 수량이 아니라 원장에 남기지 않는다 (part.updated_at 만 바뀜).
+
+    2026-12-02 결정 사항
+      - 다시 사용 요청: POST /inventory/part-requests/reactivations (ADMIN·TECHNICIAN). part_request.request_type = REACTIVATE (V7).
+        관리자가 승인하면 같은 트랜잭션에서 부품이 ACTIVE 가 된다. 처리 전 요청은 부품당 1건 (그 밖은 409 INVALID_STATE_TRANSITION).
+      - 부품 요청의 안전 재고: 등록된 부품이면 "변경 제안"으로 저장하고 부품은 바꾸지 않는다. 관리자가 입고할 때 확인 후 PATCH 로 바꾼다.
+      - 개발용 가짜 WorkOrder(FakeWorkOrderClient) 삭제 (WorkOrder 병합).
+
+    2026-12-03 결정 사항
+      - 부품 요청 입고 완료: 입고(POST /inventory/receipts)에 partRequestId 를 주면 같은 트랜잭션에서 요청에
+        received_at·received_movement_id 를 남긴다 (V8). 화면은 [입고 등록 →] 대신 "입고 완료"를 보여 준다.
+        같은 요청으로 두 번 입고하면 409 INVALID_STATE_TRANSITION (입고도 되지 않음).
+      - WorkOrder 호출에서 X-Member-Id 헤더 삭제. JWT(Authorization)만 전달한다.
+
     미결 항목 (확정되면 본 문서에 반영)
-      1. 비활성 부품과 같은 SKU 등록 시 동작. 본 문서는 409 + 기존 partId 안내로 제안.
-      2. 재고가 남은 부품의 비활성화 허용 여부. 본 문서에는 비활성화 API 미포함(P0 제외 제안).
-      3. (D7 확정) Idempotency-Key 헤더와 본문 operationKey 는 같은 값 필수. 입고·사용 모두 적용.
-      4. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder와 협의 중.
-      5. WorkOrder 상태 조회 내부 API의 주소, 응답 필드(status, assignedTechnicianId, organizationId), 서비스 간 인증 방식 - 박천보 협의 중.
-      6. 재고 반환 API는 docs/04 필수 API 목록에 없음. 추가에 대한 팀장 승인 필요.
+      1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
+      2. docs/04 에 없는 오류 코드 추가 요청: DUPLICATE_SKU, PART_INACTIVE, WORK_ORDER_NOT_IN_PROGRESS,
+         RETURN_QUANTITY_EXCEEDED (팀장 반영 대기). INTERNAL_ERROR 도 docs/04 에 없음 (팀장 확인 필요).
+      3. docs/04 필수 API 목록에 없는 API 의 목록 반영 요청: 반납·조정, 사진, 사용 중지·다시 사용, 다시 사용 요청 (팀장 반영 대기).
+
+    해결된 항목 (기록용)
+      - 비활성 부품과 같은 SKU 등록: 409 DUPLICATE_SKU + details 에 기존 partId·partStatus (D6).
+      - 재고가 남은 부품의 사용 중지: 허용 (2026-12-01).
+      - Idempotency-Key 헤더와 본문 operationKey 는 같은 값 필수 (D7).
+      - WorkOrder 조회: GET /work-orders/{id}, JWT 전달 (D11, 2026-12-02 병합 확인).
+      - 재고 반환: D14 반납 API 로 구현.
 
 servers:
   - url: https://{host}/api
@@ -306,7 +341,7 @@ paths:
       tags: [parts]
       summary: 부품 하나 조회
       description: |
-        ⏳ 팀장 승인 대기 (docs/04 필수 API 목록에 없음). MCP get_part_stock 의 원본.
+        D12 팀장 승인 완료 (docs/04 필수 API 목록에는 아직 없음). MCP get_part_stock 의 원본.
         ADMIN, TECHNICIAN. 부품 정보와 현재 수량. 다른 조직의 부품이면 404.
       operationId: getPart
       parameters:
@@ -408,6 +443,7 @@ paths:
           description: |
             IDEMPOTENCY_KEY_REUSE : 같은 operationKey 로 다른 내용(부품·수량)을 보냄.
             PART_INACTIVE         : 비활성 부품에는 입고할 수 없음.
+            INVALID_STATE_TRANSITION : partRequestId 의 요청으로 입고할 수 없음 (이미 입고, 승인 전, 다른 부품. 2026-12-03). 이유는 error.message.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
@@ -600,6 +636,46 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
 
+  /inventory/part-requests/reactivations:
+    parameters:
+      - { $ref: '#/components/parameters/OrganizationId' }
+      - { $ref: '#/components/parameters/ComplexId' }
+    post:
+      tags: [requests]
+      summary: 다시 사용 요청 (사용 중지된 부품)
+      description: |
+        2026-12-02. ADMIN, TECHNICIAN. 사용 중지(INACTIVE)된 부품을 다시 쓰게 해 달라고 관리자에게 요청한다.
+        부품은 바로 바뀌지 않는다. 관리자가 POST /{requestId}/approve 로 승인하면 같은 트랜잭션에서 부품이 ACTIVE 가 된다.
+        요청 종류(requestType)는 REACTIVATE, quantity 는 의미가 없어 1 로 저장된다.
+      operationId: requestPartReactivation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PartReactivationRequest' }
+      responses:
+        '201':
+          description: 요청 등록됨
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PartRequest' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/OrgAccessDenied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            INVALID_STATE_TRANSITION : 이미 사용 중인 부품이거나, 같은 부품에 처리 전 다시 사용 요청이 이미 있음.
+            이유는 error.message 에 담긴다.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
   /inventory/part-requests/{requestId}/images/{imageId}:
     parameters:
       - { $ref: '#/components/parameters/OrganizationId' }
@@ -635,7 +711,9 @@ paths:
     post:
       tags: [requests]
       summary: 부품 요청 승인 (기록만)
-      description: D12. ADMIN. 재고는 바뀌지 않는다. 실제 입고는 POST /inventory/receipts 로 따로 등록한다.
+      description: |
+        D12. ADMIN. 재고는 바뀌지 않는다. 실제 입고는 POST /inventory/receipts 로 따로 등록한다.
+        다시 사용 요청(requestType=REACTIVATE)이면 같은 트랜잭션에서 부품을 ACTIVE 로 바꾼다 (2026-12-02).
       operationId: approvePartRequest
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
@@ -944,8 +1022,11 @@ components:
                 - DUPLICATE_SKU
                 - PART_INACTIVE
                 - WORK_ORDER_NOT_IN_PROGRESS
+                - INVALID_STATE_TRANSITION
+                - RETURN_QUANTITY_EXCEEDED
                 - RATE_LIMITED
                 - DEPENDENCY_UNAVAILABLE
+                - INTERNAL_ERROR
             message: { type: string }
             details: { type: object, additionalProperties: true }
         traceId: { type: string }
@@ -1010,6 +1091,14 @@ components:
         quantity: { type: integer, minimum: 1 }
         operationKey: { type: string, minLength: 8, maxLength: 100 }
         note: { type: string, maxLength: 200, description: 입고 메모. stock_movement.note 에 저장 }
+        partRequestId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            2026-12-03. 승인된 부품 요청으로 입고할 때 그 요청 번호 (선택).
+            같은 트랜잭션에서 요청에 입고 완료(receivedAt)를 남긴다. 새 부품 요청이면 요청의 partId 도 이 부품으로 채운다.
+            승인된 일반 요청(STOCK)이 아니거나, 이미 입고했거나, 다른 부품이면 409 INVALID_STATE_TRANSITION 이고 입고도 되지 않는다.
 
     UsageRequest:
       type: object
@@ -1128,7 +1217,7 @@ components:
         sku: { type: string, maxLength: 64, description: 새 부품일 때 필수 }
         category: { type: string, maxLength: 64 }
         unit: { type: string, maxLength: 16 }
-        safetyStock: { type: integer, minimum: 0 }
+        safetyStock: { type: integer, minimum: 0, description: "새 부품이면 등록할 때 쓸 값. 등록된 부품이면 안전 재고 변경 제안 (부품은 바뀌지 않고, 관리자가 입고할 때 확인 후 저장, 2026-12-02)" }
         quantity: { type: integer, minimum: 1, maximum: 100000 }
         workOrderId: { type: integer, format: int64, minimum: 1 }
         reason: { type: string, maxLength: 500 }
@@ -1138,6 +1227,10 @@ components:
       required: [requestId, partName, quantity, status, requestedBy, requestedAt]
       properties:
         requestId: { type: integer, format: int64 }
+        requestType:
+          type: string
+          enum: [STOCK, REACTIVATE]
+          description: STOCK 부품을 사 달라 / REACTIVATE 사용 중지된 부품을 다시 쓰게 해 달라 (2026-12-02)
         partId: { type: [integer, 'null'], format: int64 }
         partName: { type: string }
         sku: { type: [string, 'null'] }
@@ -1153,10 +1246,18 @@ components:
         decidedBy: { type: [integer, 'null'], format: int64 }
         requestedAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time, description: '이 요청으로 입고를 등록한 시각. 없으면 아직 입고 전 (2026-12-03)' }
         images:
           type: array
           description: 첨부 사진 정보 (내용은 GET .../images/{imageId})
           items: { $ref: '#/components/schemas/PartRequestImage' }
+
+    PartReactivationRequest:
+      type: object
+      required: [partId]
+      properties:
+        partId: { type: integer, format: int64, minimum: 1, description: 사용 중지(INACTIVE)된 부품 }
+        reason: { type: string, maxLength: 500 }
 
     PartRequestImage:
       type: object

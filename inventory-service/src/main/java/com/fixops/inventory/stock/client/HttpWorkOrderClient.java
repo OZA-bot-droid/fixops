@@ -10,7 +10,6 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -18,11 +17,11 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * 실제 WorkOrder API 를 부르는 구현 (D11). 가짜를 끄면(기본) 이 클래스가 쓰인다.
+ * 실제 WorkOrder API 를 부르는 구현 (D11). WorkOrderClient 의 유일한 구현이다.
  *
  * 부르는 API : GET {url}{base-path}/{workOrderId}   예) http://127.0.0.1:8083/work-orders/15
  *              직접 호출이면 base-path=/work-orders, Gateway 경유면 url=Gateway 주소, base-path=/api/work-orders
- * 보내는 헤더 : X-Member-Id (지금 WorkOrder 가 필수로 받음), Authorization (사용자 JWT, 있을 때만)
+ * 보내는 헤더 : Authorization (사용자 JWT, 있을 때만). X-Member-Id 는 보내지 않는다 (위조 가능 헤더, 2026-12-03 삭제)
  * 받는 값    : 응답 data 의 id, organizationId, status, assignedTo 만 쓰고 나머지 필드는 무시한다
  *
  * 응답 → Inventory 결과 (docs/04 "외부 API 장애 시 무조건 성공 처리 금지")
@@ -34,7 +33,6 @@ import org.springframework.web.client.RestClientResponseException;
  *   5xx · 시간 초과 · 연결 실패 → 503 DEPENDENCY_UNAVAILABLE (차감하지 않음)
  */
 @Component
-@ConditionalOnProperty(name = "fixops.workorder.fake", havingValue = "false", matchIfMissing = true)
 public class HttpWorkOrderClient implements WorkOrderClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpWorkOrderClient.class);
@@ -73,7 +71,6 @@ public class HttpWorkOrderClient implements WorkOrderClient {
             body = client.get()
                     .uri(basePath + "/{id}", workOrderId)
                     .headers(h -> {
-                        h.set("X-Member-Id", String.valueOf(caller.memberId()));
                         if (caller.authorization() != null && !caller.authorization().isBlank()) {
                             h.set("Authorization", caller.authorization());
                         }

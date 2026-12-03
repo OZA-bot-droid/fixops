@@ -4,12 +4,12 @@
   같은 순간에 요청이 몰려도 재고가 틀리지 않는지. docs/07 T12 "재고 부족/동시 차감: 음수 불가, 원장 1회".
 
 준비 (D13 부터 로그인 토큰이 필요하다)
-  1) postgres·redis·member(·gateway) 를 띄우고, inventory 를 가짜 WorkOrder 를 켜고 실행
-       PowerShell:  $env:WORKORDER_FAKE="true"; python scripts/dev.py run inventory
+  1) postgres·redis·member(·gateway)·workorder·inventory 를 실행
+     화면에서 작업지시를 만들고 기술자 배정 → 진행 중(IN_PROGRESS) 으로 바꾼 뒤 그 번호를 기억해 둔다
   2) 브라우저에서 ADMIN 계정으로 로그인 → 개발자 도구(F12) → Network → 아무 /api 요청
      → Request Headers 의 Authorization: Bearer 뒤의 값(eyJ...)을 복사 (15분이면 만료)
   3) 다른 창에서 이 스크립트 실행 (BUILDING 조직이면 --complex-id 도)
-       python inventory-service/concurrency/concurrency_check.py --token eyJ... --org-id 1 --complex-id 3
+       python inventory-service/concurrency/concurrency_check.py --token eyJ... --org-id 1 --complex-id 3 --work-order-id 15
   3) 끝나면 ledger_check.sql 로 DB 를 직접 확인 (스크립트가 마지막에 명령을 알려 줌)
 
 Python 기본 라이브러리만 쓴다 (설치할 것 없음). 매번 새 부품을 만들어 쓰므로 여러 번 돌려도 된다.
@@ -40,11 +40,10 @@ class Api:
     서버가 Member 에 "이 토큰의 주인이 이 조직의 ADMIN 인가"를 확인한다 (화면과 같은 방식)."""
 
     def __init__(self, base_url: str, token: str, org_id: int, complex_id: int | None = None,
-                 work_order_id: int = 811):
+                 work_order_id: int = 0):
         self.base = base_url.rstrip("/")
         # 부품 사용에 쓸 작업지시 번호 (D15: --work-order-id 로 바꿀 수 있게)
-        #   가짜 WorkOrder: 아무 번호나 "진행 중" (9001·9004·9503 제외). 기본 811 은 시험용으로 정한 번호
-        #   실제 WorkOrder: 내 조직의 진행 중(IN_PROGRESS) 작업지시 번호를 넘겨야 한다
+        #   내 조직의 진행 중(IN_PROGRESS) 작업지시 번호를 넘겨야 한다 (실제 WorkOrder 가 확인한다)
         self.work_order_id = work_order_id
         token = token.removeprefix("Bearer ").strip()
         self.headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -222,7 +221,7 @@ def s6_mixed(api: Api, rep: Report, n: int):
 # ======================================================================
 
 def preflight(api: Api):
-    """서버가 떠 있고, 가짜 WorkOrder 가 켜져 있는지 먼저 확인한다."""
+    """서버가 떠 있고, 부품 사용(WorkOrder 확인)까지 되는지 먼저 확인한다."""
     try:
         status, _ = api.call("GET", "/inventory/parts?size=1")
     except urllib.error.URLError as e:
@@ -244,14 +243,13 @@ def preflight(api: Api):
 
 
 def explain_usage_failure(api: Api, status: int, body) -> None:
-    """부품 사용 사전 확인이 실패했을 때 원인을 알려 준다 (가짜·실제 WorkOrder 둘 다)."""
+    """부품 사용 사전 확인이 실패했을 때 원인을 알려 준다."""
     code = (body.get("error") or {}).get("code") if isinstance(body, dict) else None
     wo = api.work_order_id
     if status == 503:
         raise SystemExit(
             f"부품 사용이 503 입니다. 작업지시 {wo} 를 확인할 WorkOrder 에 연결할 수 없습니다.\n"
-            '  가짜로 시험:  $env:WORKORDER_FAKE="true"; python scripts/dev.py run inventory\n'
-            "  실제로 시험:  WorkOrder(8083) 가 떠 있는지 확인")
+            "  WorkOrder(8083) 가 떠 있는지 확인하세요.")
     if status == 404:
         raise SystemExit(f"작업지시 {wo} 가 없거나 다른 조직 것입니다 (404). --work-order-id 를 확인하세요.")
     if status == 409 and code == "WORK_ORDER_NOT_IN_PROGRESS":
@@ -271,8 +269,8 @@ def main():
     ap.add_argument("--org-id", type=int, required=True, help="상단에서 고른 조직 번호")
     ap.add_argument("--complex-id", type=int, default=None, help="BUILDING 조직이면 단지 번호 (FACTORY 면 생략)")
     ap.add_argument("-n", type=int, default=20, help="한 시나리오에서 동시에 보낼 요청 수")
-    ap.add_argument("--work-order-id", type=int, default=811,
-                    help="부품 사용에 쓸 작업지시 번호 (가짜면 아무 번호, 실제면 진행 중인 작업지시)")
+    ap.add_argument("--work-order-id", type=int, required=True,
+                    help="부품 사용에 쓸 작업지시 번호 (내 조직의 진행 중 IN_PROGRESS 작업지시)")
     args = ap.parse_args()
 
     api = Api(args.base_url, args.token, args.org_id, args.complex_id, args.work_order_id)

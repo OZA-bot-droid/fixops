@@ -37,6 +37,11 @@ export async function createPart(values, key, image = null) {
   return unwrap(await api.post("/inventory/parts", form, { ...idem(key), timeout: 60000 }));
 }
 
+/** 부품 정보 수정 (PATCH /inventory/parts/{id}, ADMIN). 바꿀 항목만 보낸다. 예) { safetyStock: 30 } */
+export async function updatePart(partId, values) {
+  return unwrap(await api.patch(`/inventory/parts/${partId}`, values, { params: withScope() }));
+}
+
 /** 사용 중지 / 다시 사용 (POST /inventory/parts/{id}/deactivate | activate, ADMIN, 2026-12-01). 바뀐 부품을 돌려준다 */
 export async function setPartActive(partId, active) {
   return unwrap(await api.post(`/inventory/parts/${partId}/${active ? "activate" : "deactivate"}`, undefined, { params: withScope() }));
@@ -61,8 +66,9 @@ export async function fetchPartImage(partId, signal) {
 }
 
 /** 입고 (POST /inventory/receipts). ADMIN */
-export async function receiveStock({ partId, quantity, note }, key) {
-  return unwrap(await api.post("/inventory/receipts", { partId, quantity, note: note || undefined, operationKey: key }, idem(key)));
+//   partRequestId: 승인된 부품 요청으로 입고할 때 그 요청 번호 (요청에 "입고 완료"가 남는다, 2026-12-03)
+export async function receiveStock({ partId, quantity, note, partRequestId }, key) {
+  return unwrap(await api.post("/inventory/receipts", { partId, quantity, note: note || undefined, operationKey: key, partRequestId: partRequestId || undefined }, idem(key)));
 }
 
 /** 반납 (POST /inventory/returns, D14). 그 사용을 기록한 본인만. 재고 +, 원장 STOCK_RETURN */
@@ -137,13 +143,13 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0
 
 // 서버 응답 → 화면 이름 (요청자 이름은 Member 소유라 아직 번호만)
 const toRequestView = (r) => ({
-  requestId: r.requestId, partId: r.partId,
+  requestId: r.requestId, requestType: r.requestType || "STOCK", partId: r.partId,   // REACTIVATE: 다시 사용 요청 (2026-12-02)
   partName: r.partId ? `${r.sku} · ${r.partName}` : r.partName,
   sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
   workOrderId: r.workOrderId,
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
   status: r.status, rejectReason: r.rejectReason, requester: `회원 #${r.requestedBy}`,
-  requestedAt: r.requestedAt, decidedAt: r.decidedAt,
+  requestedAt: r.requestedAt, decidedAt: r.decidedAt, receivedAt: r.receivedAt || null,   // receivedAt: 이 요청으로 입고한 시각
   images: r.images || [],   // 첨부 사진 정보 (내용은 fetchPartRequestImage 로 따로)
 });
 
@@ -157,10 +163,11 @@ export async function listPartRequestsPage({ status = "ALL", page = 0, size = 20
   return { total: res.totalElements, items: res.content.map(toRequestView) };
 }
 
-/** sku·category·unit·safetyStock: 목록에 없는 새 부품일 때 기술자가 적는 정보 (관리자가 등록할 때 미리 채워짐) */
+/** sku·category·unit·safetyStock: 목록에 없는 새 부품일 때 기술자가 적는 정보 (관리자가 등록할 때 미리 채워짐)
+ *  등록된 부품이면 safetyStock 은 "안전 재고 변경 제안" (바꿨을 때만 보낸다) */
 export async function createPartRequest({ partId = null, partName, sku, category, unit, safetyStock, quantity, workOrderId, reason, images = [] }) {
   // 등록된 부품이면 partId 만 보내도 서버가 부품 정보로 채운다
-  const body = partId ? { partId, quantity, workOrderId, reason } : { partName, sku, category, unit, safetyStock, quantity, workOrderId, reason };
+  const body = partId ? { partId, safetyStock, quantity, workOrderId, reason } : { partName, sku, category, unit, safetyStock, quantity, workOrderId, reason };
   if (!images.length) {
     return toRequestView(unwrap(await api.post("/inventory/part-requests", body, { params: withScope() })));
   }
@@ -169,6 +176,11 @@ export async function createPartRequest({ partId = null, partName, sku, category
   form.append("request", new Blob([JSON.stringify(body)], { type: "application/json" }));
   images.forEach((f) => form.append("images", f, f.name));
   return toRequestView(unwrap(await api.post("/inventory/part-requests", form, { params: withScope(), timeout: 60000 })));
+}
+
+/** 다시 사용 요청 (POST /inventory/part-requests/reactivations, 2026-12-02). 관리자가 승인하면 부품이 다시 사용 중이 된다 */
+export async function requestReactivation(partId, reason) {
+  return toRequestView(unwrap(await api.post("/inventory/part-requests/reactivations", { partId, reason: reason || undefined }, { params: withScope() })));
 }
 
 /** 첨부 사진 한 장 (Blob). img 태그는 로그인 토큰을 못 붙여서 이렇게 받아 쓴다 */
@@ -214,5 +226,7 @@ export function inventoryErrorMessage(error) {
   if (status === 415) return "서버가 사진 첨부를 지원하지 않습니다. inventory 서비스를 최신 코드로 다시 실행해 주세요.";
   // 입력 오류는 서버가 이유를 적어 주면 그 문장을 보여 준다 (예: 사진 형식). 기본 문구면 아래 MESSAGES 사용
   if (code === "INVALID_INPUT" && serverMessage && !serverMessage.startsWith("입력값")) return serverMessage;
+  // 상태 오류는 서버가 이유를 적어 준다 (예: "이미 다시 사용 요청을 보냈습니다")
+  if (code === "INVALID_STATE_TRANSITION" && serverMessage) return serverMessage;
   return MESSAGES[code] || error?.response?.data?.error?.message || "요청을 처리하지 못했습니다.";
 }

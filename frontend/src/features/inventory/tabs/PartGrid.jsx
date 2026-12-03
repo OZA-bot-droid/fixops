@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { StockBadge } from "../inventoryUi";
 import { PartCover } from "../inventoryImages";
 
@@ -49,20 +48,3 @@ export default function PartGrid({ parts, onOpen, actions, empty = "조건에 �
     </ul>
   );
 }
-
-/**
- * 보기 방식 [카드 | 표] 상태. 마지막으로 고른 방식을 브라우저에 기억한다 (못 쓰는 환경이면 기본값 "카드").
- *   storageKey 를 화면마다 다르게 주면 관리자 목록과 기술자 목록을 따로 기억한다
- */
-export function useViewMode(storageKey) {
-  const [view, setView] = useState(() => {
-    try { return localStorage.getItem(storageKey) === "table" ? "table" : "card"; } catch { return "card"; }
-  });
-  const change = (v) => {
-    setView(v);
-    try { localStorage.setItem(storageKey, v); } catch { /* 저장 못 해도 화면은 동작 */ }
-  };
-  return [view, change];
-}
-
-export const VIEW_OPTIONS = [{ value: "card", label: "카드" }, { value: "table", label: "표" }];

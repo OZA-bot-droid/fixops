@@ -68,7 +68,7 @@ export default function StockHistoryTab() {
           </>
         )}
       </Card>
-      {!selectedId && <p className="mt-3 text-[12px] text-fixops-muted">부품명을 누르면 그 부품의 상세 변동 이력을 볼 수 있습니다. 원장은 수정·삭제하지 않습니다. 잘못된 기록은 반납·조정 기록을 새로 남겨 바로잡습니다.</p>}
+      {!selectedId && <p className="mt-3 text-[12px] text-fixops-muted">부품명을 누르면 그 부품의 상세 변동 이력을 볼 수 있습니다. 원장은 수정·삭제하지 않습니다.</p>}
     </>
   );
 }
