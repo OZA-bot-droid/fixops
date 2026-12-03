@@ -5,13 +5,16 @@
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
+from app.clients.asset_client import (
+    AssetClientAuthorizationError,
+    AssetClientError,
+    AssetRestClient,
+)
 
 
 MAX_SEARCH_LIMIT = 50
@@ -59,17 +62,20 @@ class AssetToolAuthorizationError(AssetToolError):
 class AssetRestAdapter:
     """위임 사용자 토큰으로 권한이 확인되는 Asset REST 데이터를 읽는다."""
 
-    def __init__(self, base_url: str | None = None, timeout_seconds: float = 5.0):
-        # Compose에서는 asset 서비스 이름으로 접근하고, 필요하면 환경 변수로 주소를 바꾼다.
-        self.base_url = (base_url or os.getenv("ASSET_SERVICE_URL", "http://asset:8082")).rstrip("/")
-        self.timeout_seconds = timeout_seconds
+    def __init__(
+        self,
+        base_url: str | None = None,
+        timeout_seconds: float = 5.0,
+        client: AssetRestClient | None = None,
+    ):
+        self.client = client or AssetRestClient(base_url, timeout_seconds)
 
     async def get_asset_info(
         self, arguments: GetAssetInfoArguments, context: DelegatedAssetContext
     ) -> dict[str, Any]:
         """인증된 사용자의 현재 범위에서 ID가 일치하는 설비 한 건을 반환한다."""
         # 현재 Asset REST에는 단건 조회 경로가 없어, 권한이 확인되는 목록에서 ID를 찾는다.
-        assets = await self._list_assets(context)
+        assets = await self._list_assets(context, context.complex_id)
         asset = next((item for item in assets if item.get("id") == arguments.asset_id), None)
         if asset is None:
             # 없는 ID와 권한 밖 ID를 구분하지 않아 다른 조직 자원 존재 여부를 노출하지 않는다.
@@ -115,36 +121,17 @@ class AssetRestAdapter:
     async def _list_assets(
         self, context: DelegatedAssetContext, complex_id: int | None = None
     ) -> list[dict[str, Any]]:
-        # 조직 ID와 JWT가 위임 컨텍스트에 없으면 요청을 보내지 않는다.
-        if not context.access_token or context.organization_id <= 0:
-            raise AssetToolAuthorizationError("DELEGATED_CONTEXT_REQUIRED")
-
-        # 조직 ID는 AI가 입력한 값이 아니라 MCP 호스트가 전달한 값만 쓴다.
-        params: dict[str, int] = {"organizationId": context.organization_id}
-        if complex_id is not None:
-            params["complexId"] = complex_id
-
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.get(
-                    f"{self.base_url}/api/assets",
-                    params=params,
-                    # 사용자 JWT를 전달해 Asset과 Member가 실제 권한을 재검증하게 한다.
-                    headers={"Authorization": f"Bearer {context.access_token}"},
-                )
-            if response.status_code in (401, 403):
-                # 인증·인가 실패는 대체 조회로 우회하지 않는다.
-                raise AssetToolAuthorizationError("ASSET_ACCESS_DENIED")
-            response.raise_for_status()
-            payload = response.json()
-        except AssetToolAuthorizationError:
-            raise
-        except (httpx.HTTPError, ValueError) as error:
-            raise AssetToolError("ASSET_SERVICE_UNAVAILABLE") from error
-
-        if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
-            raise AssetToolError("INVALID_ASSET_RESPONSE")
-        return payload
+            # 사용자와 조직 범위는 MCP 도구 인자가 아닌 위임 컨텍스트만 사용한다.
+            return await self.client.list_assets(
+                context.access_token,
+                context.organization_id,
+                complex_id,
+            )
+        except AssetClientAuthorizationError as error:
+            raise AssetToolAuthorizationError(str(error)) from error
+        except AssetClientError as error:
+            raise AssetToolError(str(error)) from error
 
 
 def _asset_fields(asset: dict[str, Any]) -> dict[str, Any]:
