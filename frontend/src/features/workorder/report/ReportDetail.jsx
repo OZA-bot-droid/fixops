@@ -11,9 +11,12 @@ import { RecordForm } from "../components/RecordForm";
 import { ActionModal } from "../components/ActionModal";
 import { ReportBooking } from "./ReportBooking";
 import { locationName, memberName } from "../utils/displayNames";
+import { WorkOrderTitle } from "../components/WorkOrderTitle";
 
 export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const mine = ctx.role === "USER";
+  const isAdmin = ctx.role === "ADMIN";
+  const isTechnician = ctx.role === "TECHNICIAN";
   const q = useQuery(`${id}:${mine}`, (s) => reports.detail(mine, id, s));
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState("");
@@ -67,9 +70,18 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     ["검토일", formatDate(r.reviewedAt)],
                     [
                       "연결 작업지시",
-                      r.workOrderId
-                        ? r.workOrderTitle || `#${r.workOrderId}`
-                        : "미생성",
+
+                      ctx.role === "ADMIN" ? (
+                        <WorkOrderTitle
+                          ctx={ctx}
+                          workOrderId={r.workOrderId}
+                          title={r.workOrderTitle}
+                        />
+                      ) : r.workOrderId ? (
+                        r.workOrderTitle || `#${r.workOrderId}`
+                      ) : (
+                        "미생성"
+                      ),
                     ],
                     ["반려 사유", r.rejectionReason],
                   ]}
@@ -81,37 +93,55 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
-                  {r.status === "REPORTED" &&
-                    !r.workOrderId &&
-                    (mine ? (
-                      <>
-                        <Button
-                          variant="secondary"
-                          onClick={() => setAction("editReport")}
-                        >
-                          수정
-                        </Button>
-                        <Button
-                          variant="danger"
-                          onClick={() => setAction("cancel")}
-                        >
-                          신고 취소
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          variant="danger"
-                          onClick={() => setAction("reject")}
-                        >
-                          반려
-                        </Button>
+                  {/* 아직 접수되지 않은 신고 */}
+                  {r.status === "REPORTED" && !r.workOrderId && (
+                    <>
+                      {/* 일반 사용자 */}
+                      {mine && (
+                        <>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setAction("editReport")}
+                          >
+                            수정
+                          </Button>
+
+                          <Button
+                            variant="danger"
+                            onClick={() => setAction("cancel")}
+                          >
+                            신고 취소
+                          </Button>
+                        </>
+                      )}
+
+                      {/* 관리자 */}
+                      {isAdmin && (
+                        <>
+                          <Button
+                            variant="danger"
+                            onClick={() => setAction("reject")}
+                          >
+                            반려
+                          </Button>
+
+                          <Button onClick={() => setAction("convert")}>
+                            작업지시 생성
+                          </Button>
+                        </>
+                      )}
+
+                      {/* 기술자 */}
+                      {isTechnician && (
                         <Button onClick={() => setAction("convert")}>
-                          작업지시 생성
+                          신고 접수 및 작업지시 생성
                         </Button>
-                      </>
-                    ))}
-                  {!mine && r.workOrderId && (
+                      )}
+                    </>
+                  )}
+
+                  {/* 연결된 작업지시 상세 */}
+                  {isAdmin && r.workOrderId && (
                     <Button onClick={() => onOrder(r.workOrderId)}>
                       작업지시 상세
                     </Button>
@@ -142,10 +172,15 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   }}
                 />
               )}
-              {["cancel", "reject"].includes(action) && (
+              {((mine && action === "cancel") ||
+                (isAdmin && action === "reject")) && (
                 <ActionModal
                   title={action === "cancel" ? "신고 취소" : "신고 반려"}
-                  description="신고 접수 상태에서만 처리할 수 있습니다."
+                  description={
+                    action === "cancel"
+                      ? "등록한 신고를 취소합니다. 접수 상태에서만 가능합니다."
+                      : "처리하기 어려운 신고를 반려합니다. 반려 사유를 입력해 주세요."
+                  }
                   onClose={() => {
                     setAction(null);
                     q.reload();

@@ -42,6 +42,7 @@ import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.common.security.service.MemberAuthorizationService;
 import com.fixops.workorder.report.policy.ReportAuthorization;
 import org.springframework.data.jpa.domain.Specification;
+import com.fixops.workorder.booking.config.BookingProperties;
 
 @Service
 @RequiredArgsConstructor
@@ -64,6 +65,8 @@ public class ScheduleQueryService {
     private final MemberAuthorizationService authorizationService;
 
     private final ReportAuthorization reportAuthorization;
+
+    private final BookingProperties bookingProperties;
 
     // 관리자 예약 목록
     public Page<ScheduleReadDTO> getSchedules(ScheduleSearchDTO dto, String bearer) {
@@ -155,7 +158,13 @@ public class ScheduleQueryService {
 
         ScheduleProposal proposal = findCurrentProposal(schedule);
 
-        return toReadDTO(schedule, workOrder, proposal, userId, clock.instant());
+        // 동일한 기준 시각 사용
+        Instant now = clock.instant();
+
+        // 이전 미완료 예약 조회
+        Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(List.of(schedule), now);
+
+        return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes);
     }
 
 
@@ -188,9 +197,12 @@ public class ScheduleQueryService {
 
         Instant now = clock.instant();
 
+        // 이전 미완료 예약 일괄 조회
+        Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(schedules, now);
+
         return schedules.stream().map(
-                schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId,
-                                      now)).toList();
+                schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId, now,
+                                      overdueEndTimes)).toList();
     }
 
 
@@ -212,8 +224,18 @@ public class ScheduleQueryService {
         // 1. WorkOrder가 아직 생성되지 않은 경우
         if (report.getWorkOrderId() == null) {
 
-            return new ReportBookingContextDTO(report.getId(), report.getStatus(), null, null, null, false, null, false,
-                                               "연결된 작업지시가 없습니다.");
+            return new ReportBookingContextDTO(
+                    report.getId(),
+                    report.getStatus(),
+                    null,   // workOrderId
+                    null,   // workOrderTitle
+                    null,   // workOrderStatus
+                    null,   // technicianId
+                    false,
+                    null,
+                    false,
+                    "연결된 작업지시가 없습니다."
+            );
         }
 
 
@@ -269,34 +291,32 @@ public class ScheduleQueryService {
         } else if (workOrder.getStatus() == WorkOrderStatus.REPORTED) {
 
             unavailableReason = "담당 기술자 배정을 기다리고 있습니다.";
+
+        } else if (!isBookableWorkOrder(workOrder)) {
+
+            unavailableReason = "종료된 작업지시는 신규 방문 예약을 요청할 수 없습니다.";
+
+        } else if (workOrder.getAssignedTo() == null) {
+
+            unavailableReason = "담당 기술자가 배정되지 않았습니다.";
         }
 
 
         boolean canRequestBooking = unavailableReason == null;
 
 
-        // 6. 신고 및 예약 관련 최소 정보 반환
+        // 6. 연결된 작업지시가 있는 경우 - 신고 및 예약 관련 최소 정보 반환
         return new ReportBookingContextDTO(
-
                 report.getId(),
-
                 report.getStatus(),
-
                 workOrder.getId(),
-
+                workOrder.getTitle(),
                 workOrder.getStatus(),
-
                 workOrder.getAssignedTo(),
-
                 hasActiveSchedule,
-
                 activeScheduleId,
-
                 canRequestBooking,
-
-                unavailableReason
-
-        );
+                unavailableReason);
     }
 
     // =====================================
@@ -415,46 +435,36 @@ public class ScheduleQueryService {
         }
     }
 
-    // =====================================
-    // 9. 예약 페이지의 DTO 일괄 변환
-    // =====================================
-
+    // 예약 페이지의 DTO 일괄 변환
     private Page<ScheduleReadDTO> mapPage(Page<MaintenanceSchedule> schedules, Long userId) {
 
         List<MaintenanceSchedule> content = schedules.getContent();
 
-
         // WorkOrder 일괄 조회
         Map<Long, WorkOrder> workOrders = loadWorkOrders(content);
-
 
         // 현재 Proposal 일괄 조회
         Map<Long, ScheduleProposal> proposals = loadProposals(content);
 
-
-        // 한 페이지에서는 동일한 기준 시각 사용
+        // 동일한 기준 시각 사용
         Instant now = clock.instant();
 
+        // 기술자별 이전 미완료 예약 일괄 조회
+        Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(content, now);
 
         return schedules.map(schedule -> {
 
             WorkOrder workOrder = workOrders.get(schedule.getWorkOrderId());
 
-
-            // FK 및 데이터 정합성 확인
             if (workOrder == null) {
-
                 throw new IllegalStateException("예약에 연결된 WorkOrder가 존재하지 않습니다.");
             }
 
-
             ScheduleProposal proposal = getCurrentProposal(schedule, proposals);
 
-
-            return toReadDTO(schedule, workOrder, proposal, userId, now);
+            return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes);
         });
     }
-
 
     // WorkOrder ID를 모아 일괄 조회
     private Map<Long, WorkOrder> loadWorkOrders(List<MaintenanceSchedule> schedules) {
@@ -546,19 +556,8 @@ public class ScheduleQueryService {
     // 10. 조회 전용 DTO 변환
     // =====================================
 
-    private ScheduleReadDTO toReadDTO(
-
-            MaintenanceSchedule schedule,
-
-            WorkOrder workOrder,
-
-            ScheduleProposal proposal,
-
-            Long userId,
-
-            Instant now
-
-    ) {
+    private ScheduleReadDTO toReadDTO(MaintenanceSchedule schedule, WorkOrder workOrder, ScheduleProposal proposal,
+                                      Long userId, Instant now, Map<Long, Instant> overdueEndTimes) {
 
         MaintenanceScheduleStatus status = schedule.getStatus();
 
@@ -598,73 +597,27 @@ public class ScheduleQueryService {
 
 
         // 6. 방문 완료 가능 여부
-        boolean canComplete = status == MaintenanceScheduleStatus.CONFIRMED && isBookableWorkOrder(
-                workOrder) && !now.isBefore(schedule.getStartAt()) && accessPolicy.canCompleteSchedule(workOrder,
-                                                                                                       schedule,
-                                                                                                       userId);
+        boolean canComplete = status == MaintenanceScheduleStatus.CONFIRMED && isBookableWorkOrder(workOrder) && !now.isBefore(schedule.getStartAt())
+                                            && accessPolicy.canCompleteSchedule(workOrder, schedule, userId);
 
+        // 예정 종료 시각 초과 여부
+        boolean overdue = isOverdue(schedule, now);
+
+        // 이전 예약으로 인한 지연 가능성
+        boolean delayRisk = hasDelayRisk(schedule, overdueEndTimes, now);
 
         // 7. 조회 응답 생성
-        return new ScheduleReadDTO(
-
-                schedule.getId(),
-
-                schedule.getWorkOrderId(),
-
-                workOrder.getTitle(),
-
-                workOrder.getOrganizationId(),
-
-                workOrder.getComplexId(),
-
-                workOrder.getLocationId(),
-
-                workOrder.getAssetId(),
-
-                workOrder.getStatus(),
-
-                schedule.getTechnicianId(),
-
-                schedule.getRequestedBy(),
-
-                schedule.getStartAt(),
-
-                schedule.getEndAt(),
-
-                schedule.getStatus(),
-
-                schedule.getCurrentProposalId(),
-
-                ScheduleProposalResponseDTO.fromEntity(proposal),
-
-                expectedResponderId,
-
-                schedule.getNegotiationExpiresAt(),
-
-                schedule.getConfirmedAt(),
-
-                schedule.getCancelledBy(),
-
-                schedule.getCancelledAt(),
-
-                schedule.getCancellationReason(),
-
-                schedule.getCompletedBy(),
-
-                schedule.getCompletedAt(),
-
-                schedule.getCreatedAt(),
-
-                schedule.getUpdatedAt(),
-
-                canRespond,
-
-                canCancel,
-
-                canComplete,
-
-                responseExpired
-
+        return new ScheduleReadDTO(schedule.getId(), schedule.getWorkOrderId(), workOrder.getTitle(),
+                                   workOrder.getOrganizationId(), workOrder.getComplexId(), workOrder.getLocationId(),
+                                   workOrder.getAssetId(), workOrder.getStatus(), schedule.getTechnicianId(),
+                                   schedule.getRequestedBy(), schedule.getStartAt(), schedule.getEndAt(),
+                                   schedule.getStatus(), schedule.getCurrentProposalId(),
+                                   ScheduleProposalResponseDTO.fromEntity(proposal), expectedResponderId,
+                                   schedule.getNegotiationExpiresAt(), schedule.getConfirmedAt(),
+                                   schedule.getCancelledBy(), schedule.getCancelledAt(),
+                                   schedule.getCancellationReason(), schedule.getCompletedBy(),
+                                   schedule.getCompletedAt(), schedule.getCreatedAt(), schedule.getUpdatedAt(),
+                                   canRespond, canCancel, canComplete, responseExpired, overdue, delayRisk
         );
     }
 
@@ -673,5 +626,66 @@ public class ScheduleQueryService {
     private boolean isBookableWorkOrder(WorkOrder workOrder) {
 
         return workOrder.getStatus() == WorkOrderStatus.ASSIGNED || workOrder.getStatus() == WorkOrderStatus.IN_PROGRESS;
+    }
+
+    // 기술자별 당일 미완료 초과 예약의 가장 이른 종료 시각 조회
+    private Map<Long, Instant> loadOverdueEndTimes(List<MaintenanceSchedule> schedules, Instant now) {
+
+        // 1. 조회 대상 확정 예약의 기술자 ID 수집
+        Set<Long> technicianIds = schedules.stream().filter(
+                schedule -> schedule.getStatus() == MaintenanceScheduleStatus.CONFIRMED).map(
+                MaintenanceSchedule::getTechnicianId).collect(Collectors.toSet());
+
+        if (technicianIds.isEmpty()) {
+            return Map.of();
+        }
+
+        // 2. 예약 정책 시간대를 기준으로 당일 시작 시각 계산
+        Instant dayStart = now.atZone(bookingProperties.getTimeZone()).toLocalDate().atStartOfDay(
+                bookingProperties.getTimeZone()).toInstant();
+
+        // 3. 해당 기술자들의 미완료 초과 예약 일괄 조회
+        List<MaintenanceSchedule> overdueSchedules = scheduleRepository.findOverdueSchedules(technicianIds,
+                                                                                             MaintenanceScheduleStatus.CONFIRMED,
+                                                                                             dayStart, now);
+
+        // 4. 기술자별 가장 이른 미완료 예약 종료 시각 저장
+        return overdueSchedules.stream().collect(
+                Collectors.toMap(MaintenanceSchedule::getTechnicianId, MaintenanceSchedule::getEndAt,
+                                 (first, second) -> first.isBefore(second) ? first : second));
+    }
+
+    // 예약 예정 시간 초과 여부
+    private boolean isOverdue(MaintenanceSchedule schedule, Instant now) {
+
+        return schedule.getStatus() == MaintenanceScheduleStatus.CONFIRMED && !now.isBefore(schedule.getEndAt());
+    }
+
+    // 이전 미완료 예약으로 인한 방문 지연 가능성
+    private boolean hasDelayRisk(MaintenanceSchedule schedule, Map<Long, Instant> overdueEndTimes, Instant now) {
+
+        // 확정 예약만 검사
+        if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED) {
+            return false;
+        }
+
+        // 당일 예약만 검사
+        var zone = bookingProperties.getTimeZone();
+
+        if (!schedule.getStartAt().atZone(zone).toLocalDate().equals(now.atZone(zone).toLocalDate())) {
+            return false;
+        }
+
+        // 동일 기술자의 이전 미완료 예약 종료 시각
+        Instant previousEndAt = overdueEndTimes.get(schedule.getTechnicianId());
+
+        // 이전 미완료 예약이 없는 경우
+        if (previousEndAt == null) {
+            return false;
+        }
+
+        // 이전 예약 종료 시각이 현재 예약 시작 시각보다
+        // 이전이거나 같으면 지연 가능성 표시
+        return !previousEndAt.isAfter(schedule.getStartAt());
     }
 }

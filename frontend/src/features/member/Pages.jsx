@@ -12,6 +12,7 @@ import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
+import AccountEditFields from "./AccountEditFields";
 import { explainError as explain } from "../../api/errors";
 import {
   Alert,
@@ -623,7 +624,7 @@ export function ProfilePage() {
               mt-8 grid gap-6
             "
             >
-              <Field label="이름" value={user?.name || ""} disabled readOnly />
+              <AccountEditFields key={user?.id} kind="profile" user={user} />
 
               <Field
                 label="이메일"
@@ -667,6 +668,7 @@ export function ProfilePage() {
               계정 보안
             </h2>
 
+            <AccountEditFields key={user?.id} kind="password" user={user} />
             <div
               className="
               mt-6 grid gap-6

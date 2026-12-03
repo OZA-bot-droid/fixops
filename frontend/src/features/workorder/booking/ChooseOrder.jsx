@@ -24,8 +24,8 @@ export function ChooseOrder({ ctx, onChoose, onBack }) {
         </Button>
       </div>
       <Alert>
-        현재 정책상 WorkOrder를 생성한 관리자만 최초 예약을 요청할 수 있습니다.
-        활성 예약 여부는 다음 단계에서 확인합니다.
+        본인이 등록한 작업지시에 대해 방문 예약을 생성할 수 있습니다. 이미
+        확정된 예약이 있는 경우 추가 예약이 제한됩니다.
       </Alert>
       <Tabs
         items={[

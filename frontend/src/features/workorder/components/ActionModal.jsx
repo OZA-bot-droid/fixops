@@ -12,6 +12,7 @@ export function ActionModal({
   onClose,
   onSuccess,
   idempotent = false,
+  formatError = message,
 }) {
   const lock = useRef(false),
     saved = useRef(null);
@@ -36,16 +37,23 @@ export function ActionModal({
     } catch (e) {
       const ambiguous =
         !!saved.current && (!e.response || e.response.status >= 500);
+
       if (ambiguous) {
         setUncertain(true);
+
         if (!idempotent) setBlocked(true);
+
         setError(
-          `${message(e)} 결과가 불명확합니다. ${idempotent ? "같은 요청으로 재시도할 수 있습니다." : "목록을 새로 조회한 후 확인하세요."}`,
+          `${formatError(e)} 결과가 불명확합니다. ${
+            idempotent
+              ? "같은 요청으로 재시도할 수 있습니다."
+              : "목록을 새로 조회한 후 확인하세요."
+          }`,
         );
       } else {
         saved.current = null;
         setUncertain(false);
-        setError(message(e));
+        setError(formatError(e));
       }
     } finally {
       lock.current = false;
@@ -56,8 +64,11 @@ export function ActionModal({
     if (!lock.current) onClose();
   }
   return (
-    <Modal open title={title} description={description} onClose={close}>
+    <Modal open title={title} onClose={close}>
       <form onSubmit={submit} className="grid gap-4">
+        {/* 모달 기능 설명 */}
+        {description && <Alert>{description}</Alert>}
+
         <fieldset
           disabled={busy || uncertain}
           className="grid max-h-[58vh] gap-4 overflow-y-auto p-1"

@@ -30,13 +30,15 @@ public class AssetService {
     private final AssetCategoryRepository categories;
     private final LocationRepository locations;
     private final AssetCategoryInitializationService categoryInitialization;
+    private final AssetCodeGenerator assetCodes;
 
     public AssetService(AssetRepository assets, AssetCategoryRepository categories, LocationRepository locations,
-                        AssetCategoryInitializationService categoryInitialization) {
+                        AssetCategoryInitializationService categoryInitialization, AssetCodeGenerator assetCodes) {
         this.assets = assets;
         this.categories = categories;
         this.locations = locations;
         this.categoryInitialization = categoryInitialization;
+        this.assetCodes = assetCodes;
     }
 
     public List<AssetResponse> list(Long organizationId, Long complexId) {
@@ -59,7 +61,7 @@ public class AssetService {
     public AssetCategoryResponse createCategory(AssetCategoryCreateRequest request) {
         try {
             AssetCategory category = categories.saveAndFlush(new AssetCategory(
-                    request.organizationId(), request.industryType(), request.name().trim()));
+                    request.organizationId(), request.industryType(), request.name().trim(), normalizeCategoryCode(request.code())));
             return AssetCategoryResponse.from(category);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ASSET_CATEGORY_ALREADY_EXISTS");
@@ -70,7 +72,14 @@ public class AssetService {
     @Transactional
     public AssetCategoryResponse updateCategory(Long id, Long organizationId, AssetCategoryUpdateRequest request) {
         AssetCategory category = findCategory(id, organizationId);
-        category.rename(request.name().trim());
+        String code = request.code() == null || request.code().isBlank()
+                ? category.getCode() : normalizeCategoryCode(request.code());
+        if (!category.getCode().equals(code)
+                && categories.existsByOrganizationIdAndIndustryTypeAndCodeAndIdNot(
+                        organizationId, category.getIndustryType(), code, id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ASSET_CATEGORY_CODE_ALREADY_EXISTS");
+        }
+        category.update(request.name().trim(), code);
         try {
             categories.flush();
             return AssetCategoryResponse.from(category);
@@ -103,9 +112,11 @@ public class AssetService {
                         request.categoryId(), request.organizationId(), location.getLocationType().industryType())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "ASSET_CATEGORY_INDUSTRY_MISMATCH"));
+        String sitePrefix = assetCodes.sitePrefix(organizationIndustry, request.complexId(), request.siteCode(), location);
+        String assetCode = assetCodes.nextCode(request.organizationId(), request.complexId(), category, sitePrefix);
         try {
             Asset asset = assets.saveAndFlush(new Asset(request.organizationId(), request.complexId(), location,
-                    category, request.assetCode().trim(), request.name().trim(), trimToNull(request.description())));
+                    category, assetCode, request.name().trim(), trimToNull(request.description())));
             return AssetResponse.from(asset);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ASSET_CODE_ALREADY_EXISTS");
@@ -158,5 +169,13 @@ public class AssetService {
     private String trimToNull(String value) {
         if (value == null || value.isBlank()) return null;
         return value.trim();
+    }
+
+    private String normalizeCategoryCode(String value) {
+        String normalized = value == null ? "" : value.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!normalized.matches("[A-Z0-9]{1,12}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_ASSET_CATEGORY_CODE");
+        }
+        return normalized;
     }
 }

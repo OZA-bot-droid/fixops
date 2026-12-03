@@ -13,6 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -56,6 +57,11 @@ public class Location {
     @Column(nullable = false, length = 200)
     private String name;
 
+    // 공장 루트 위치의 사업자등록번호를 설비 관리번호 접두어로 사용한다.
+    @Pattern(regexp = "[0-9]{10}")
+    @Column(name = "business_registration_number", length = 10)
+    private String businessRegistrationNumber;
+
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -77,12 +83,18 @@ public class Location {
 
     public Location(Long organizationId, Long complexId, Location parent,
                     LocationType locationType, String code, String name) {
+        this(organizationId, complexId, parent, locationType, code, name, null);
+    }
+
+    public Location(Long organizationId, Long complexId, Location parent,
+                    LocationType locationType, String code, String name, String businessRegistrationNumber) {
         this.organizationId = organizationId;
         this.complexId = complexId;
         this.parent = parent;
         this.locationType = locationType;
         this.code = code;
         this.name = name;
+        this.businessRegistrationNumber = businessRegistrationNumber;
     }
 
     public Long getId() { return id; }
@@ -93,15 +105,17 @@ public class Location {
     public LocationType getLocationType() { return locationType; }
     public String getCode() { return code; }
     public String getName() { return name; }
+    public String getBusinessRegistrationNumber() { return businessRegistrationNumber; }
     public LocationStatus getStatus() { return status; }
     public Long getDeactivatedByLocationId() { return deactivatedByLocationId; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
     /** 위치 식별자와 표시명을 정정하거나 이력 보존을 위해 비활성화한다. */
-    public void update(String code, String name, LocationStatus status) {
+    public void update(String code, String name, LocationStatus status, String businessRegistrationNumber) {
         this.code = code;
         this.name = name;
+        this.businessRegistrationNumber = businessRegistrationNumber;
         if (this.status != status) {
             // 직접 상태를 바꾼 경우 위치 연동 비활성화 원인을 해제한다.
             this.deactivatedByLocationId = null;

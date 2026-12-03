@@ -11,6 +11,12 @@ import com.fixops.workorder.report.dto.ReportSaveDTO;
 import com.fixops.workorder.report.dto.ReportUpdateDTO;
 import com.fixops.workorder.report.policy.ReportAuthorization;
 import com.fixops.workorder.report.repository.ReportRepository;
+import com.fixops.workorder.workorder.domain.WorkOrder;
+import com.fixops.workorder.workorder.repository.WorkOrderRepository;
+import com.fixops.workorder.common.security.domain.MemberRole;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
@@ -31,6 +37,7 @@ public class ReportService {
 
     private final ReportRepository reportRepository;
     private final ReportAuthorization reportAuthorization;
+    private final WorkOrderRepository workOrderRepository;
 
     // 유저 신고 등록
     public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
@@ -98,8 +105,9 @@ public class ReportService {
                 Sort.by(Sort.Direction.DESC, "id")));
 
         // 8. 조건 없음 - 전체 조회
-        return reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
-                                                     keyword, pageable).map(ReportResponseDTO::fromEntity);
+        return toReadPage(
+                reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
+                                                      keyword, pageable));
     }
 
     // 신고 수정
@@ -161,40 +169,59 @@ public class ReportService {
         return ReportResponseDTO.fromEntity(report);
     }
 
-    // 관리자 신고 목록 조회
+    // 관리자 및 기술자 신고 목록 조회
+    // 기술자는 요청 파라미터로 다른 상태를 전달하더라도 REPORTED 상태의 미접수 신고만 조회
     @Transactional(readOnly = true)
-    public Page<ReportResponseDTO> getAdminReports(String bearer, Long organizationId, Long complexId,
-                                                   Long locationId, String title, String status,
-                                                   int page, int size) {
-        // 사용자 및 필수 조직 ID 검증
+    public Page<ReportResponseDTO> getAdminReports(String bearer, Long organizationId, Long complexId, Long locationId,
+                                                   String title, String status, int page, int size) {
+
+        // 필수 조직 ID 및 선택적 ID 검증
         validateId(organizationId);
         validateOptionalId(complexId);
         validateOptionalId(locationId);
 
+
         // 페이지 검증
         if (page < 0 || size < 1 || size > 100) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
+
 
         // 제목 검색어 처리
         String keyword = title == null ? "" : title.trim();
 
         if (keyword.length() > 200) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // 상태값 변환
+
+        // 관리자 또는 기술자 권한 검증
+        AuthorizationDecision decision = reportAuthorization.requireStaffRead(bearer, organizationId, complexId);
+
+
+        // 페이지 및 정렬 설정
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(
+                Sort.by(Sort.Direction.DESC, "id")));
+
+
+        // 기술자: 접수 가능한 신고만 조회
+        if (decision.role() == MemberRole.TECHNICIAN) {
+
+            return toReadPage(
+                    reportRepository.findAvailableReports(organizationId, complexId, locationId, ReportStatus.REPORTED,
+                                                          keyword, pageable));
+        }
+
+
+        // 관리자: 기존 상태 필터 유지
         ReportStatus reportStatus = parseReportStatus(status);
 
-        // ADMIN 및 조직·단지 권한 검증
-        reportAuthorization.requireAdmin(bearer, organizationId, complexId);
 
-        // TODO: Asset 서비스 연동
-        // 요청 위치의 조직·단지 소속 검증
-
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
-
-        return reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword, pageable).map(ReportResponseDTO::fromEntity);
+        return toReadPage(
+                reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword,
+                                                  pageable));
     }
 
     // 신고 상세 조회
@@ -211,7 +238,7 @@ public class ReportService {
         reportAuthorization.requireOwner(bearer, report);
 
 
-        return ReportResponseDTO.fromEntity(report);
+        return toReadDTO(report);
     }
 
     // 신고 반려
@@ -241,17 +268,56 @@ public class ReportService {
         return ReportResponseDTO.fromEntity(report);
     }
 
-    // 관리자 신고 상세 조회
+    // 관리자 및 기술자 신고 상세 조회
     @Transactional(readOnly = true)
     public ReportResponseDTO getAdminReportDetail(Long reportId, String bearer) {
+
         validateId(reportId);
 
-        Report report = reportRepository.findById(reportId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // 실제 신고의 조직 및 단지 권한 검증
-        reportAuthorization.requireAdmin(bearer, report);
+        // 신고 조회
+        Report report = reportRepository.findById(reportId).orElseThrow(
+                () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        return ReportResponseDTO.fromEntity(report);
+
+        // 관리자 또는 접수 가능한 신고를 조회하는 기술자
+        reportAuthorization.requireStaffRead(bearer, report);
+
+
+        return toReadDTO(report);
+    }
+
+    // 신고 단건 조회용 메서드
+    private ReportResponseDTO toReadDTO(Report report) {
+
+        String workOrderTitle = null;
+
+        if (report.getWorkOrderId() != null) {
+
+            workOrderTitle = workOrderRepository.findById(report.getWorkOrderId()).filter(
+                    order -> matchesScope(report, order)).map(WorkOrder::getTitle).orElse(null);
+        }
+
+        return ReportResponseDTO.fromEntity(report, workOrderTitle);
+    }
+
+    // 신고 목록 조회용 메서드 - 신고 목록에서 각 작업지시를 개별 조회하면 N+1 문제가 발생할 수 있으므로 일괄 조회
+    private Page<ReportResponseDTO> toReadPage(Page<Report> reports) {
+
+        var workOrderIds = reports.getContent().stream().map(Report::getWorkOrderId).filter(
+                Objects::nonNull).distinct().toList();
+
+        Map<Long, WorkOrder> orders = workOrderRepository.findAllById(workOrderIds).stream().collect(
+                Collectors.toMap(WorkOrder::getId, order -> order));
+
+        return reports.map(report -> {
+
+            WorkOrder order = orders.get(report.getWorkOrderId());
+
+            String title = order != null && matchesScope(report, order) ? order.getTitle() : null;
+
+            return ReportResponseDTO.fromEntity(report, title);
+        });
     }
 
 //    ==============================
@@ -396,5 +462,10 @@ public class ReportService {
         }
     }
 
+    private boolean matchesScope(Report report, WorkOrder order) {
 
+        return Objects.equals(report.getOrganizationId(), order.getOrganizationId()) && Objects.equals(
+                report.getComplexId(), order.getComplexId()) && Objects.equals(report.getLocationId(),
+                                                                               order.getLocationId());
+    }
 }

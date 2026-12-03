@@ -25,8 +25,8 @@ public class AssetCategoryInitializationService {
         if (firstInitialization == 0) return;
 
         jdbc.update("""
-                INSERT INTO asset_category (organization_id, industry_type, name)
-                SELECT ?, industry_type, name
+                INSERT INTO asset_category (organization_id, industry_type, name, code)
+                SELECT ?, industry_type, name, code
                 FROM asset_category_default
                 WHERE industry_type = ?
                 ON CONFLICT (organization_id, industry_type, name) DO NOTHING

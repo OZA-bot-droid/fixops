@@ -2,9 +2,16 @@ import { useMemo, useState, useRef } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { previewBuildingUnits, commitBuildingUnits, getBuildingRegisterHint } from "./locationApi";
+import { VIRTUAL_NO_DONG_CODE, VIRTUAL_NO_DONG_LABEL } from "./locationRules";
 
 const order=(a,b)=>String(a).localeCompare(String(b),"ko",{numeric:true})||String(a).localeCompare(String(b),"ko");
+const buildingLabel=unit=>unit.virtualBuilding?VIRTUAL_NO_DONG_LABEL:`${unit.buildingNo}동`;
 const empty={sigunguCd:"",bjdongCd:"",platGbCd:"0",bun:"",ji:"0"};
+function lookupErrorMessage(error){
+  // 외부 조회나 권한 확인이 잠시 실패한 경우, 사용자가 취할 다음 행동을 안내한다.
+  if(error?.response?.status===503)return "조회가 잠시 지연되고 있습니다. 잠시 대기 후 다시 시도해 주세요.";
+  return explainError(error);
+}
 export default function BuildingUnitImport({organizationId,complexId,complex,roots,onImported,locationsLoading,locationsError}){
   const [parcel,setParcel]=useState(empty);
   const [root,setRoot]=useState("");
@@ -24,10 +31,16 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       if(!byBuilding.has(unit.buildingNo))byBuilding.set(unit.buildingNo,[]);
       byBuilding.get(unit.buildingNo).push(unit);
     }
-    return [...byBuilding].sort(([a],[b])=>order(a,b)).map(([code,units])=>({code,units:units.sort((a,b)=>order(a.unitNo,b.unitNo)||order(a.recordId,b.recordId))}));
+    return [...byBuilding].sort(([a],[b])=>a===VIRTUAL_NO_DONG_CODE?1:b===VIRTUAL_NO_DONG_CODE?-1:order(a,b))
+      .map(([code,units])=>({code,units:units.sort((a,b)=>order(a.unitNo,b.unitNo)||order(a.recordId,b.recordId))}));
   },[preview]);
   const visibleUnits=useMemo(()=>groups.filter(g=>!buildingFilter||g.code===buildingFilter).flatMap(g=>g.units),[groups,buildingFilter]);
   const selectedSet=useMemo(()=>new Set(selected),[selected]);
+  const emptyCandidateMessage=preview?.sourceCount===0
+    ? "해당 지번에서 공식 전유부 자료를 찾지 못했습니다. 지번과 대지 구분을 확인해 주세요."
+    : preview?.existingUnitCount>0
+      ? `신규 등록할 세대가 없습니다. 이미 등록된 세대 ${preview.existingUnitCount}건은 제외했습니다. 검토 항목은 위 목록에서 확인해 주세요.`
+      : "자동 등록 가능한 주거 세대가 없습니다. 제외 및 검토 필요 항목을 확인해 주세요.";
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [page,setPage]=useState(0);
@@ -65,7 +78,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       const params={...parcel,bun:parcel.bun.padStart(4,"0"),ji:parcel.ji.padStart(4,"0")};
       const data=await previewBuildingUnits(organizationId,complexId,params);
       setPreview(data);setLookedUp(params);setSelected(data.units.map(x=>x.recordId));
-    }catch(e){setError(explainError(e));}finally{finish();}
+    }catch(e){setError(lookupErrorMessage(e));}finally{finish();}
   }
   async function commit(){
     if(blockers.length||!start("commit"))return;
@@ -73,7 +86,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     try{
       const result=await commitBuildingUnits(organizationId,complexId,Number(effectiveRoot),lookedUp,selected);
       setResult(result);
-      setNotice(`동 ${result.createdBuildings}개, 세대 ${result.createdUnits}개 신규 등록 · 기존 세대 ${result.existingUnits}개 유지`);
+      setNotice(`신규 동 ${result.createdBuildings}개 · 단일동 위치 ${result.createdVirtualBuildings}개 · 세대 ${result.createdUnits}개 등록 · 기존 세대 ${result.existingUnits}개 유지`);
       setPreview(null);setSelected([]);setConfirmed(false);onImported();
     }catch(e){setError(explainError(e));}finally{finish();}
   }
@@ -91,8 +104,8 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     {error&&<Alert tone="error">{error}</Alert>}
     {notice&&<Alert tone="success">{notice}</Alert>}
     {preview&&<>
-      <p>원본 {preview.sourceCount}건 · 주거 후보 {preview.units.length}건 · 비주거 후보 {preview.nonResidentialCount}건 · 검토 필요 {preview.reviewCount}건</p>
-      <Alert>건물명 및 동·호수 형식으로 분류한 후보입니다. 공식 용도 확인 결과가 아니므로 실제 주거 세대 및 단지 일치 여부를 반드시 확인하세요.</Alert>
+      <p>원본 {preview.sourceCount}건 · 신규 주거 후보 {preview.units.length}건 · 기존 등록 세대 제외 {preview.existingUnitCount || 0}건 · 비주거 후보 {preview.nonResidentialCount}건 · 검토 필요 {preview.reviewCount}건</p>
+      <Alert>공식 전유부 후보입니다. 동 정보가 없는 세대는 '단일동'으로 표시합니다. 실제 주거 세대 및 단지 일치 여부를 반드시 확인하세요.</Alert>
       {preview.excludedUnits?.length>0&&<details className="grid gap-2">
         <summary>제외 및 검토 필요 항목 {preview.excludedCount}건</summary>
         {preview.excludedUnits.slice(excludedPage*50,(excludedPage+1)*50).map(x=><div key={x.recordId} className="border-t py-2 text-sm">{x.buildingLabel} · {x.buildingName||"동명 없음"} · {x.unitName||"호명 없음"} — {x.reason}</div>)}
@@ -102,28 +115,28 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       <Field label="등록할 단지 루트" hint={roots.length===1?"활성 루트가 하나여서 자동 선택되었습니다.":undefined} as="select" value={effectiveRoot} disabled={busy||roots.length===1} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected(preview.units.map(u=>u.recordId));setConfirmed(false);}}>전체 후보 선택</Button><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected([]);setConfirmed(false);}}>선택 해제</Button></div>
       <div className="grid gap-3 rounded-xl border border-fixops-border p-3">
-        <Field label="동별 조회" as="select" searchable value={buildingFilter} disabled={busy} onChange={e=>{setBuildingFilter(e.target.value);setPage(0);}}>
-          <option value="">전체 동 ({groups.length}개)</option>
-          {groups.map(g=><option key={g.code} value={g.code}>{g.code}동 · {g.units.length}세대</option>)}
+        <Field label="위치별 조회" as="select" searchable value={buildingFilter} disabled={busy} onChange={e=>{setBuildingFilter(e.target.value);setPage(0);}}>
+          <option value="">전체 위치 ({groups.length}개)</option>
+          {groups.map(g=><option key={g.code} value={g.code}>{g.code===VIRTUAL_NO_DONG_CODE?VIRTUAL_NO_DONG_LABEL:`${g.code}동`} · {g.units.length}세대</option>)}
         </Field>
         <div className="flex max-h-36 flex-wrap gap-2 overflow-auto">
           {groups.map(g=>{
             const count=g.units.filter(x=>selectedSet.has(x.recordId)).length;
             return <div key={g.code} className="flex items-center gap-2 rounded-lg border border-fixops-border px-3 py-2 text-sm">
-              <button type="button" disabled={busy} className="font-semibold" onClick={()=>{setBuildingFilter(g.code);setPage(0);}}>{g.code}동 ({count}/{g.units.length})</button>
+              <button type="button" disabled={busy} className="font-semibold" onClick={()=>{setBuildingFilter(g.code);setPage(0);}}>{g.code===VIRTUAL_NO_DONG_CODE?VIRTUAL_NO_DONG_LABEL:`${g.code}동`} ({count}/{g.units.length})</button>
               <button type="button" disabled={busy} className="text-fixops-primary" onClick={()=>toggleGroup(g,count!==g.units.length)}>{count===g.units.length?"해제":"선택"}</button>
             </div>;
           })}
         </div>
         <div className="max-h-[420px] overflow-y-auto rounded-lg border border-fixops-border">
           {visibleUnits.slice(page*50,(page+1)*50).map((unit,i,rows)=><div key={unit.recordId}>
-            {(i===0||rows[i-1].buildingNo!==unit.buildingNo)&&<h3 className="sticky top-0 bg-fixops-background px-3 py-2 text-sm font-bold">{unit.buildingNo}동</h3>}
+            {(i===0||rows[i-1].buildingNo!==unit.buildingNo)&&<h3 className="sticky top-0 bg-fixops-background px-3 py-2 text-sm font-bold">{buildingLabel(unit)}</h3>}
             <label className="flex gap-3 border-t border-fixops-border px-3 py-2 text-sm">
               <input type="checkbox" disabled={busy} checked={selectedSet.has(unit.recordId)} onChange={e=>{setSelected(v=>e.target.checked?[...new Set([...v,unit.recordId])]:v.filter(x=>x!==unit.recordId));setConfirmed(false);}}/>
-              <span><strong>{unit.buildingNo}동 {unit.unitNo}호</strong><span className="ml-2 text-xs text-fixops-muted">{unit.buildingLabel} · {unit.roadAddress||unit.address}</span></span>
+              <span><strong>{buildingLabel(unit)} {unit.unitNo}호</strong><span className="ml-2 text-xs text-fixops-muted">{unit.buildingLabel} · {unit.roadAddress||unit.address}</span></span>
             </label>
           </div>)}
-          {!visibleUnits.length&&<p className="p-4 text-sm text-fixops-muted">표시할 주거 후보가 없습니다.</p>}
+          {!visibleUnits.length&&<p className="p-4 text-sm text-fixops-muted">{emptyCandidateMessage}</p>}
         </div>
         <div className="flex items-center gap-3"><Button variant="secondary" disabled={busy||page===0} onClick={()=>setPage(v=>v-1)}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(visibleUnits.length/50))} 페이지</span><Button variant="secondary" disabled={busy||(page+1)*50>=visibleUnits.length} onClick={()=>setPage(v=>v+1)}>다음</Button></div>
       </div>
@@ -137,7 +150,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       </div>
     </>}
     <Modal open={!!result} onClose={()=>setResult(null)} title="세대 등록 완료" description={complex?.display_name} footer={<Button onClick={()=>setResult(null)}>확인</Button>}>
-      {result&&<dl className="grid grid-cols-2 gap-3 text-sm"><dt>신규 동</dt><dd>{result.createdBuildings}개</dd><dt>신규 세대</dt><dd>{result.createdUnits}세대</dd><dt>기존 세대 유지</dt><dd>{result.existingUnits}세대</dd></dl>}
+      {result&&<dl className="grid grid-cols-2 gap-3 text-sm"><dt>신규 동</dt><dd>{result.createdBuildings}개</dd><dt>단일동 위치</dt><dd>{result.createdVirtualBuildings}개</dd><dt>신규 세대</dt><dd>{result.createdUnits}세대</dd><dt>기존 세대 유지</dt><dd>{result.existingUnits}세대</dd></dl>}
       <p className="mt-4 text-sm text-fixops-muted">위치 목록을 갱신합니다. 조회 오류가 있으면 위치 계층에서 새로고침하세요.</p>
     </Modal>
   </Card>;

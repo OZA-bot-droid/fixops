@@ -193,67 +193,153 @@ public class ComplexService {
 
 
         // 3. 본인의 활성 세대 정보 조회
+        // 동 번호 → 호수 → 장소 ID 기준 자연수 오름차순 정렬
         return db.queryForList("""
-                                       SELECT DISTINCT
-                                           ru.location_id,
-                                           e.building_no,
-                                           e.unit_no
+                                       WITH units AS (
+                                           SELECT DISTINCT
+                                               ru.location_id,
+                                               e.building_no,
+                                               e.unit_no
                                        
-                                       FROM member_complex_access mca
+                                           FROM member_complex_access mca
                                        
-                                       JOIN organization_members om
-                                           ON om.id = mca.organization_member_id
+                                           JOIN organization_members om
+                                               ON om.id = mca.organization_member_id
                                        
-                                       JOIN resident_units ru
-                                           ON ru.organization_member_id =
-                                               mca.organization_member_id
-                                           AND ru.complex_id = mca.complex_id
+                                           JOIN resident_units ru
+                                               ON ru.organization_member_id =
+                                                   mca.organization_member_id
+                                               AND ru.complex_id = mca.complex_id
                                        
-                                       JOIN roster_entries e
-                                           ON e.id = ru.roster_entry_id
+                                           JOIN roster_entries e
+                                               ON e.id = ru.roster_entry_id
                                        
-                                       JOIN resident_rosters r
-                                           ON r.id = e.roster_id
+                                           JOIN resident_rosters r
+                                               ON r.id = e.roster_id
                                        
-                                       JOIN organizations o
-                                           ON o.id = om.organization_id
+                                           JOIN organizations o
+                                               ON o.id = om.organization_id
                                        
-                                       JOIN members m
-                                           ON m.id = om.member_id
+                                           JOIN members m
+                                               ON m.id = om.member_id
                                        
-                                       JOIN apartment_complexes c
-                                           ON c.id = mca.complex_id
+                                           JOIN apartment_complexes c
+                                               ON c.id = mca.complex_id
                                        
-                                       JOIN complex_managements cm
-                                           ON cm.complex_id = mca.complex_id
-                                           AND cm.organization_id = om.organization_id
+                                           JOIN complex_managements cm
+                                               ON cm.complex_id = mca.complex_id
+                                               AND cm.organization_id = om.organization_id
                                        
-                                       WHERE om.member_id = ?
-                                           AND om.organization_id = ?
-                                           AND mca.complex_id = ?
+                                           WHERE om.member_id = ?
+                                               AND om.organization_id = ?
+                                               AND mca.complex_id = ?
                                        
-                                           AND om.role = 'USER'
-                                           AND om.status = 'ACTIVE'
+                                               AND om.role = 'USER'
+                                               AND om.status = 'ACTIVE'
                                        
-                                           AND o.kind = 'BUILDING'
-                                           AND o.status = 'ACTIVE'
+                                               AND o.kind = 'BUILDING'
+                                               AND o.status = 'ACTIVE'
                                        
-                                           AND m.email_verified = TRUE
+                                               AND m.email_verified = TRUE
                                        
-                                           AND mca.access_scope = 'RESIDENT'
-                                           AND mca.status = 'ACTIVE'
+                                               AND mca.access_scope = 'RESIDENT'
+                                               AND mca.status = 'ACTIVE'
                                        
-                                           AND ru.status = 'ACTIVE'
-                                           AND e.status = 'ACTIVE'
-                                           AND r.status = 'ACTIVE'
+                                               AND ru.status = 'ACTIVE'
+                                               AND e.status = 'ACTIVE'
+                                               AND r.status = 'ACTIVE'
                                        
-                                           AND cm.status = 'ACTIVE'
-                                           AND c.verification_status = 'VERIFIED'
+                                               AND cm.status = 'ACTIVE'
+                                               AND c.verification_status = 'VERIFIED'
                                        
-                                           AND r.organization_id = om.organization_id
-                                           AND r.complex_id = mca.complex_id
+                                               AND r.organization_id = om.organization_id
+                                               AND r.complex_id = mca.complex_id
+                                       ),
                                        
-                                       ORDER BY ru.location_id
+                                       -- 정렬에 사용할 동·호수 문자열 생성
+                                       -- 앞뒤 공백 및 동·호 접미사 제거
+                                       normalized_units AS (
+                                           SELECT
+                                               location_id,
+                                               building_no,
+                                               unit_no,
+                                       
+                                               TRIM(
+                                                   REGEXP_REPLACE(
+                                                       TRIM(building_no), '동$', ''
+                                                   )
+                                               ) AS building_sort,
+                                       
+                                               TRIM(
+                                                   REGEXP_REPLACE(
+                                                       TRIM(unit_no), '호$', ''
+                                                   )
+                                               ) AS unit_sort
+                                       
+                                           FROM units
+                                       )
+                                       
+                                       -- 기존 API 반환 데이터 유지
+                                       SELECT
+                                           location_id,
+                                           building_no,
+                                           unit_no
+                                       
+                                       FROM normalized_units
+                                       
+                                       ORDER BY
+                                       
+                                           -- 1. 정규화 후 빈 동 번호는 마지막에 배치
+                                           CASE
+                                               WHEN building_sort = '' THEN 1
+                                               ELSE 0
+                                           END ASC,
+                                       
+                                           -- 2. 동 번호 자연수 오름차순 정렬
+                                           ARRAY(
+                                               SELECT
+                                                   CASE
+                                                       WHEN token[1] ~ '^[0-9]+$'
+                                                           THEN '0' || LPAD(token[1], 40, '0')
+                                                       ELSE '1' || LOWER(token[1])
+                                                   END
+                                       
+                                               FROM REGEXP_MATCHES(
+                                                   building_sort,
+                                                   '([0-9]+|[^0-9]+)',
+                                                   'g'
+                                               ) WITH ORDINALITY AS parts(token, position)
+                                       
+                                               ORDER BY position
+                                           ) COLLATE "C" ASC,
+                                       
+                                           -- 3. 정규화 후 빈 호수는 동일 동 내에서 마지막에 배치
+                                           CASE
+                                               WHEN unit_sort = '' THEN 1
+                                               ELSE 0
+                                           END ASC,
+                                       
+                                           -- 4. 호수 자연수 오름차순 정렬
+                                           ARRAY(
+                                               SELECT
+                                                   CASE
+                                                       WHEN token[1] ~ '^[0-9]+$'
+                                                           THEN '0' || LPAD(token[1], 40, '0')
+                                                       ELSE '1' || LOWER(token[1])
+                                                   END
+                                       
+                                               FROM REGEXP_MATCHES(
+                                                   unit_sort,
+                                                   '([0-9]+|[^0-9]+)',
+                                                   'g'
+                                               ) WITH ORDINALITY AS parts(token, position)
+                                       
+                                               ORDER BY position
+                                           ) COLLATE "C" ASC,
+                                       
+                                           -- 5. 동·호수 정렬값이 동일하면 장소 ID 기준 정렬
+                                           location_id ASC
+                                       
                                        """, actor, org, complexId);
     }
 

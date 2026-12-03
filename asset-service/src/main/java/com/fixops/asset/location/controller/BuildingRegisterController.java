@@ -22,9 +22,9 @@ public class BuildingRegisterController {
                                 @NotEmpty @Size(max=10000) List<@NotBlank @Size(max=100) String> selectedIds,
                                 @NotNull Boolean confirmedParcel){}
     @PostMapping("/preview")
-    public BuildingRegisterClient.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
+    public BuildingUnitImportService.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
         auth.requireWrite(bearer,req.organizationId(),req.complexId());
-        return service.preview(req.parcel());
+        return service.preview(req.organizationId(),req.complexId(),req.parcel());
     }
     @PostMapping("/commit")
     public BuildingUnitImportService.Result commit(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody CommitRequest req){

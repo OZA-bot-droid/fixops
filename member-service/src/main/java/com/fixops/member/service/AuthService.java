@@ -62,26 +62,34 @@ public class AuthService {
     }
 
     public TokenResult login(String email, String password) {
-        Member member = members.findByEmail(email.trim().toLowerCase(Locale.ROOT))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS"));
-        if (!encoder.matches(password, member.passwordHash))
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
-        // Commit DB state before publishing an active Redis session.
-        AuthSession session = new AuthSession(UUID.randomUUID(), member.id,
-                Instant.now().plus(Duration.ofDays(refreshDays)));
+        UUID sessionId = UUID.randomUUID();
         TokenResult tokens = txTemplate.execute(status -> {
+            Member member = members.lockByEmail(email.trim().toLowerCase(Locale.ROOT))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS"));
+            if (!encoder.matches(password, member.passwordHash))
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+            AuthSession session = new AuthSession(sessionId, member.id,
+                    Instant.now().plus(Duration.ofDays(refreshDays)));
             authSessions.save(session);
             return issue(member, session);
         });
         // Fail closed if Redis is unavailable: never send tokens with an inactive sid.
         try {
-            cache.activate(session.id, member.id, session.expiresAt);
+            // The DB session is committed. Serialize activation with revocation.
+            txTemplate.execute(status -> {
+                AuthSession stored = authSessions.lockById(sessionId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+                if (stored.revoked || !stored.expiresAt.isAfter(Instant.now()))
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION");
+                cache.activate(stored.id, stored.memberId, stored.expiresAt);
+                return null;
+            });
             return tokens;
         } catch (RuntimeException redisFailure) {
             // DB already committed. Compensate persistently so cache rebuild cannot revive it.
             try {
                 txTemplate.execute(status -> {
-                    AuthSession stored = authSessions.lockById(session.id).orElse(null);
+                    AuthSession stored = authSessions.lockById(sessionId).orElse(null);
                     if (stored != null) {
                         stored.revoked = true;
                         stored.revokedAt = Instant.now();
@@ -93,10 +101,11 @@ public class AuthService {
                 redisFailure.addSuppressed(compensationFailure);
             }
             try {
-                cache.revoke(session.id);
+                cache.revoke(sessionId);
             } catch (RuntimeException cleanupFailure) {
                 redisFailure.addSuppressed(cleanupFailure);
             }
+            if (redisFailure instanceof ResponseStatusException rse) throw rse;
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "SESSION_STORE_UNAVAILABLE", redisFailure);
         }
     }
@@ -250,6 +259,39 @@ public class AuthService {
         var active=memberships.findActiveScopes(id);
         return Map.of("id",member.id,"email",member.email,"name",member.displayName,
             "platformAdmin",member.platformAdmin,"emailVerified",member.emailVerified,"memberships",active);
+    }
+
+    @Transactional
+    public Map<String, Object> updateProfile(Long memberId, String name) {
+        String normalized = name.strip();
+        if (normalized.isBlank() || normalized.length() > 100)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        Member member = members.lockById(memberId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+        member.displayName = normalized;
+        return currentMember(memberId);
+    }
+
+    @Transactional
+    public void changePassword(Long memberId, UUID sid, String raw,
+                               String currentPassword, String newPassword) {
+        // New passwords must fit BCrypt's UTF-8 limit, without truncation.
+        if (newPassword.length() < 12 || newPassword.getBytes(StandardCharsets.UTF_8).length > 72)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        Member member = members.lockById(memberId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+        List<AuthSession> active = authSessions.lockActiveByMemberId(memberId);
+        AuthSession requesting = active.stream().filter(s -> s.id.equals(sid)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+        requireMatchingCookie(requesting, memberId, sid, raw);
+        if (!isCacheActive(sid, memberId))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_NOT_ACTIVE");
+        if (!encoder.matches(currentPassword, member.passwordHash))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        if (encoder.matches(newPassword, member.passwordHash))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        member.passwordHash = encoder.encode(newPassword);
+        for (AuthSession session : active) revokeSession(session);
     }
 
     private String sha(String raw) {

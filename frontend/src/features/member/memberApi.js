@@ -1,6 +1,6 @@
 import api, { unwrap } from "../../api/client";
 
-import { authHttp, signIn, signOut, refreshAuth } from "../../api/authSession";
+import { authHttp, signIn, signOut, refreshAuth, getGeneration, getSnapshot, acceptProfileName } from "../../api/authSession";
 
 // ======================================================
 // Authentication
@@ -27,6 +27,13 @@ export const logoutAll = () => signOut(true);
 // ======================================================
 
 export const me = async () => unwrap(await api.get("/members/me"));
+export const updateProfile = async (name) => {
+  const generation = getGeneration();
+  const memberId = getSnapshot().user?.id;
+  const member = unwrap(await api.patch("/members/me", { name }));
+  acceptProfileName(member, generation, memberId);
+  return member;
+};
 
 // ======================================================
 // Organization

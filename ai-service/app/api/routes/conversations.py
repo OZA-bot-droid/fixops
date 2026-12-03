@@ -1,5 +1,8 @@
 from uuid import UUID
 
+from fastapi.responses import StreamingResponse
+from app.conversations.streaming import stream_saved_response
+
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
@@ -407,6 +410,68 @@ async def send_message(
         user=user,
         access_token=access_token,
         request_key=idempotency_key,
+    )
+
+
+@router.post("/start/stream")
+async def start_conversation_stream(
+    body: ConversationStartRequest,
+    user: VerifiedUserContext = Depends(require_verified_user),
+    access_token: str = Depends(get_verified_access_token),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+):
+    await require_chat_scope(
+        user=user,
+        access_token=access_token,
+        complex_id=body.complex_id,
+    )
+
+    async def execute():
+        return await start_conversation_message(
+            body=body, user=user, access_token=access_token,
+            request_key=idempotency_key,
+        )
+
+    return StreamingResponse(
+        stream_saved_response(execute),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/{conversation_id}/messages/stream")
+async def send_message_stream(
+    conversation_id: UUID,
+    body: MessageCreate,
+    user: VerifiedUserContext = Depends(require_verified_user),
+    access_token: str = Depends(get_verified_access_token),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+):
+    conversation = await run_in_threadpool(
+        load_owned_conversation,
+        conversation_id=conversation_id,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+    )
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    await require_chat_scope(
+        user=user, access_token=access_token,
+        complex_id=conversation["complex_id"],
+    )
+
+    async def execute():
+        return await send_conversation_message(
+            conversation_id=conversation_id, body=body,
+            user=user, access_token=access_token,
+            request_key=idempotency_key,
+        )
+
+    return StreamingResponse(
+        stream_saved_response(execute),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 

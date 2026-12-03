@@ -12,7 +12,14 @@ export function ReportBooking({ item, goBooking }) {
         <div className="grid gap-3">
           <Info
             items={[
-              ["연결 작업지시", c.workOrderId ? `#${c.workOrderId}` : "없음"],
+              [
+                "연결 작업지시",
+                c.workOrderId
+                  ? c.workOrderTitle ||
+                    item.workOrderTitle ||
+                    `#${c.workOrderId}`
+                  : "없음",
+              ],
               ["담당 기술자", c.technicianId ? `#${c.technicianId}` : "미배정"],
             ]}
           />

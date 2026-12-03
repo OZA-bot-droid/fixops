@@ -5,7 +5,7 @@ import { createAsset, listAssets, updateAsset } from "./assetApi";
 import { locationPathMap } from "./locationRules";
 import AssetFormModal from "./AssetFormModal";
 
-export default function AssetListPanel({ organizationId, complexId, kind, locations, locationsLoading, locationsError, writable }) {
+export default function AssetListPanel({ organizationId, complexId, kind, complex, locations, locationsLoading, locationsError, writable }) {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -122,6 +122,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, locati
         organizationId={organizationId}
         complexId={complexId}
         kind={kind}
+        siteCode={complex?.kapt_code || ""}
         asset={form.asset}
         locations={locations}
         onClose={() => setForm(null)}

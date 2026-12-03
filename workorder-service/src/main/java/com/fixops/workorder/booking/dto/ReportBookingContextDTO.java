@@ -13,6 +13,8 @@ public record ReportBookingContextDTO(
 
         Long workOrderId,
 
+        String workOrderTitle,
+
         WorkOrderStatus workOrderStatus,
 
         Long technicianId,

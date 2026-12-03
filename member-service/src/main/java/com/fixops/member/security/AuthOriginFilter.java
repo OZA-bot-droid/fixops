@@ -14,7 +14,8 @@ public class AuthOriginFilter extends OncePerRequestFilter {
     private final Set<String> allowedOrigins;
     private static final Set<String> AUTH_PATHS = Set.of(
             "/members/login", "/members/signup", "/members/refresh",
-            "/members/logout", "/members/logout-all", "/members/clear-cookie");
+            "/members/logout", "/members/logout-all", "/members/clear-cookie",
+            "/members/password/change");
 
     public AuthOriginFilter(String origins) {
         this.allowedOrigins = Arrays.stream(origins.split(","))

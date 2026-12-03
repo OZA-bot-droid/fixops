@@ -10,4 +10,5 @@ import jakarta.validation.constraints.Size;
 public record AssetCategoryCreateRequest(
         @NotNull @Positive Long organizationId,
         @NotNull IndustryType industryType,
-        @NotBlank @Size(max = 100) String name) {}
+        @NotBlank @Size(max = 100) String name,
+        @NotBlank @Size(max = 12) String code) {}

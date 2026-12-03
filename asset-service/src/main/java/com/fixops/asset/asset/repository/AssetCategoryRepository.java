@@ -16,4 +16,6 @@ public interface AssetCategoryRepository extends JpaRepository<AssetCategory, Lo
             Long id, Long organizationId, IndustryType industryType);
     boolean existsByOrganizationIdAndIndustryTypeAndName(
             Long organizationId, IndustryType industryType, String name);
+    boolean existsByOrganizationIdAndIndustryTypeAndCodeAndIdNot(
+            Long organizationId, IndustryType industryType, String code, Long id);
 }

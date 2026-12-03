@@ -164,3 +164,79 @@ async def test_llm_failure_releases_request(monkeypatch):
         request_key=params["request_key"],
         owner_token=owner_token,
     )
+
+
+@pytest.mark.asyncio
+async def test_acl_failure_after_save_reuses_completed_request(
+    monkeypatch,
+):
+    """저장 후 ACL 검사 실패 시 같은 키로 AI를 재실행하지 않는다."""
+
+    params = make_params()
+    owner_token = uuid4()
+
+    cached = {
+        "conversation": {"id": str(uuid4())},
+        "user_message": {"content": "펌프 점검 방법"},
+        "assistant_message": {"content": "점검 답변"},
+    }
+
+    claim = Mock(
+        side_effect=[
+            (owner_token, None),
+            (None, cached),
+        ]
+    )
+    monkeypatch.setattr(service, "claim_request", claim)
+
+    monkeypatch.setattr(
+        service,
+        "create_document_tools",
+        Mock(return_value=[]),
+    )
+
+    run_chat = AsyncMock(return_value="점검 답변")
+    monkeypatch.setattr(service, "run_chat", run_chat)
+
+    save = Mock(return_value=cached)
+    monkeypatch.setattr(
+        service.repo,
+        "save_started_conversation",
+        save,
+    )
+
+    monkeypatch.setattr(
+        service,
+        "connect_database",
+        lambda: nullcontext(object()),
+    )
+
+    # 최초 응답 검사에서 DB 오류가 발생하는 상황
+    monkeypatch.setattr(
+        service,
+        "_sanitize_response",
+        Mock(side_effect=RuntimeError("ACL database unavailable")),
+    )
+
+    release = Mock()
+    monkeypatch.setattr(service, "release_request", release)
+
+    with pytest.raises(
+        RuntimeError,
+        match="ACL database unavailable",
+    ):
+        await service.start_conversation_message(**params)
+
+    # 두 번째 요청에서는 저장된 응답을 ACL 검사 후 반환
+    monkeypatch.setattr(
+        service,
+        "mask_cached_response",
+        lambda response, connection, **kwargs: response,
+    )
+
+    result = await service.start_conversation_message(**params)
+
+    assert result == cached
+    assert claim.call_count == 2
+    run_chat.assert_awaited_once()
+    save.assert_called_once()

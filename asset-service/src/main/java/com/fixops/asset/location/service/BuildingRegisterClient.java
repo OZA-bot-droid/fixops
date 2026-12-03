@@ -17,6 +17,8 @@ import java.io.ByteArrayOutputStream;
 @Component
 public class BuildingRegisterClient {
     private static final String BASE="https://apis.data.go.kr/1613000/BldRgstHubService/getBrExposInfo";
+    public static final String NO_DONG_CODE="NO_DONG";
+    public static final String NO_DONG_NAME="단일동";
     private static final int SIZE=100, MAX_PAGES=100, MAX_BYTES=2*1024*1024;
     private final String key;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
@@ -32,7 +34,7 @@ public class BuildingRegisterClient {
         private static boolean matches(String v,String regex){return v!=null&&v.matches(regex);}
     }
     public record Unit(String recordId,String buildingNo,String unitNo,String buildingName,String unitName,
-                       String address,String roadAddress,String buildingLabel,String floor) {}
+                       String address,String roadAddress,String buildingLabel,String floor,boolean virtualBuilding) {}
     public enum UnitClassification { RESIDENTIAL_CANDIDATE, NON_RESIDENTIAL_CANDIDATE, REVIEW_REQUIRED }
     public record ExcludedUnit(String recordId,String buildingLabel,String buildingName,String unitName,
                                UnitClassification classification,String reason) {}
@@ -51,9 +53,11 @@ public class BuildingRegisterClient {
         if(!"2".equals(val(row,"regstrGbCd"))||!"4".equals(val(row,"regstrKindCd")))
             return new Classification(UnitClassification.REVIEW_REQUIRED,"집합건축물 전유부 여부 미확인");
         String building=val(row,"dongNm"),unit=val(row,"hoNm"),id=val(row,"mgmBldrgstPk");
-        if(id.isBlank()||id.length()>100||!building.matches("[0-9]{1,39}동?")||!unit.matches("[0-9]{1,39}호?"))
+        boolean virtualBuilding=building.isBlank();
+        if(id.isBlank()||id.length()>100||(!virtualBuilding&&!building.matches("[0-9]{1,39}동?"))||!unit.matches("[0-9]{1,39}호?"))
             return new Classification(UnitClassification.REVIEW_REQUIRED,"동·호수 또는 식별자 형식 확인 필요");
-        return new Classification(UnitClassification.RESIDENTIAL_CANDIDATE,"동·호수 형식 일치");
+        return new Classification(UnitClassification.RESIDENTIAL_CANDIDATE,
+            virtualBuilding?"공식 동 정보 없음 — 가상 동 위치로 등록":"동·호수 형식 일치");
     }
     static String code(String value,String suffix){
         String result=value.trim();
@@ -65,10 +69,12 @@ public class BuildingRegisterClient {
         // ExposInfo does not supply official usage fields. Classification is a candidate only.
         if(classify(row).type()!=UnitClassification.RESIDENTIAL_CANDIDATE)return Optional.empty();
         String building=val(row,"dongNm"), unit=val(row,"hoNm"), id=val(row,"mgmBldrgstPk");
-        String bc=code(building,"동"), uc=code(unit,"호");
+        boolean virtualBuilding=building.isBlank();
+        String bc=virtualBuilding?NO_DONG_CODE:code(building,"동"), uc=code(unit,"호");
+        String storedBuildingName=virtualBuilding?NO_DONG_NAME:building;
         if(id.isBlank()||id.length()>100||bc.isBlank()||uc.isBlank()||bc.length()>40||uc.length()>40)
             return Optional.empty();
-        return Optional.of(new Unit(id,bc,uc,building,unit,val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo")));
+        return Optional.of(new Unit(id,bc,uc,storedBuildingName,unit,val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo"),virtualBuilding));
     }
     public Preview preview(Parcel parcel){
         if(key.isBlank()||!slots.tryAcquire())throw unavailable();

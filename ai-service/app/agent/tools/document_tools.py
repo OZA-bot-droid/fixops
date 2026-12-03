@@ -10,7 +10,6 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies.authorization import authorize_document_access
 from app.db.connection import connect_database
-from app.db.repositories.document_repository import list_searchable_documents
 from app.documents.service import list_documents as get_accessible_documents
 from app.rag.openai_embedding import get_embedding_model
 from app.rag.pgvector_store import PgVectorStore
@@ -26,6 +25,7 @@ def create_document_tools(
     access_token: str,
     top_k: int,
     sources: list[dict],
+    executed_tools: set[str] | None = None,
 ) -> list[BaseTool]:
     """현재 요청 범위에 맞는 문서 Tool을 생성한다."""
 
@@ -100,11 +100,12 @@ def create_document_tools(
                 detail="문서 검색 모델을 사용할 수 없습니다.",
             ) from exc
 
+        # 권한 검사와 DB 검색이 정상 완료된 경우에만 기록
+        if executed_tools is not None:
+            executed_tools.add("search_facility_manuals")
+
         if not results:
-            return (
-                "접근 가능한 문서에서 관련 내용을 "
-                "확인하지 못했습니다."
-            )
+            return "접근 가능한 문서에서 관련 내용을 확인하지 못했습니다."
 
         sections = []
 
@@ -149,16 +150,7 @@ def create_document_tools(
 
         def fetch_documents():
             with connect_database() as db_connection:
-                if user.role == "ADMIN":
-                    return get_accessible_documents(
-                        db_connection,
-                        organization_id=scope.organization_id,
-                        complex_id=scope.complex_id,
-                        member_id=scope.member_id,
-                        limit=101,
-                    )
-
-                return list_searchable_documents(
+                return get_accessible_documents(
                     db_connection,
                     organization_id=scope.organization_id,
                     complex_id=scope.complex_id,
@@ -176,6 +168,10 @@ def create_document_tools(
                 status_code=503,
                 detail="문서 목록 서비스를 사용할 수 없습니다.",
             ) from exc
+
+        # 실제 문서 목록 조회가 정상 완료되었을 때만 기록
+        if executed_tools is not None:
+            executed_tools.add("list_facility_documents")
 
         if not documents:
             return "현재 접근 가능한 등록 PDF 문서가 없습니다."

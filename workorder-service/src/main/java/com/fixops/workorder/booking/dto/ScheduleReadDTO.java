@@ -68,7 +68,12 @@ public record ScheduleReadDTO(
         boolean canComplete,
 
         // 실제 응답 기한이 이미 경과했는지
-        boolean responseExpired
+        boolean responseExpired,
 
+        // 예정 종료 시각을 경과했으나 방문 완료되지 않은 상태
+        boolean overdue,
+
+        // 이전 미완료 예약으로 인한 방문 지연 가능성
+        boolean delayRisk
 ) {
 }

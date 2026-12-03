@@ -13,6 +13,7 @@ import com.fixops.workorder.workorder.repository.WorkOrderRepository;
 import com.fixops.workorder.booking.service.BookingLifecycleService;
 import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
+import com.fixops.workorder.common.security.domain.MemberRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,56 +40,133 @@ public class WorkOrderService {
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
 
-        // 입력값 검증
+        // 1. 입력값 검증
         validateSaveFields(dto);
 
-        // ADMIN 인증 및 인가
-        AuthorizationDecision decision = workOrderAuthorization.requireAdmin(bearer, dto.getOrganizationId(), dto.getComplexId());
 
-        // 실제 관리자 ID 확보
+        // 2. 작업지시 생성 권한 검증
+        AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
+                                                                              dto.getComplexId(), dto.getReportId());
+
+
+        // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
+
+
+        // 기술자 직접 접수 여부
+        boolean technicianAccept = decision.role() == MemberRole.TECHNICIAN;
+
+
+        // 기술자는 신고 기반 작업지시만 생성 가능
+        if (technicianAccept && (dto.getReportId() == null || dto.getRelatedWorkOrderId() != null)) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
 
         Report report = null;
 
-        // 신고 기반 등록
-        if (dto.getReportId() != null) {
-            report = reportRepository.findForWorkOrderConversion(dto.getReportId()).orElseThrow(()
-                    -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
+        // 4. 신고 기반 작업지시 등록
+        if (dto.getReportId() != null) {
+
+            // 신고 행 잠금
+            report = reportRepository.findForWorkOrderConversion(dto.getReportId()).orElseThrow(
+                    () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
+
+            // 신고 상태 및 조직·단지·장소 검증
             validateReportForWorkOrder(report, dto);
+
         } else {
-            // 관리자 직접 등록
+
+            // 관리자 직접 작업지시 등록
             validateDirectWorkOrder(dto);
         }
 
-        validateRelatedWorkOrder(dto.getRelatedWorkOrderId(), dto.getOrganizationId(), dto.getComplexId());
+
+        // 5. 연관 작업지시 검증
+        validateRelatedWorkOrder(dto.getRelatedWorkOrderId(), dto.getOrganizationId(), dto.getComplexId(),
+                                 dto.getLocationId());
+
 
         // TODO: Asset - 장소 및 설비 유효성 검증
 
+
+        // 6. 작업지시 생성
         WorkOrder workOrder = WorkOrder.builder()
+
                 .organizationId(dto.getOrganizationId())
-                .title(dto.getTitle().trim())
-                .description(dto.getDescription())
+
                 .complexId(dto.getComplexId())
+
                 .locationId(dto.getLocationId())
+
                 .assetId(dto.getAssetId())
+
+                .title(dto.getTitle().trim())
+
+                .description(dto.getDescription())
+
+                // 작업지시 생성자
                 .reportedBy(userId)
+
                 .priority(dto.getPriority() == null ? WorkOrderPriority.MEDIUM : dto.getPriority())
+
                 .status(WorkOrderStatus.REPORTED)
+
                 .relatedWorkOrderId(dto.getRelatedWorkOrderId())
+
                 .build();
 
-        WorkOrder saved = workOrderRepository.saveAndFlush(workOrder);
 
-        // 신고 기반 등록일 때만 원본 신고와 연결
-        if (report != null) {
-            report.linkWorkOrder(saved.getId());
-            report.review(userId);
+        // 7. 기술자 직접 접수인 경우 본인 자동 배정
+        if (technicianAccept) {
+
+            workOrder.assign(userId);
         }
 
-        // 최초 작업지시 상태 이력 저장
+
+        // 8. 작업지시 저장
+        WorkOrder saved = workOrderRepository.saveAndFlush(workOrder);
+
+
+        // 9. 원본 신고와 작업지시 연결
+        if (report != null) {
+
+            report.linkWorkOrder(saved.getId());
+
+            // 실제 신고 검토자 기록
+            report.review(userId);
+
+
+            // 기술자 직접 접수라면 신고 상태도 ASSIGNED
+            if (technicianAccept) {
+
+                report.changeStatus(ReportStatus.ASSIGNED);
+            }
+        }
+
+
+        // 10. 작업지시 최초 생성 이력
         workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), null, WorkOrderStatus.REPORTED, userId));
 
+
+        // 11. 기술자 자동 배정 이력
+        if (technicianAccept) {
+
+            // 상태 변경 이력
+            workOrderHistoryRepository.save(
+                    new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+
+
+            // 담당 기술자 배정 이력
+            workOrderAssignmentHistoryRepository.save(
+                    new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
+        }
+
+
+        // 12. 작업지시 응답 반환
         return WorkOrderResponseDTO.fromEntity(saved);
     }
 
@@ -143,7 +221,11 @@ public class WorkOrderService {
         // ADMIN 또는 해당 작업 담당 TECHNICIAN
         workOrderAuthorization.requireRead(bearer, workOrder);
 
-        return WorkOrderResponseDTO.fromEntity(workOrder);
+        // 연관 작업지시 제목 조회
+        String relatedWorkOrderTitle =
+                findRelatedWorkOrderTitle(workOrder);
+
+        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle);
     }
 
     // 작업자 배정 또는 재배정
@@ -488,14 +570,53 @@ public class WorkOrderService {
         // TODO: Asset 서비스에서 변경된 장소가 해당 단지에 속하는지 검증
     }
 
-    // 같은 DB의 연관 작업 유효성 확인
-    private void validateRelatedWorkOrder(Long relatedId, Long organizationId, Long complexId) {
-        if (relatedId == null) return;
+    // 연관 작업지시 유효성 검증
+    private void validateRelatedWorkOrder(Long relatedId, Long organizationId, Long complexId, Long locationId) {
+
+        // 일반 신규 작업지시는 연관 작업지시가 없음
+        if (relatedId == null) {
+            return;
+        }
+
+        // 기존 작업지시 조회
         WorkOrder related = findWorkOrder(relatedId);
-        if (!Objects.equals(related.getOrganizationId(), organizationId) || !Objects.equals(related.getComplexId(), complexId)) {
+
+        // 조직 일치 여부 검증
+        // 아파트: 동일한 단지 ID 필요
+        // 공장: complexId가 모두 null이면 통과
+        // 작업 위치 일치 여부 검증
+        if (!Objects.equals(related.getOrganizationId(), organizationId) || !Objects.equals(related.getComplexId(), complexId)
+                            || !Objects.equals(related.getLocationId(), locationId)) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
+
+        // 완료 또는 취소된 작업지시만 후속 작업 등록 허용
+        if (related.getStatus() != WorkOrderStatus.COMPLETED && related.getStatus() != WorkOrderStatus.CANCELLED) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
     }
+
+    // 연관 작업지시 제목 조회
+    private String findRelatedWorkOrderTitle(WorkOrder workOrder) {
+
+        Long relatedWorkOrderId = workOrder.getRelatedWorkOrderId();
+
+        // 연관 작업지시가 없는 경우
+        if (relatedWorkOrderId == null) {
+
+            return null;
+        }
+
+        // 연관 작업지시 조회 및 조직·단지·장소 일치 검증
+        return workOrderRepository.findById(relatedWorkOrderId).filter(
+                related -> Objects.equals(related.getOrganizationId(), workOrder.getOrganizationId()) && Objects.equals(
+                        related.getComplexId(), workOrder.getComplexId()) && Objects.equals(related.getLocationId(),
+                                                                                            workOrder.getLocationId())).map(
+                WorkOrder::getTitle).orElse(null);
+    }
+
 
     // 조직·단지 검색 조건 기본 검증
     private void validateScope(Long organizationId, Long complexId) {

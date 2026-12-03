@@ -35,7 +35,7 @@ def test_admin_has_document_management_tool():
     }
 
 
-def test_technician_has_search_and_listing_tools():
+def test_technician_has_only_search_tool():
     """TECHNICIAN은 관리 목록을 조회할 수 없다."""
     tools = make_tools("TECHNICIAN")
 
@@ -43,7 +43,6 @@ def test_technician_has_search_and_listing_tools():
 
     assert names == {
         "search_facility_manuals",
-        "list_facility_documents",
     }
 
 
@@ -108,3 +107,121 @@ async def test_search_tool_denied_scope_never_queries_documents(monkeypatch):
 def test_general_user_has_no_document_tools():
     """Resident/member role is not authorized to use AI document tools."""
     assert make_tools("USER") == []
+
+
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("documents", [
+    [],
+    [{
+        "document_id": 100,
+        "filename": "manual.pdf",
+        "visibility": "RESTRICTED",
+    }],
+])
+async def test_admin_listing_records_successful_execution(
+    monkeypatch,
+    documents,
+):
+    from app.agent.tools import document_tools
+
+    executed_tools = set()
+    sources = []
+
+    async def allow_scope(**kwargs):
+        return SimpleNamespace(
+            member_id=10,
+            organization_id=20,
+            complex_id=None,
+        )
+
+    monkeypatch.setattr(
+        document_tools,
+        "authorize_document_access",
+        allow_scope,
+    )
+    monkeypatch.setattr(
+        document_tools,
+        "connect_database",
+        lambda: nullcontext(object()),
+    )
+    monkeypatch.setattr(
+        document_tools,
+        "get_accessible_documents",
+        lambda connection, **kwargs: documents,
+    )
+
+    user = VerifiedUserContext(
+        member_id=10,
+        organization_id=20,
+        role="ADMIN",
+    )
+
+    tools = create_document_tools(
+        user=user,
+        complex_id=None,
+        access_token="test-token",
+        top_k=3,
+        sources=sources,
+        executed_tools=executed_tools,
+    )
+
+    listing_tool = next(
+        tool for tool in tools
+        if tool.name == "list_facility_documents"
+    )
+
+    await listing_tool.ainvoke({})
+
+    assert executed_tools == {"list_facility_documents"}
+
+    # 목록 조회는 페이지별 PDF 검색 출처가 아니다.
+    assert sources == []
+
+
+@pytest.mark.asyncio
+async def test_denied_listing_does_not_record_execution(
+    monkeypatch,
+):
+    from app.agent.tools import document_tools
+
+    executed_tools = set()
+
+    async def deny_scope(**kwargs):
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied",
+        )
+
+    monkeypatch.setattr(
+        document_tools,
+        "authorize_document_access",
+        deny_scope,
+    )
+
+    tools = create_document_tools(
+        user=VerifiedUserContext(
+            member_id=10,
+            organization_id=20,
+            role="ADMIN",
+        ),
+        complex_id=None,
+        access_token="test-token",
+        top_k=3,
+        sources=[],
+        executed_tools=executed_tools,
+    )
+
+    listing_tool = next(
+        tool for tool in tools
+        if tool.name == "list_facility_documents"
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await listing_tool.ainvoke({})
+
+    assert exc.value.status_code == 403
+    assert executed_tools == set()
