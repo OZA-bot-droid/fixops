@@ -55,13 +55,9 @@ function WorkOrderContent({ base }) {
   const kind =
     ctx.role === "USER"
       ? "report"
-      : ctx.role === "TECHNICIAN"
-        ? params.get("tab") === "report"
-          ? "report"
-          : "order"
-        : params.get("tab") === "order"
-          ? "order"
-          : "report";
+      : params.get("tab") === "order"
+        ? "order"
+        : "report";
   const id = params.get("id");
   const open = (k, id) => setParams({ tab: k, id: String(id) });
   const back = () => setParams({ tab: kind });
