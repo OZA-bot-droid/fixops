@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
-import { listParts, listUsages } from "../inventoryApi";
+import { listParts, listUsages, listUsagesPage } from "../inventoryApi";
 import { Pagination, Pills, StatCard, Table, formatTime } from "../inventoryUi";
 import UsePartModal from "./UsePartModal";
 import ReturnModal, { UsedQuantity, canReturn } from "./ReturnModal";
@@ -10,6 +10,8 @@ import useLoad from "./useLoad";
 
 // 부품 카드는 한 쪽에 10개 = PC 에서 5칸 × 2줄 (2026-12-04). 다른 화면(관리자 목록 20개 = 5 × 4)과 따로 정한다
 const CARDS_PER_PAGE = 10;
+// 사용 내역 [전체] 는 한 쪽에 5건씩, 서버에서 쪽을 나눠 받는다 (2026-12-04)
+const USAGES_PER_PAGE = 5;
 
 /**
  * TECHNICIAN · 부품 사용 (Figma 36)
@@ -40,7 +42,12 @@ export default function PartUseTab({ onNavigate }) {
   const [notice, setNotice] = useState("");
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
-  const usages = useLoad(() => listUsages(), [notice]);
+  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: 요약 카드·[최근 5건]·[오늘]에 씀
+  const [usagePage, setUsagePage] = useState(0);          // [전체] 의 쪽 번호 (0부터)
+  // [전체] 일 때만 서버에 그 쪽 5건을 묻는다 (100건이 넘어도 끝까지 볼 수 있게)
+  const usagesAll = useLoad((signal) => (usageFilter === "ALL"
+    ? listUsagesPage({ page: usagePage, size: USAGES_PER_PAGE }, signal)
+    : Promise.resolve(null)), [usageFilter, usagePage, notice]);
   const everything = parts.data?.content || [];
   const all = everything.filter((p) => p.status !== "INACTIVE");          // 사용 중인 부품 (요약 카드·사용 등록은 이것만)
   const inactiveParts = everything.filter((p) => p.status === "INACTIVE"); // 사용 중지된 부품
@@ -55,13 +62,17 @@ export default function PartUseTab({ onNavigate }) {
   const isToday = (u) => new Date(u.occurredAt).toDateString() === today;
   const allUsages = usages.data || [];
   const todayCount = allUsages.filter(isToday).length;
-  const shownUsages = usageFilter === "TODAY" ? allUsages.filter(isToday) : usageFilter === "ALL" ? allUsages : allUsages.slice(0, 5);
+  const shownUsages = usageFilter === "TODAY" ? allUsages.filter(isToday)
+    : usageFilter === "ALL" ? usagesAll.data?.items || []
+    : allUsages.slice(0, 5);
 
   // 카드를 누르면: 필터를 바꾸고 해당 표로 스크롤. 이미 선택된 카드를 다시 누르면 해제
   const scrollTo = (ref) => setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   const pickParts = (value) => { setFilter((f) => (f === value ? "ALL" : value)); setPage(0); scrollTo(partsRef); };
   const goPage = (n) => { setPage(n); scrollTo(partsRef); };
-  const pickUsages = (value) => { setUsageFilter((f) => (f === value ? "RECENT" : value)); scrollTo(usagesRef); };
+  // 사용 내역 보기를 바꾸면 [전체] 의 쪽 번호는 1쪽부터
+  const changeUsageFilter = (value) => { setUsageFilter(value); setUsagePage(0); };
+  const pickUsages = (value) => { changeUsageFilter(usageFilter === value ? "RECENT" : value); scrollTo(usagesRef); };
 
   // [사용] [요청] — 카드 맨 아래
   function actionButtons(p, compact = false) {
@@ -132,11 +143,16 @@ export default function PartUseTab({ onNavigate }) {
       <Card className="mb-5 scroll-mt-6 p-6" ref={usagesRef}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[16px] font-bold">사용 내역</h2>
-          <Pills value={usageFilter} onChange={setUsageFilter}
+          <Pills value={usageFilter} onChange={changeUsageFilter}
             options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 5건" }, { value: "ALL", label: "전체" }]} />
         </div>
-        <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
-          empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />
+        {usageFilter === "ALL" && usagesAll.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
+          : <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
+              empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />}
+        {/* [전체] 일 때만 아래 쪽 번호 (5건씩) */}
+        {usageFilter === "ALL" && usagesAll.data && (
+          <Pagination page={usagePage} size={USAGES_PER_PAGE} total={usagesAll.data.total} onChange={setUsagePage} />
+        )}
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
