@@ -112,18 +112,21 @@ function ExistingReceiptForm({ onDone, prefill }) {
   const { data, reload } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const parts = data?.content || [];
   const [form, setForm] = useState(() => prefill?.partId
-    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}`, safetyStock: prefill.safetyStock ?? null }   // 요청의 안전 재고 (기술자 제안이면 지금 값과 다름)
-    : { partId: "", quantity: 1, note: "", safetyStock: null });   // safetyStock null: 고치지 않음 (지금 값을 보여 줌)
+    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}`, safetyStock: prefill.safetyStock ?? null, category: null }   // 요청의 안전 재고 (기술자 제안이면 지금 값과 다름)
+    : { partId: "", quantity: 1, note: "", safetyStock: null, category: null });   // safetyStock·category null: 고치지 않음 (지금 값을 보여 줌)
   const [key, setKey] = useState(() => newOperationKey("receipt"));
   const [images, setImages] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const selected = parts.find((p) => String(p.id) === form.partId);
-  // 부품을 바꾸면 안전 재고 입력도 그 부품의 지금 값으로 돌아간다
-  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null }));
+  // 부품을 바꾸면 안전 재고·분류 입력도 그 부품의 지금 값으로 돌아간다
+  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null, category: null }));
   const safetyValue = form.safetyStock ?? selected?.safetyStock ?? "";
   const safetyChanged = selected != null && form.safetyStock !== null && form.safetyStock !== "" && Number(form.safetyStock) !== selected.safetyStock;
+  // 분류 (2026-12-04): 자유 글자, 64자까지. 비우면 분류 없음으로 저장한다
+  const categoryValue = form.category ?? selected?.category ?? "";
+  const categoryChanged = selected != null && form.category !== null && form.category.trim() !== (selected.category || "");
   const fromRequest = !!(prefill?.partId && prefill.image);
   const [requestDone, setRequestDone] = useState(false);   // 요청에서 온 입고를 이미 마쳤으면 다음 입고부터는 요청과 연결하지 않는다
   // 요청한 그 부품을 입고할 때만 요청과 연결한다 (다른 부품으로 바꾸면 일반 입고)
@@ -137,13 +140,19 @@ function ExistingReceiptForm({ onDone, prefill }) {
     if (!form.partId || !Number.isInteger(qty) || qty < 0) return setError("부품과 입고 수량을 확인해 주세요.");
     if (form.safetyStock !== null && (form.safetyStock === "" || !Number.isInteger(Number(form.safetyStock)) || Number(form.safetyStock) < 0))
       return setError("안전 재고는 0 이상의 정수로 입력해 주세요.");
-    if (qty === 0 && !safetyChanged && !images[0]) return setError("입고 수량을 1 이상 입력하거나, 안전 재고·사진을 바꿔 주세요.");
+    if (categoryChanged && form.category.trim().length > 64) return setError("분류는 64자까지 입력할 수 있습니다.");
+    if (qty === 0 && !safetyChanged && !categoryChanged && !images[0]) return setError("입고 수량을 1 이상 입력하거나, 안전 재고·분류·사진을 바꿔 주세요.");
     setSaving(true);
     try {
       const partId = Number(form.partId);
-      // 사진·안전 재고를 먼저 저장한다. 둘 다 "값으로 바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
+      // 사진·안전 재고·분류를 먼저 저장한다. 모두 "값으로 바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
       if (images[0]) await uploadPartImage(partId, images[0]);
-      if (safetyChanged) await updatePart(partId, { safetyStock: Number(form.safetyStock) });
+      if (safetyChanged || categoryChanged) {
+        await updatePart(partId, {
+          ...(safetyChanged ? { safetyStock: Number(form.safetyStock) } : {}),
+          ...(categoryChanged ? { category: form.category.trim() } : {}),   // 바꾼 것만 보낸다 (PATCH)
+        });
+      }
       const done = [];
       if (qty > 0) {
         const r = await receiveStock({ partId, quantity: qty, note: form.note, partRequestId }, key);
@@ -151,12 +160,13 @@ function ExistingReceiptForm({ onDone, prefill }) {
         done.push(`입고했습니다. 현재 재고 ${r.remainingQuantity}`);
       }
       if (safetyChanged) done.push(`안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)}`);
+      if (categoryChanged) done.push(`분류 ${selected.category || "없음"} → ${form.category.trim() || "없음"}`);
       if (images[0]) done.push("부품 사진 저장");
       onDone(qty > 0 ? `${done[0]}${done.length > 1 ? ` (${done.slice(1).join(", ")})` : ""}` : `저장했습니다: ${done.join(", ")}`);
-      setForm({ partId: "", quantity: 1, note: "", safetyStock: null });
+      setForm({ partId: "", quantity: 1, note: "", safetyStock: null, category: null });
       setImages([]);
       setKey(newOperationKey("receipt"));
-      if (images[0] || safetyChanged) reload();   // 부품 목록의 hasImage·안전 재고 새로 고침
+      if (images[0] || safetyChanged || categoryChanged) reload();   // 부품 목록의 hasImage·안전 재고·분류 새로 고침
     } catch (err) {
       setError(inventoryErrorMessage(err));
     } finally {
@@ -171,11 +181,18 @@ function ExistingReceiptForm({ onDone, prefill }) {
         <option value="">부품을 선택하세요</option>
         {parts.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (현재 {p.quantity})</option>)}
       </Field>
-      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")} hint="0이면 입고 없이 안전 재고·사진만 저장합니다" />
-      <Field label="안전 재고" type="number" min="0" value={safetyValue} onChange={set("safetyStock")} disabled={!form.partId}
-        hint={!form.partId ? "부품을 먼저 선택하세요."
-          : safetyChanged ? `저장하면 ${selected.safetyStock} → ${Number(form.safetyStock)} 으로 바뀝니다.${prefill?.partId && String(prefill.partId) === form.partId && prefill.safetyStock === Number(form.safetyStock) ? " (기술자 제안)" : ""}`
-          : "이 수량보다 적으면 부족으로 표시됩니다. 바꾸면 입고와 함께 저장됩니다."} />
+      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")} hint="0이면 입고 없이 안전 재고·분류·사진만 저장합니다" />
+      {/* 부품 기본 정보 수정 (안전 재고·분류). 바꾼 것만 입고와 함께 저장된다 */}
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="안전 재고" type="number" min="0" value={safetyValue} onChange={set("safetyStock")} disabled={!form.partId}
+          hint={!form.partId ? "부품을 먼저 선택하세요."
+            : safetyChanged ? `저장하면 ${selected.safetyStock} → ${Number(form.safetyStock)} 으로 바뀝니다.${prefill?.partId && String(prefill.partId) === form.partId && prefill.safetyStock === Number(form.safetyStock) ? " (기술자 제안)" : ""}`
+            : "이 수량보다 적으면 부족으로 표시됩니다. 바꾸면 입고와 함께 저장됩니다."} />
+        <Field label="분류" placeholder="예: 펌프" maxLength={64} value={categoryValue} onChange={set("category")} disabled={!form.partId}
+          hint={!form.partId ? "부품을 먼저 선택하세요."
+            : categoryChanged ? `저장하면 "${selected.category || "없음"}" → "${form.category.trim() || "없음"}" 으로 바뀝니다.`
+            : "부품 카드에 표시됩니다. 비우면 분류 없음으로 저장됩니다."} />
+      </div>
       <Field label="메모" placeholder="예: 11월 정기 입고" value={form.note} onChange={set("note")} />
       {selected?.hasImage && (
         <div className="flex items-center gap-3 rounded-xl bg-fixops-background p-3">
