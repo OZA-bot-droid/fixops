@@ -18,10 +18,15 @@ from app.conversations.access import (
     referenced_document_ids,
 )
 from app.conversations.history import (
+    allocate_history_budget,
+    selected_history_sources,
     build_conversation_history,
     count_history_tokens,
+    history_search_terms,
     trim_history_by_tokens,
 )
+from app.conversations.summarizer import build_older_summary_with_messages
+from app.conversations.incremental_summary import load_or_refresh_summary
 from app.core.config import get_settings
 from app.db.connection import connect_database
 from app.db.repositories import conversation_repository as repo
@@ -82,6 +87,7 @@ def _load_conversation_context(
         messages = repo.get_recent_chat_messages(
             connection,
             conversation_id=conversation_id,
+            before_sequence=conversation["next_message_seq"],
             limit=20,
         )
 
@@ -145,6 +151,7 @@ async def send_conversation_message(
     user: VerifiedUserContext,
     access_token: str,
     request_key: UUID,
+    on_event=None,
 ) -> dict:
     """멱등성 검증 후 AI를 실행하고 결과를 저장한다."""
 
@@ -230,28 +237,105 @@ async def send_conversation_message(
 
         settings = get_settings()
 
-        history = trim_history_by_tokens(
-            raw_history,
-            token_budget=settings.agent_history_token_budget,
-            model_name=settings.openai_model,
+        _, search_budget, reserved_summary = allocate_history_budget(
+            settings.agent_history_token_budget, conversation['next_message_seq'] > 21,
         )
-
-        estimated_tokens = count_history_tokens(
-            history,
-            model_name=settings.openai_model,
+        summary_history = []
+        summary_sources = []
+        summarized_until = 0
+        older_messages = []
+        older_history = []
+        before_sequence = conversation["next_message_seq"] - 20
+        scope = dict(
+            conversation_id=conversation_id, member_id=user.member_id,
+            organization_id=user.organization_id, complex_id=conversation["complex_id"],
+            role=user.role, before_sequence=before_sequence,
         )
-
+        if reserved_summary > 0:
+            try:
+                summary_history, summary_sources, summarized_until = await run_in_threadpool(
+                    load_or_refresh_summary, **scope,
+                    token_budget=reserved_summary, model_name=settings.openai_model,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Incremental summary unavailable: error_type=%s",
+                    type(exc).__name__,
+                )
+        if search_budget > 0:
+            try:
+                older_messages = await run_in_threadpool(
+                    _load_older_history,
+                    **scope,
+                    query=body.message,
+                    after_sequence=0,
+                )
+                older_history = trim_history_by_tokens(
+                    build_conversation_history(older_messages),
+                    token_budget=search_budget,
+                    model_name=settings.openai_model,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Older history unavailable: error_type=%s",
+                    type(exc).__name__,
+                )
+                older_messages = []
+                older_history = []
+        summary_messages = []
+        if reserved_summary > 0 and not summary_history:
+            try:
+                candidates = await run_in_threadpool(_load_summary_history, **scope)
+                selected_sequences = {
+                    item["sequence_number"]
+                    for item in (older_messages[-len(older_history):] if older_history else [])
+                }
+                summary_messages = [
+                    item for item in candidates
+                    if item["sequence_number"] not in selected_sequences
+                ]
+                summary_history, summary_messages = build_older_summary_with_messages(
+                    summary_messages, token_budget=reserved_summary,
+                    model_name=settings.openai_model,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Extractive summary unavailable: error_type=%s",
+                    type(exc).__name__,
+                )
+                summary_messages = []
+                summary_history = []
+        recent_budget = settings.agent_history_token_budget - count_history_tokens(
+            summary_history + older_history, model_name=settings.openai_model,
+        )
+        recent_history = trim_history_by_tokens(
+            raw_history, token_budget=recent_budget, model_name=settings.openai_model,
+        )
+        history = summary_history + older_history + recent_history
         logger.info(
-            "[AI HISTORY] messages=%d/%d "
-            "estimated_tokens=%d budget=%d",
-            len(history),
-            len(raw_history),
-            estimated_tokens,
-            settings.agent_history_token_budget,
+            "[AI HISTORY] messages=%d recent_messages=%d/%d "
+            "summary_tokens=%d search_tokens=%d recent_tokens=%d "
+            "estimated_tokens=%d budget=%d summarized_until=%d",
+            len(history), len(recent_history), len(raw_history),
+            count_history_tokens(summary_history, model_name=settings.openai_model),
+            count_history_tokens(older_history, model_name=settings.openai_model),
+            count_history_tokens(recent_history, model_name=settings.openai_model),
+            count_history_tokens(history, model_name=settings.openai_model),
+            settings.agent_history_token_budget, summarized_until,
         )
 
         # 5. RAG 도구 생성
-        sources: list[dict] = []
+        # Conservatively inherit all ACL-validated history sources when
+        # generating a new answer, so later revocation remains enforceable.
+        sources: list[dict] = list(summary_sources)
+        for source in (
+            selected_history_sources(previous_messages, recent_history)
+            + selected_history_sources(older_messages, older_history)
+            + [source for item in (summary_messages if summary_history else [])
+               if item["role"] == "assistant" for source in item.get("sources", [])]
+        ):
+            if source not in sources:
+                sources.append(source)
 
         document_tools = create_document_tools(
             user=user,
@@ -271,6 +355,7 @@ async def send_conversation_message(
             body.message,
             user,
             history,
+            **({"on_event": on_event} if on_event is not None else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -309,17 +394,18 @@ async def send_conversation_message(
             role=user.role,
         )
 
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:
         # 실패한 실행이 소유한 미완료 요청만 정리
         try:
-            await run_in_threadpool(
-                release_request,
-                member_id=user.member_id,
-                organization_id=user.organization_id,
-                operation="MESSAGE",
-                request_key=request_key,
-                owner_token=owner_token,
-            )
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(
+                    release_request,
+                    member_id=user.member_id,
+                    organization_id=user.organization_id,
+                    operation="MESSAGE",
+                    request_key=request_key,
+                    owner_token=owner_token,
+                )
         except Exception:
             logger.exception(
                 "Failed to release idempotency request"
@@ -349,6 +435,7 @@ async def start_conversation_message(
     user: VerifiedUserContext,
     access_token: str,
     request_key: UUID,
+    on_event=None,
 ) -> dict:
     """최초 메시지 실행 후 대화방과 결과를 함께 저장."""
 
@@ -423,6 +510,7 @@ async def start_conversation_message(
             body.message,
             user,
             [],
+            **({"on_event": on_event} if on_event is not None else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -458,17 +546,18 @@ async def start_conversation_message(
             role=user.role,
         )
 
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:
         # 현재 실행이 소유한 미완료 요청만 해제
         try:
-            await run_in_threadpool(
-                release_request,
-                member_id=user.member_id,
-                organization_id=user.organization_id,
-                operation="START",
-                request_key=request_key,
-                owner_token=owner_token,
-            )
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(
+                    release_request,
+                    member_id=user.member_id,
+                    organization_id=user.organization_id,
+                    operation="START",
+                    request_key=request_key,
+                    owner_token=owner_token,
+                )
         except Exception:
             logger.exception(
                 "Failed to release START request"
@@ -503,3 +592,56 @@ def _sanitize_response(
             complex_id=complex_id,
             role=role,
         )
+
+
+def _load_older_history(
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    complex_id: int | None,
+    role: str,
+    before_sequence: int,
+    query: str,
+    after_sequence: int = 0,
+) -> list[dict]:
+    terms = history_search_terms(query)
+    if before_sequence <= 1 or not terms:
+        return []
+    with connect_database() as connection:
+        messages = repo.search_older_chat_messages(
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
+            before_sequence=before_sequence,
+            terms=terms,
+            after_sequence=after_sequence,
+        )
+        allowed = get_allowed_document_ids(
+            connection,
+            document_ids=referenced_document_ids(messages),
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            role=role,
+        )
+        return filter_history_messages(messages, allowed)
+
+
+def _load_summary_history(
+    *, conversation_id: UUID, member_id: int, organization_id: int,
+    complex_id: int | None, role: str, before_sequence: int,
+) -> list[dict]:
+    with connect_database() as connection:
+        messages = repo.get_older_summary_messages(
+            connection, conversation_id=conversation_id,
+            member_id=member_id, organization_id=organization_id,
+            before_sequence=before_sequence,
+        )
+        allowed = get_allowed_document_ids(
+            connection, document_ids=referenced_document_ids(messages),
+            member_id=member_id, organization_id=organization_id,
+            complex_id=complex_id, role=role,
+        )
+        return filter_history_messages(messages, allowed)
