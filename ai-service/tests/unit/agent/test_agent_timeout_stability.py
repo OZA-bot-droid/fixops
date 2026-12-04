@@ -27,6 +27,8 @@ async def test_agent_timeout_returns_504(monkeypatch):
         lambda: SimpleNamespace(
             agent_timeout_seconds=0.01,
             agent_recursion_limit=16,
+            openai_model="gpt-4o",
+            agent_input_token_budget=24000,
             mcp_tools_enabled=False,
             mcp_allowed_tools="",
         ),
