@@ -61,7 +61,7 @@ export default function PartListTab({ onNavigate }) {
       {/* 부품별 변동 이력을 보는 동안에는 요약·검색·필터 카드를 숨긴다 (값은 그대로 남아 [← 목록으로] 때 다시 보임) */}
       {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
-        <StatCard label="사용 중 부품" value={c ? `${c.active}종` : "…"}
+        <StatCard label="사용가능 부품" value={c ? `${c.active}종` : "…"}
           onClick={() => pick({ status: "ACTIVE", lowStockOnly: false })} active={status === "ACTIVE" && !lowStockOnly} />
         <StatCard label="부족 부품" value={c ? `${c.short}종` : "…"} tone="text-fixops-warning"
           onClick={() => pick({ status: "ACTIVE", lowStockOnly: true })} active={status === "ACTIVE" && lowStockOnly} />

@@ -99,18 +99,42 @@ export default function PartUseTab({ onNavigate }) {
   return (
     <>
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
-      {/* 부품별 변동 이력을 볼 때는 요약 카드·사용 내역을 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
+      {/* 화면 순서: 요약 카드 → 사용 내역 → 작업별 부품 및 재고 → 부품 사용 등록 (2026-12-04)
+          부품별 변동 이력을 볼 때는 요약 카드·사용 내역·등록 카드를 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
       {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
+        <StatCard label="오늘 사용" value={`${todayCount}건`}
+          onClick={() => pickUsages("TODAY")} active={usageFilter === "TODAY"} />
         <StatCard label="사용 가능 부품" value={`${all.filter((p) => p.quantity > 0).length}종`}
           onClick={() => pickParts("AVAILABLE")} active={filter === "AVAILABLE"} />
         <StatCard label="부족 부품" value={`${all.filter(isShort).length}종`} tone="text-fixops-warning"
           onClick={() => pickParts("SHORT")} active={filter === "SHORT"} />
-        <StatCard label="오늘 사용" value={`${todayCount}건`}
-          onClick={() => pickUsages("TODAY")} active={usageFilter === "TODAY"} />
+        
         <StatCard label="비활성 부품" value={`${inactiveParts.length}종`} tone="text-fixops-muted"
           onClick={() => pickParts("INACTIVE")} active={filter === "INACTIVE"} />
       </div>
+      {!selected && (<>
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
+        <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
+      </Card>
+      </>)}
+
+      {/* 사용 내역을 부품 목록보다 위에 (2026-12-04). 방금 쓴 부품·반납할 기록을 먼저 보게 */}
+      <Card className="mb-5 scroll-mt-6 p-6" ref={usagesRef}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[16px] font-bold">사용 내역</h2>
+          <Pills value={usageFilter} onChange={changeUsageFilter}
+            options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 5건" }, { value: "ALL", label: "전체" }]} />
+        </div>
+        {usageFilter === "ALL" && usagesAll.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
+          : <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
+              empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />}
+        {/* [전체] 일 때만 아래 쪽 번호 (5건씩) */}
+        {usageFilter === "ALL" && usagesAll.data && (
+          <Pagination page={usagePage} size={USAGES_PER_PAGE} total={usagesAll.data.total} onChange={setUsagePage} />
+        )}
+      </Card>
       </>)}
 
       <Card className={`mb-5 scroll-mt-6 ${selected ? "p-3" : "p-6"}`} ref={partsRef}>
@@ -139,27 +163,7 @@ export default function PartUseTab({ onNavigate }) {
         </>)}
       </Card>
 
-      {!selected && (<>
-      <Card className="mb-5 scroll-mt-6 p-6" ref={usagesRef}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[16px] font-bold">사용 내역</h2>
-          <Pills value={usageFilter} onChange={changeUsageFilter}
-            options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 5건" }, { value: "ALL", label: "전체" }]} />
-        </div>
-        {usageFilter === "ALL" && usagesAll.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-          : <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
-              empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />}
-        {/* [전체] 일 때만 아래 쪽 번호 (5건씩) */}
-        {usageFilter === "ALL" && usagesAll.data && (
-          <Pagination page={usagePage} size={USAGES_PER_PAGE} total={usagesAll.data.total} onChange={setUsagePage} />
-        )}
-      </Card>
-
-      <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
-        <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
-        <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
-      </Card>
-      </>)}
+      
 
       {returning && (
         <ReturnModal usage={returning} onClose={() => setReturning(null)}
