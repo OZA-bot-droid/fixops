@@ -4,6 +4,7 @@ import com.fixops.workorder.common.client.AssetLocationClient;
 import com.fixops.workorder.common.response.BusinessException;
 import com.fixops.workorder.common.response.ErrorCode;
 import com.fixops.workorder.workorder.domain.BookingOwnerRole;
+import com.fixops.workorder.common.security.domain.MemberRole;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,7 @@ public class BookingOwnerPolicy {
 
     // 작업지시 생성 시 예약 주체 결정
     public BookingOwnerRole resolve(String bearer, Long organizationId, Long complexId, Long locationId,
-                                    boolean reportBased) {
+                                    boolean reportBased, MemberRole creatorRole) {
 
         // 실제 장소 확인
         AssetLocationClient.LocationData location = assetLocationClient.findLocation(bearer, organizationId, complexId,
@@ -31,12 +32,29 @@ public class BookingOwnerPolicy {
         }
 
 
-        // 관리자 직접 생성 작업
+        // 신고 없이 직접 생성한 작업지시
         if (!reportBased) {
 
-            return BookingOwnerRole.ADMIN;
-        }
+            // 관리자 직접 등록
+            if (creatorRole == MemberRole.ADMIN) {
 
+                return BookingOwnerRole.ADMIN;
+            }
+
+            // 기술자 직접 등록
+            if (creatorRole == MemberRole.TECHNICIAN) {
+
+                // 개인 세대의 직접 작업 등록은 허용하지 않음
+                if ("UNIT".equals(location.locationType())) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+
+                return BookingOwnerRole.TECHNICIAN;
+            }
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
 
         // 장소 유형 확인
         if (location.locationType() == null) {

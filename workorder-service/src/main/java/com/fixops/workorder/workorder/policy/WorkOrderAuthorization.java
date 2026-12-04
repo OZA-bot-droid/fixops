@@ -44,21 +44,11 @@ public class WorkOrderAuthorization {
     }
 
     // 작업지시 생성 권한
-    public AuthorizationDecision requireCreate(String bearer, Long organizationId, Long complexId, Long reportId) {
+    // 관리자 및 기술자 모두 직접 등록 및 신고 접수 가능
+    public AuthorizationDecision requireCreate(String bearer, Long organizationId, Long complexId) {
 
-        // 신고 기반 작업지시:
-        // 관리자 또는 기술자 생성 가능
-        if (reportId != null) {
-
-            return authorizationService.requireStaff(bearer, organizationId, complexId);
-        }
-
-
-        // 일반 작업지시:
-        // 관리자만 생성 가능
-        return authorizationService.requireAdmin(bearer, organizationId, complexId);
+        return authorizationService.requireStaff(bearer, organizationId, complexId);
     }
-
 
     // 작업지시 조회 권한
     public AuthorizationDecision requireRead(String bearer, WorkOrder workOrder) {

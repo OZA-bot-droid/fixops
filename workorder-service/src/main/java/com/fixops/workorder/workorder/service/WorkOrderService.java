@@ -50,18 +50,18 @@ public class WorkOrderService {
 
         // 2. 작업지시 생성 권한 검증
         AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
-                                                                              dto.getComplexId(), dto.getReportId());
+                                                                              dto.getComplexId());
 
         // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
 
 
-        // 기술자 직접 접수 여부
-        boolean technicianAccept = decision.role() == MemberRole.TECHNICIAN;
+        // 기술자가 생성한 작업지시 여부
+        boolean technicianCreated = decision.role() == MemberRole.TECHNICIAN;
 
 
-        // 기술자는 신고 기반 작업지시만 생성 가능
-        if (technicianAccept && (dto.getReportId() == null || dto.getRelatedWorkOrderId() != null)) {
+        // 기술자는 후속 작업지시 생성 불가
+        if (technicianCreated && dto.getRelatedWorkOrderId() != null) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
@@ -96,8 +96,7 @@ public class WorkOrderService {
         // 실제 장소 유형을 기반으로 예약 주체 결정
         BookingOwnerRole bookingOwnerRole = bookingOwnerPolicy.resolve(bearer, dto.getOrganizationId(),
                                                                        dto.getComplexId(), dto.getLocationId(),
-                                                                       report != null);
-
+                                                                       report != null, decision.role());
 
         // 6. 작업지시 생성
         WorkOrder workOrder = WorkOrder.builder()
@@ -131,7 +130,7 @@ public class WorkOrderService {
 
 
         // 7. 기술자 직접 접수인 경우 본인 자동 배정
-        if (technicianAccept) {
+        if (technicianCreated) {
 
             workOrder.assign(userId);
         }
@@ -150,8 +149,8 @@ public class WorkOrderService {
             report.review(userId);
 
 
-            // 기술자 직접 접수라면 신고 상태도 ASSIGNED
-            if (technicianAccept) {
+            // 기술자 신고 접수라면 신고 상태도 ASSIGNED
+            if (technicianCreated) {
 
                 report.changeStatus(ReportStatus.ASSIGNED);
             }
@@ -163,16 +162,14 @@ public class WorkOrderService {
 
 
         // 11. 기술자 자동 배정 이력
-        if (technicianAccept) {
+        if (technicianCreated) {
 
             // 상태 변경 이력
-            workOrderHistoryRepository.save(
-                    new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
 
 
             // 담당 기술자 배정 이력
-            workOrderAssignmentHistoryRepository.save(
-                    new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
+            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
         }
 
 
@@ -226,16 +223,26 @@ public class WorkOrderService {
     @Transactional(readOnly = true)
     public WorkOrderResponseDTO getWorkOrder(Long id, String bearer) {
 
+        // 1. 작업지시 조회
         WorkOrder workOrder = findWorkOrder(id);
 
-        // ADMIN 또는 해당 작업 담당 TECHNICIAN
+
+        // 2. ADMIN 또는 해당 작업 담당 TECHNICIAN
         workOrderAuthorization.requireRead(bearer, workOrder);
 
-        // 연관 작업지시 제목 조회
-        String relatedWorkOrderTitle =
-                findRelatedWorkOrderTitle(workOrder);
 
-        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle);
+        // 3. 연관 작업지시 제목 조회
+        String relatedWorkOrderTitle = findRelatedWorkOrderTitle(workOrder);
+
+
+        // 4. 작업 시작 가능 여부 확인
+        BookingLifecycleService.WorkStartDecision startDecision = bookingLifecycleService.getWorkStartDecision(
+                workOrder);
+
+
+        // 5. 작업지시 상세 응답 반환
+        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle, startDecision.allowed(),
+                                               startDecision.unavailableReason());
     }
 
     // 작업자 배정 또는 재배정
@@ -344,11 +351,15 @@ public class WorkOrderService {
         // 6. WorkOrder 상태 변경에 따른 Booking 정합성 처리
         switch (next) {
 
-            // 작업지시 취소 - 활성 예약이 존재하면 먼저 예약을 취소
+            // 작업 시작 - 예약 상태 및 방문 시작 시각 검증
+            case IN_PROGRESS -> bookingLifecycleService.validateScheduleForWorkStart(workOrder);
+
+
+            // 작업지시 취소 - 기존 활성 예약 자동 취소
             case CANCELLED -> bookingLifecycleService.cancelForWorkOrderCancellation(workOrder, userId);
 
 
-            // 작업지시 완료 - 활성 예약이 존재하면 BusinessException을 발생 - > Report와 WorkOrder의 상태 변경 및 이력 저장까지 진행 X
+            // 작업지시 완료 - 활성 예약이 없어야 함
             case COMPLETED -> bookingLifecycleService.validateNoActiveScheduleForCompletion(workOrder);
 
 
