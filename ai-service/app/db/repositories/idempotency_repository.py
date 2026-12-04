@@ -110,6 +110,9 @@ def claim_request(
 
             row = cursor.fetchone()
 
+            if row is None:
+                raise IdempotencyConflict()
+
             if row["payload_hash"] != payload_hash:
                 raise IdempotencyKeyReuse()
 
@@ -168,3 +171,27 @@ def release_request(
                 operation, request_key, owner_token,
             ),
         )
+
+
+def renew_request(
+    *,
+    member_id: int,
+    organization_id: int,
+    operation: str,
+    request_key: UUID,
+    owner_token: UUID,
+) -> bool:
+    """Extend only a still-valid lease owned by this execution."""
+    with connect_database() as connection:
+        cursor = connection.execute(
+            """
+            UPDATE ai_message_requests
+            SET lease_until = clock_timestamp() + INTERVAL '240 seconds'
+            WHERE member_id = %s AND organization_id = %s
+              AND operation = %s AND request_key = %s
+              AND owner_token = %s AND status = 'PROCESSING'
+              AND lease_until > clock_timestamp()
+            """,
+            (member_id, organization_id, operation, request_key, owner_token),
+        )
+        return cursor.rowcount == 1

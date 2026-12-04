@@ -1,6 +1,8 @@
 """대화 조회, Agent 실행, 메시지 저장을 조율한다."""
 
+import asyncio
 import logging
+import anyio
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -29,12 +31,32 @@ from app.db.repositories.idempotency_repository import (
     IdempotencyKeyReuse,
     claim_request,
     release_request,
+    renew_request,
     request_hash,
 )
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.conversation import ConversationStartRequest, MessageCreate
 
 logger = logging.getLogger(__name__)
+
+
+async def _maintain_request_lease(**identity) -> None:
+    """Refresh a processing lease without holding a database connection."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            if not await run_in_threadpool(renew_request, **identity):
+                return
+        except Exception:
+            logger.exception("Failed to renew idempotency lease")
+            # Retry on the next interval; final persistence still checks ownership.
+
+
+async def _stop_lease_task(task: asyncio.Task) -> None:
+    task.cancel()
+    with anyio.CancelScope(shield=True):
+        await asyncio.gather(task, return_exceptions=True)
+
 
 # 대화 소유권과 최근 메시지를 한 연결로 조회
 def _load_conversation_context(
@@ -195,7 +217,11 @@ async def send_conversation_message(
             detail="Invalid idempotency state",
         )
 
-    # 요청 선점 이후에는 실행 실패를 정리해야 한다.
+    lease_task = asyncio.create_task(_maintain_request_lease(
+        member_id=user.member_id, organization_id=user.organization_id,
+        operation="MESSAGE", request_key=request_key, owner_token=owner_token,
+    ))
+    # 요청 선점 이후에는 실행 실패를 정리
     try:
         # 4. 기존 대화 이력 구성
         raw_history = build_conversation_history(
@@ -313,6 +339,8 @@ async def send_conversation_message(
 
         # 기타 예외는 기존 전역 오류 처리기로 전달
         raise
+    finally:
+        await _stop_lease_task(lease_task)
 
 
 async def start_conversation_message(
@@ -374,6 +402,10 @@ async def start_conversation_message(
             detail="Invalid idempotency state",
         )
 
+    lease_task = asyncio.create_task(_maintain_request_lease(
+        member_id=user.member_id, organization_id=user.organization_id,
+        operation="START", request_key=request_key, owner_token=owner_token,
+    ))
     try:
         # 2. 신규 대화이므로 이전 이력 없음
         sources: list[dict] = []
@@ -449,6 +481,8 @@ async def start_conversation_message(
             ) from exc
 
         raise
+    finally:
+        await _stop_lease_task(lease_task)
 
 
 def _sanitize_response(
