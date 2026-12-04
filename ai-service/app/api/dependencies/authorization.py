@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import HTTPException
@@ -9,6 +10,28 @@ from app.core.config import get_settings
 from app.schemas.auth import VerifiedUserContext
 
 logger = logging.getLogger(__name__)
+_member_client: httpx.AsyncClient | None = None
+
+
+@asynccontextmanager
+async def member_authorization_lifespan():
+    global _member_client
+    async with httpx.AsyncClient(follow_redirects=False) as client:
+        _member_client = client
+        try:
+            yield
+        finally:
+            _member_client = None
+
+
+@asynccontextmanager
+async def _authorization_client(timeout):
+    if _member_client is not None:
+        yield _member_client
+    else:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            yield client
+
 
 # @dataclass(frozen=True) : 생성한 객체의 필드를 나중에 임의로 변경하지 못하도록 하는 역할
 @dataclass(frozen=True)
@@ -45,14 +68,11 @@ async def _request_member_authorization(
         settings.member_auth_timeout_seconds
     )
 
-    async with httpx.AsyncClient(
-        timeout=timeout,
-        follow_redirects=False,
-    ) as client:
+    async with _authorization_client(timeout) as client:
         for attempt in range(max_attempts):
             try:
-                response = await client.post(
-                    url,
+                request = httpx.Request(
+                    "POST", url,
                     headers={
                         "Authorization": (
                             f"Bearer {access_token}"
@@ -68,6 +88,11 @@ async def _request_member_authorization(
                         "locationId": None,
                     },
                 )
+                request.extensions["timeout"] = timeout.as_dict()
+                try:
+                    response = await client.send(request, follow_redirects=False)
+                finally:
+                    client.cookies.clear()
 
             except httpx.RequestError as exc:
                 if attempt == max_attempts - 1:
@@ -166,6 +191,14 @@ async def authorize_document_access(
     try:
         result = response.json()
         data = result["data"]
+
+        if (
+            type(data["allowed"]) is not bool
+            or type(data["memberId"]) is not int
+            or type(data["organizationId"]) is not int
+            or not isinstance(data["role"], str)
+        ):
+            raise ValueError("Invalid authorization response types")
 
         # 권한 확인 결과
         allowed = data["allowed"] is True
