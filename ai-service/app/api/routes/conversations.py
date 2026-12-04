@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi.responses import StreamingResponse
-from app.conversations.streaming import stream_saved_response
+from app.conversations.streaming import stream_agent_response
 
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -426,14 +426,14 @@ async def start_conversation_stream(
         complex_id=body.complex_id,
     )
 
-    async def execute():
+    async def execute(on_event):
         return await start_conversation_message(
             body=body, user=user, access_token=access_token,
-            request_key=idempotency_key,
+            request_key=idempotency_key, on_event=on_event,
         )
 
     return StreamingResponse(
-        stream_saved_response(execute),
+        stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -461,15 +461,15 @@ async def send_message_stream(
         complex_id=conversation["complex_id"],
     )
 
-    async def execute():
+    async def execute(on_event):
         return await send_conversation_message(
             conversation_id=conversation_id, body=body,
             user=user, access_token=access_token,
-            request_key=idempotency_key,
+            request_key=idempotency_key, on_event=on_event,
         )
 
     return StreamingResponse(
-        stream_saved_response(execute),
+        stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
