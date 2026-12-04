@@ -79,8 +79,8 @@ public class BookingLifecycleService {
 
 
         // 3. 현재 Proposal 잠금 조회
-        ScheduleProposal proposal = bookingLockService.lockCurrentProposal(schedule, schedule.getCurrentProposalId());
-
+        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+                schedule, schedule.getCurrentProposalId());
 
         // 4. 현재 처리 기준 시각
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -91,7 +91,7 @@ public class BookingLifecycleService {
 
             // 협의 중인 예약은 현재 Proposal이
             // 반드시 PENDING 상태여야 함
-            if (!proposal.getStatus().isPending()) {
+            if (proposal == null || !proposal.getStatus().isPending()) {
 
                 throw new IllegalStateException("협의 중인 예약의 현재 Proposal 상태가 " + "올바르지 않습니다.");
             }
@@ -102,10 +102,10 @@ public class BookingLifecycleService {
 
         } else {
 
-            // 6. 확정 예약은 ACCEPTED Proposal 유지
-            if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED || proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+            // 6. 확정 예약 상태 및 기존 Proposal 정합성 검증
+            if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED || (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED)) {
 
-                throw new IllegalStateException("활성 예약과 현재 Proposal의 상태가 " + "일치하지 않습니다.");
+                throw new IllegalStateException("활성 예약 상태가 올바르지 않습니다.");
             }
         }
 

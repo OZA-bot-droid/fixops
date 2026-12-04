@@ -14,6 +14,7 @@ import com.fixops.workorder.booking.service.BookingLifecycleService;
 import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
 import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.workorder.policy.BookingOwnerPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -36,6 +37,7 @@ public class WorkOrderService {
     private final WorkOrderAssignmentHistoryRepository workOrderAssignmentHistoryRepository;
     private final BookingLifecycleService bookingLifecycleService;
     private final WorkOrderAuthorization workOrderAuthorization;
+    private final BookingOwnerPolicy bookingOwnerPolicy;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -43,11 +45,12 @@ public class WorkOrderService {
         // 1. 입력값 검증
         validateSaveFields(dto);
 
+        // 예상 방문 소요시간 검증
+        validateEstimatedDuration(dto.getEstimatedDurationMinutes());
 
         // 2. 작업지시 생성 권한 검증
         AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
                                                                               dto.getComplexId(), dto.getReportId());
-
 
         // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
@@ -90,7 +93,10 @@ public class WorkOrderService {
                                  dto.getLocationId());
 
 
-        // TODO: Asset - 장소 및 설비 유효성 검증
+        // 실제 장소 유형을 기반으로 예약 주체 결정
+        BookingOwnerRole bookingOwnerRole = bookingOwnerPolicy.resolve(bearer, dto.getOrganizationId(),
+                                                                       dto.getComplexId(), dto.getLocationId(),
+                                                                       report != null);
 
 
         // 6. 작업지시 생성
@@ -112,6 +118,10 @@ public class WorkOrderService {
                 .reportedBy(userId)
 
                 .priority(dto.getPriority() == null ? WorkOrderPriority.MEDIUM : dto.getPriority())
+
+                .estimatedDurationMinutes(dto.getEstimatedDurationMinutes())
+
+                .bookingOwnerRole(bookingOwnerRole)
 
                 .status(WorkOrderStatus.REPORTED)
 
@@ -621,6 +631,15 @@ public class WorkOrderService {
     // 조직·단지 검색 조건 기본 검증
     private void validateScope(Long organizationId, Long complexId) {
         if (organizationId == null || organizationId <= 0 || complexId == null || complexId <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+    }
+
+    // 예상 방문 소요시간 검증
+    private void validateEstimatedDuration(Integer minutes) {
+
+        if (minutes == null || minutes < 30 || minutes > 480 || minutes % 30 != 0) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
     }

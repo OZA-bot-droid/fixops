@@ -20,6 +20,9 @@ public class ScheduleResponseDTO { // 예약 정보를 반환하는 DTO
 
     private Long requestedBy;
 
+    // 방문 예약 요청 사항
+    private String requestReason;
+
     private Instant startAt;
 
     private Instant endAt;
@@ -75,6 +78,7 @@ public class ScheduleResponseDTO { // 예약 정보를 반환하는 DTO
                                 .workOrderId(schedule.getWorkOrderId())
                                 .technicianId(schedule.getTechnicianId())
                                 .requestedBy(schedule.getRequestedBy())
+                                .requestReason(schedule.getRequestReason())
                                 .startAt(schedule.getStartAt())
                                 .endAt(schedule.getEndAt())
                                 .status(schedule.getStatus())

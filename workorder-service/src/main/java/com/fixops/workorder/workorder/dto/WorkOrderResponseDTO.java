@@ -9,6 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import com.fixops.workorder.workorder.domain.BookingOwnerRole;
 
 // 작업지시 응답 dto
 @Getter
@@ -32,8 +33,17 @@ public class WorkOrderResponseDTO {
     private Long reportedBy;
     private Long assignedTo;
     private WorkOrderPriority priority;
+
+    // 예상 방문 소요시간
+    private Integer estimatedDurationMinutes;
+    
+    private BookingOwnerRole bookingOwnerRole;
+
     private WorkOrderStatus status;
+
     private Long version;
+
+
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -60,6 +70,8 @@ public class WorkOrderResponseDTO {
                 .reportedBy(workOrder.getReportedBy())
                 .assignedTo(workOrder.getAssignedTo())
                 .priority(workOrder.getPriority())
+                .estimatedDurationMinutes(workOrder.getEstimatedDurationMinutes())
+                .bookingOwnerRole(workOrder.getBookingOwnerRole())
                 .status(workOrder.getStatus())
                 .version(workOrder.getVersion())
                 .createdAt(workOrder.getCreatedAt())

@@ -106,14 +106,30 @@ public class MaintenanceScheduleService {
         // 9. 담당 기술자 확인
         Long technicianId = workOrder.getAssignedTo();
 
-        if (Objects.equals(technicianId, userId)) {
+
+        // 10. 방문 희망 시간 검증
+        // 서버에 저장된 예상 방문 소요시간
+        Integer durationMinutes = workOrder.getEstimatedDurationMinutes();
+
+        if (durationMinutes == null) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
+
+
+        // 실제 예약 종료 시각 계산
+        Instant expectedEndAt = dto.getStartAt().plus(durationMinutes, ChronoUnit.MINUTES);
+
+
+        // 요청 종료 시각이 서버 계산 결과와 일치하는지 확인
+        if (!expectedEndAt.equals(dto.getEndAt())) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
 
-        // 10. 방문 희망 시간 검증
-        deadlinePolicy.validateProposedTime(dto.getStartAt(), dto.getEndAt(), now);
+        // 방문 시간 정책 검증
+        deadlinePolicy.validateProposedTime(dto.getStartAt(), expectedEndAt, now);
 
 
         // 11. 동일 WorkOrder 활성 예약 확인
@@ -123,60 +139,38 @@ public class MaintenanceScheduleService {
         // 12. 기술자 점유 시간 충돌 검사
         validateNoTimeConflict(technicianId, dto.getStartAt(), dto.getEndAt());
 
-
-        // 13. 전체 협의 유효기간 계산
-        Instant negotiationExpiresAt = deadlinePolicy.calculateNegotiationExpiresAt(now);
-
-
-        // 14. 최초 Proposal 응답 기한 계산
-        Instant proposalExpiresAt = deadlinePolicy.calculateProposalExpiresAt(MaintenanceScheduleStatus.PENDING, now,
-                                                                              dto.getStartAt(), negotiationExpiresAt);
-
-
-        // 15. MaintenanceSchedule 생성
+        // 13. 즉시 확정 예약 생성
         MaintenanceSchedule schedule = MaintenanceSchedule.builder().workOrderId(workOrder.getId()).technicianId(
-                technicianId).requestedBy(userId).startAt(dto.getStartAt()).endAt(dto.getEndAt()).status(
-                MaintenanceScheduleStatus.PENDING).negotiationExpiresAt(negotiationExpiresAt).build();
+                technicianId).requestedBy(userId).startAt(dto.getStartAt()).endAt(expectedEndAt).status(
+                MaintenanceScheduleStatus.CONFIRMED).confirmedAt(now).negotiationExpiresAt(null).currentProposalId(
+                null).requestReason(hashGenerator.normalizeReason(dto.getReason())).build();
 
+
+        // 14. 예약 저장 및 DB 제약조건 검증
         // saveAndFlush - 최초 Schedule을 저장한 후 Schedule ID 발급뿐 아니라 DB 제약 위반을 해당 작업 중 명확하게 확인하기 위함
         // 만약 saveAndFlush()한 이후 Proposal 생성에 실패하면 Schedule INSERT도 롤백
         scheduleRepository.saveAndFlush(schedule);
 
 
-        // 16. 최초 ScheduleProposal 생성
-        ScheduleProposal proposal = ScheduleProposal.builder().scheduleId(schedule.getId()).proposedBy(userId).startAt(
-                dto.getStartAt()).endAt(dto.getEndAt()).status(ScheduleProposalStatus.PENDING).reason(
-                hashGenerator.normalizeReason(dto.getReason())).expiresAt(proposalExpiresAt).createdAt(now).build();
-
-        proposalRepository.saveAndFlush(proposal);
+        // 15. 응답 DTO 생성
+        ScheduleResponseDTO responseDTO = ScheduleResponseDTO.fromEntity(schedule);
 
 
-        // 17. current_proposal_id에 최초 최초 Proposal 연결
-        schedule.initializeProposal(proposal.getId());
-
-        scheduleRepository.flush();
-
-
-        // 18. 응답 DTO 생성
-        ScheduleResponseDTO responseDTO = ScheduleResponseDTO.fromEntity(schedule, proposal);
-
-
-        // 19. 공통 API 응답 생성
+        // 16. 공통 API 응답 생성
         ApiResponse<ScheduleResponseDTO> response = ApiResponse.success(responseDTO);
 
 
-        // 20. JSON 응답 생성
+        // 17. JSON 응답 생성
         String responseBody = jsonMapper.writeValueAsString(response);
-
 
         int responseStatus = HttpStatus.CREATED.value();
 
 
-        // 21. 최초 응답 저장
+        // 18. 최초 응답 저장
         idempotencyService.saveResponse(idempotency, responseStatus, responseBody);
 
 
-        // 22. 응답 반환
+        // 19. 응답 반환
         return new BookingIdempotencyService.StoredResponse(responseStatus, responseBody);
     }
 
@@ -236,8 +230,8 @@ public class MaintenanceScheduleService {
 
 
         // 8. 현재 Proposal 잠금
-        ScheduleProposal proposal = bookingLockService.lockCurrentProposal(schedule, schedule.getCurrentProposalId());
-
+        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+                schedule, schedule.getCurrentProposalId());
 
         // 9. 기준 시각 결정
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -246,9 +240,10 @@ public class MaintenanceScheduleService {
         // 10. 일정 협의 중인 예약 취소
         if (schedule.getStatus().isNegotiating()) {
 
-            if (!proposal.getStatus().isPending()) {
+            // 협의 중인 예약에는 반드시 PENDING Proposal 존재
+            if (proposal == null || !proposal.getStatus().isPending()) {
 
-                throw new IllegalStateException("협의 중인 예약의 현재 Proposal 상태가 " + "올바르지 않습니다.");
+                throw new IllegalStateException("협의 중인 예약의 현재 Proposal 상태가 올바르지 않습니다.");
             }
 
 
@@ -266,10 +261,10 @@ public class MaintenanceScheduleService {
 
         } else {
 
-            // CONFIRMED 예약의 현재 Proposal은 ACCEPTED 유지
-            if (proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+            // 이전 협의 방식으로 생성된 확정 예약만 검증
+            if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
 
-                throw new IllegalStateException("확정 예약의 현재 Proposal 상태가 " + "ACCEPTED가 아닙니다.");
+                throw new IllegalStateException("확정 예약의 현재 Proposal 상태가 올바르지 않습니다.");
             }
         }
 
@@ -333,12 +328,14 @@ public class MaintenanceScheduleService {
 
 
         // 9. 현재 Proposal 잠금
-        ScheduleProposal proposal = bookingLockService.lockCurrentProposal(schedule, schedule.getCurrentProposalId());
+        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+                schedule, schedule.getCurrentProposalId());
 
 
-        if (proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+        // 이전 협의 방식으로 생성된 확정 예약만 검증
+        if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
 
-            throw new IllegalStateException("확정 예약의 Proposal 상태가 " + "ACCEPTED가 아닙니다.");
+            throw new IllegalStateException("확정 예약의 Proposal 상태가 올바르지 않습니다.");
         }
 
 

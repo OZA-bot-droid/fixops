@@ -87,26 +87,36 @@ public class AvailabilityService {
         WorkOrder workOrder = workOrderRepository.findById(workOrderId).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // Member 인증 및 예약 요청 권한
-        Long userId = accessPolicy.requireCreateSchedule(bearer, workOrder);
+        // 실제 예약 생성 권한 검증
+        accessPolicy.requireCreateSchedule(bearer, workOrder);
+
 
         // 작업지시 상태 확인
         validateWorkOrder(workOrder);
 
-        // 배정 기술자 확인
+
+        // 담당 기술자
         Long technicianId = workOrder.getAssignedTo();
-
-        // 자기 자신에게 방문 예약 요청 불가
-        if (Objects.equals(technicianId, userId)) {
-
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
 
 
         // 조회 기준 시각
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
-        // 날짜 및 방문 소요 시간 검증
+        // 실제 작업지시에 등록된 예상 소요시간
+        Integer estimatedDuration = workOrder.getEstimatedDurationMinutes();
+
+        if (estimatedDuration == null) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
+
+
+        // 기존 API 파라미터는 유지하되
+        // 실제 계산에는 서버에 저장된 소요시간 사용
+        durationMinutes = estimatedDuration;
+
+
+        // 날짜 및 소요시간 정책 검증
         timePolicy.validateDate(date, now);
 
         timePolicy.validateDuration(durationMinutes);
