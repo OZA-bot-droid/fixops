@@ -42,7 +42,7 @@ export default function PartUseTab({ onNavigate }) {
   const [notice, setNotice] = useState("");
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
-  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: 요약 카드·[최근 5건]·[오늘]에 씀
+  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: 요약 카드·[최근 4건]·[오늘]에 씀
   const [usagePage, setUsagePage] = useState(0);          // [전체] 의 쪽 번호 (0부터)
   // [전체] 일 때만 서버에 그 쪽 5건을 묻는다 (100건이 넘어도 끝까지 볼 수 있게)
   const usagesAll = useLoad((signal) => (usageFilter === "ALL"
@@ -64,7 +64,7 @@ export default function PartUseTab({ onNavigate }) {
   const todayCount = allUsages.filter(isToday).length;
   const shownUsages = usageFilter === "TODAY" ? allUsages.filter(isToday)
     : usageFilter === "ALL" ? usagesAll.data?.items || []
-    : allUsages.slice(0, 5);
+    : allUsages.slice(0, 4);
 
   // 카드를 누르면: 필터를 바꾸고 해당 표로 스크롤. 이미 선택된 카드를 다시 누르면 해제
   const scrollTo = (ref) => setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
@@ -125,7 +125,7 @@ export default function PartUseTab({ onNavigate }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[16px] font-bold">사용 내역</h2>
           <Pills value={usageFilter} onChange={changeUsageFilter}
-            options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 5건" }, { value: "ALL", label: "전체" }]} />
+            options={[{ value: "TODAY", label: "오늘" },{ value: "RECENT", label: "최근 4건" }, { value: "ALL", label: "전체" }]} />
         </div>
         {usageFilter === "ALL" && usagesAll.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
           : <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
