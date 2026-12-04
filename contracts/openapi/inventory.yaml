@@ -79,6 +79,14 @@ info:
         같은 요청으로 두 번 입고하면 409 INVALID_STATE_TRANSITION (입고도 되지 않음).
       - WorkOrder 호출에서 X-Member-Id 헤더 삭제. JWT(Authorization)만 전달한다.
 
+    2026-12-04 결정 사항
+      - 기술자 부품 요청에서 등록된 부품의 분류도 변경 제안할 수 있다 (안전 재고와 같은 방식).
+        등록된 부품 요청의 safetyStock·category 는 제안이 있을 때만 저장하고, 없으면 null.
+        (요청 당시 값을 적어 두면 승인·입고 때 그 사이 관리자가 바꾼 값을 되돌리게 되므로)
+      - 수량 0 = 정보 변경 요청: 등록된 부품만, 분류·안전 재고·사진 중 하나 이상 변경 필수 (V9 제약).
+        관리자가 승인하면 같은 트랜잭션에서 부품에 반영한다 (재고 수량은 바뀌지 않음).
+      - 관리자 기존 부품 입고 화면에서 분류도 수정 (PATCH /inventory/parts/{partId}).
+
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
       2. docs/04 에 없는 오류 코드 추가 요청: DUPLICATE_SKU, PART_INACTIVE, WORK_ORDER_NOT_IN_PROGRESS,
@@ -714,6 +722,7 @@ paths:
       description: |
         D12. ADMIN. 재고는 바뀌지 않는다. 실제 입고는 POST /inventory/receipts 로 따로 등록한다.
         다시 사용 요청(requestType=REACTIVATE)이면 같은 트랜잭션에서 부품을 ACTIVE 로 바꾼다 (2026-12-02).
+        수량 0 정보 변경 요청이면 같은 트랜잭션에서 제안한 안전 재고·분류·사진을 부품에 반영한다 (2026-12-04).
       operationId: approvePartRequest
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
@@ -1215,10 +1224,16 @@ components:
         partId: { type: integer, format: int64, minimum: 1, description: 등록된 부품이면 이것만 }
         partName: { type: string, maxLength: 200, description: 새 부품일 때 필수 }
         sku: { type: string, maxLength: 64, description: 새 부품일 때 필수 }
-        category: { type: string, maxLength: 64 }
+        category: { type: string, maxLength: 64, description: "새 부품이면 등록할 때 쓸 값. 등록된 부품이면 분류 변경 제안 (빈 글자는 분류를 없애자는 제안, 2026-12-04)" }
         unit: { type: string, maxLength: 16 }
         safetyStock: { type: integer, minimum: 0, description: "새 부품이면 등록할 때 쓸 값. 등록된 부품이면 안전 재고 변경 제안 (부품은 바뀌지 않고, 관리자가 입고할 때 확인 후 저장, 2026-12-02)" }
-        quantity: { type: integer, minimum: 1, maximum: 100000 }
+        quantity:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          description: |
+            0 은 등록된 부품의 정보 변경 요청 (2026-12-04): 분류·안전 재고·사진 중 하나 이상을 바꿔야 한다 (아니면 400).
+            새 부품은 1 이상 (0 이면 400). 관리자가 승인하면 제안이 부품에 바로 반영된다.
         workOrderId: { type: integer, format: int64, minimum: 1 }
         reason: { type: string, maxLength: 500 }
 
@@ -1236,8 +1251,8 @@ components:
         sku: { type: [string, 'null'] }
         category: { type: [string, 'null'] }
         unit: { type: [string, 'null'] }
-        safetyStock: { type: [integer, 'null'] }
-        quantity: { type: integer, minimum: 1 }
+        safetyStock: { type: [integer, 'null'], description: '등록된 부품이면 변경 제안 값. 제안이 없으면 null (2026-12-04 부터)' }
+        quantity: { type: integer, minimum: 0, description: '0 = 정보 변경 요청 (2026-12-04)' }
         workOrderId: { type: [integer, 'null'], format: int64 }
         reason: { type: [string, 'null'] }
         status: { type: string, enum: [REQUESTED, APPROVED, REJECTED] }
