@@ -309,7 +309,12 @@ export function refreshAuth() {
 }
 
 export function restoreAuth() {
-  if (loginPromise || logoutPromise || passwordPromise || state.status === "logoutFailed") {
+  if (
+    loginPromise ||
+    logoutPromise ||
+    passwordPromise ||
+    state.status === "logoutFailed"
+  ) {
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
   }
   if (state.status === "authenticated") return Promise.resolve(state.user);
@@ -408,47 +413,76 @@ export function signOut(all = false) {
 }
 
 // Update only the name; never overwrite memberships or tokens with a stale response.
-export function acceptProfileName(member, expectedGeneration, expectedMemberId) {
+export function acceptProfileName(
+  member,
+  expectedGeneration,
+  expectedMemberId,
+) {
   assertGeneration(expectedGeneration);
-  if (state.status !== "authenticated" || String(state.user?.id) !== String(expectedMemberId) ||
-      String(member?.id) !== String(expectedMemberId) || typeof member?.name !== "string") {
+  if (
+    state.status !== "authenticated" ||
+    String(state.user?.id) !== String(expectedMemberId) ||
+    String(member?.id) !== String(expectedMemberId) ||
+    typeof member?.name !== "string"
+  ) {
     throw new Error("AUTH_SESSION_CHANGED");
   }
   publish({ user: { ...state.user, name: member.name } });
 }
 
 export function changePassword(currentPassword, newPassword) {
-  if (passwordPromise || loginPromise || logoutPromise || state.status !== "authenticated")
+  if (
+    passwordPromise ||
+    loginPromise ||
+    logoutPromise ||
+    state.status !== "authenticated"
+  )
     return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
   const identity = currentIdentity();
   if (!identity) return Promise.reject(new Error("INVALID_SESSION"));
   const expected = generation;
   let dispatched = false;
-  passwordPromise = Promise.resolve().then(async () => {
-    if (refreshPromise) await refreshPromise;
-    return withAuthLock(async () => {
-      assertGeneration(expected);
-      if (isAccessTokenExpiring()) await refreshInsideLock(expected, identity);
-      assertGeneration(expected);
-      // Block automatic restoration if the response is lost or the page reloads.
-      setRestoreBlock("reauth");
-      dispatched = true;
-      await authHttp.post("/members/password/change", { currentPassword, newPassword }, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+  passwordPromise = Promise.resolve()
+    .then(async () => {
+      if (refreshPromise) await refreshPromise;
+      return withAuthLock(async () => {
+        assertGeneration(expected);
+        if (isAccessTokenExpiring())
+          await refreshInsideLock(expected, identity);
+        assertGeneration(expected);
+        // Block automatic restoration if the response is lost or the page reloads.
+        setRestoreBlock("reauth");
+        dispatched = true;
+        await authHttp.post(
+          "/members/password/change",
+          { currentPassword, newPassword },
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          },
+        );
+        notifyAuthChange(AUTH_EVENT.LOGOUT_ALL, identity);
+        if (generation === expected)
+          clearAuth("비밀번호가 변경되었습니다. 다시 로그인해 주세요.");
+        return true;
       });
-      notifyAuthChange(AUTH_EVENT.LOGOUT_ALL, identity);
-      if (generation === expected) clearAuth("비밀번호가 변경되었습니다. 다시 로그인해 주세요.");
-      return true;
+    })
+    .catch((error) => {
+      if (generation === expected) {
+        const status = error?.response?.status;
+        if (
+          isInvalidSession(error) ||
+          (dispatched && (!status || status >= 500))
+        ) {
+          clearAuth(
+            "비밀번호 변경 결과를 확인할 수 없습니다. 다시 로그인해 주세요.",
+          );
+        } else if (dispatched) setRestoreBlock(null);
+      }
+      throw error;
+    })
+    .finally(() => {
+      passwordPromise = null;
     });
-  }).catch(error => {
-    if (generation === expected) {
-      const status = error?.response?.status;
-      if (isInvalidSession(error) || (dispatched && (!status || status >= 500))) {
-        clearAuth("비밀번호 변경 결과를 확인할 수 없습니다. 다시 로그인해 주세요.");
-      } else if (dispatched) setRestoreBlock(null);
-    }
-    throw error;
-  }).finally(() => { passwordPromise = null; });
   return passwordPromise;
 }
 

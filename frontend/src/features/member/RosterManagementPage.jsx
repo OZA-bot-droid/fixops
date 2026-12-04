@@ -485,7 +485,9 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <LinkButton to="/residents/registration-codes" variant="secondary">입주자 등록 코드 관리</LinkButton>
+            <LinkButton to="/residents/registration-codes" variant="secondary">
+              입주자 등록 코드 관리
+            </LinkButton>
           </div>
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}

@@ -404,7 +404,12 @@ export function OrganizationApply() {
                     <StatusBadge status={x.status} />
                     {x.kind === "BUILDING" &&
                       x.status === "PENDING_APPROVAL" && (
-                        <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`} className="ml-3">단지 등록</LinkButton>
+                        <LinkButton
+                          to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
+                          className="ml-3"
+                        >
+                          단지 등록
+                        </LinkButton>
                       )}
                   </td>
                 </tr>
@@ -458,7 +463,9 @@ export function PlatformOrganizations() {
         title="조직 개설 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
         action={
-          <LinkButton to="/platform/complex-managements" variant="secondary">단지 관리권 심사</LinkButton>
+          <LinkButton to="/platform/complex-managements" variant="secondary">
+            단지 관리권 심사
+          </LinkButton>
         }
       />
       {error && (
@@ -640,7 +647,9 @@ export function ProfilePage() {
                 readOnly
               />
               {user?.emailVerified !== true && (
-                <LinkButton to="/email-verification" variant="primary">이메일 인증하기</LinkButton>
+                <LinkButton to="/email-verification" variant="primary">
+                  이메일 인증하기
+                </LinkButton>
               )}
               <Field
                 label="플랫폼 관리자"
