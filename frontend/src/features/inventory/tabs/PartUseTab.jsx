@@ -16,7 +16,7 @@ const USAGES_PER_PAGE = 5;
 /**
  * TECHNICIAN · 부품 사용 (Figma 36)
  *   부품 재고 조회 ✅ GET /inventory/parts (활성 부품만, 조회 전용)
- *   사용 등록     ✅ POST /inventory/usages  — 줄마다 [사용] 버튼, 또는 아래 "부품 사용 등록"
+ *   사용 등록     ✅ POST /inventory/usages  — 줄마다 [사용] 버튼, 또는 사용 내역 카드의 [부품 사용 등록]
  *   부품 요청     → 재고가 없거나 부족하면 줄의 [요청] 버튼으로 "부품 요청" 탭에 부품을 채워서 이동
  *   부품별 이력   카드 사진·정보를 누르면 목록 자리가 그 부품의 변동 이력으로 바뀐다
  *                 (보기 + [사용 중지]만, 2026-12-01). 중지하면 사용 중 목록에서 빠진다. [← 목록으로] 로 복귀
@@ -99,7 +99,7 @@ export default function PartUseTab({ onNavigate }) {
   return (
     <>
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
-      {/* 화면 순서: 요약 카드 → 사용 내역 → 작업별 부품 및 재고 → 부품 사용 등록 (2026-12-04)
+      {/* 화면 순서: 요약 카드 → 사용 내역(+ [부품 사용 등록]) → 작업별 부품 및 재고 (2026-12-04)
           부품별 변동 이력을 볼 때는 요약 카드·사용 내역·등록 카드를 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
       {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
@@ -113,12 +113,7 @@ export default function PartUseTab({ onNavigate }) {
         <StatCard label="비활성 부품" value={`${inactiveParts.length}종`} tone="text-fixops-muted"
           onClick={() => pickParts("INACTIVE")} active={filter === "INACTIVE"} />
       </div>
-      {!selected && (<>
-      <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
-        <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
-        <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
-      </Card>
-      </>)}
+      
 
       {/* 사용 내역을 부품 목록보다 위에 (2026-12-04). 방금 쓴 부품·반납할 기록을 먼저 보게 */}
       <Card className="mb-5 scroll-mt-6 p-6" ref={usagesRef}>
@@ -134,6 +129,11 @@ export default function PartUseTab({ onNavigate }) {
         {usageFilter === "ALL" && usagesAll.data && (
           <Pagination page={usagePage} size={USAGES_PER_PAGE} total={usagesAll.data.total} onChange={setUsagePage} />
         )}
+        {/* 카드 아래: 안내 + [부품 사용 등록] (2026-12-04, 따로 있던 등록 카드를 이 카드 안으로) */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border pt-4">
+          <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
+          <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
+        </div>
       </Card>
       </>)}
 
