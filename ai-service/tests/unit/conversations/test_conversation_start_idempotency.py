@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -240,3 +241,52 @@ async def test_acl_failure_after_save_reuses_completed_request(
     assert claim.call_count == 2
     run_chat.assert_awaited_once()
     save.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_start_releases_owned_request_and_stops_renewal(monkeypatch):
+    owner_token = uuid4()
+    params = make_params()
+    mock_claim(monkeypatch, (owner_token, None))
+    monkeypatch.setattr(service, "create_document_tools", Mock(return_value=[]))
+    monkeypatch.setattr(service, "create_inventory_tools", Mock(return_value=[]))
+    entered = asyncio.Event()
+    renewal_started = asyncio.Event()
+    renewal_stopped = asyncio.Event()
+
+    async def run_chat(*args, **kwargs):
+        entered.set()
+        await asyncio.Future()
+
+    async def renew(**identity):
+        renewal_started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            renewal_stopped.set()
+
+    monkeypatch.setattr(service, "run_chat", run_chat)
+    monkeypatch.setattr(service, "_maintain_request_lease", renew)
+    release = Mock()
+    monkeypatch.setattr(service, "release_request", release)
+    save = Mock()
+    monkeypatch.setattr(service.repo, "save_started_conversation", save)
+
+    task = asyncio.create_task(service.start_conversation_message(**params))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        await asyncio.wait_for(renewal_started.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    release.assert_called_once_with(
+        member_id=10,
+        organization_id=1,
+        operation="START",
+        request_key=params["request_key"],
+        owner_token=owner_token,
+    )
+    assert renewal_stopped.is_set()
+    save.assert_not_called()
