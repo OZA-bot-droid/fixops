@@ -27,6 +27,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
   // 등록된 부품의 지금 안전 재고 (요청의 안전 재고와 다르면 "변경 제안"으로 보여 준다)
   const parts = useLoad((signal) => listParts({ status: "ALL", size: 100 }, signal), []);
   const currentSafety = (partId) => parts.data?.content?.find((p) => p.id === partId)?.safetyStock;
+  const currentPart = (partId) => parts.data?.content?.find((p) => p.id === partId);
+  // 수량 0 = 정보 변경 요청 (2026-12-04). 승인하면 제안한 안전 재고·분류·사진이 부품에 바로 반영된다
+  const isInfoChange = (r) => r.requestType !== "REACTIVATE" && r.partId && r.quantity === 0;
 
   async function decide(req, approve, rejectReason) {
     setError(""); setNotice("");
@@ -35,7 +38,9 @@ export default function PartRequestAdminTab({ onNavigate }) {
       setNotice(approve
         ? req.requestType === "REACTIVATE"
           ? `${req.partName} 을(를) 다시 사용합니다. 입고·사용·요청을 다시 할 수 있습니다.`
-          : `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
+          : isInfoChange(req)
+            ? `${req.partName} 정보 변경을 반영했습니다.`
+            : `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
         : `${req.partName} 요청을 반려했습니다.`);
       setRejecting(null);
       reload();
@@ -54,22 +59,29 @@ export default function PartRequestAdminTab({ onNavigate }) {
         {r.requestType !== "REACTIVATE" && r.partId && r.safetyStock != null && currentSafety(r.partId) != null && r.safetyStock !== currentSafety(r.partId) && (
           <p className="mt-1 text-[11px] font-semibold text-fixops-primary">안전 재고 변경 제안 {currentSafety(r.partId)} → {r.safetyStock}</p>
         )}
+        {/* 분류 변경 제안 (2026-12-04). "" 는 분류를 없애자는 제안 */}
+        {r.requestType !== "REACTIVATE" && r.partId && r.category != null && currentPart(r.partId) && r.category !== (currentPart(r.partId).category || "") && (
+          <p className="mt-1 text-[11px] font-semibold text-fixops-primary">분류 변경 제안 {currentPart(r.partId).category || "없음"} → {r.category || "없음"}</p>
+        )}
       </div>
     ) },
-    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
+    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : isInfoChange(r) ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
     { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
-          <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : "승인"}</Button>
+          <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : isInfoChange(r) ? "승인 (반영)" : "승인"}</Button>
           <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
         </>}
         {/* 이 요청으로 입고를 마쳤으면 [입고 등록 →] 대신 "입고 완료" (서버 기록 receivedAt, 2026-12-03) */}
-        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && r.receivedAt && (
+        {r.status === "APPROVED" && isInfoChange(r) && (
+          <Button size="sm" variant="secondary" disabled>반영 완료 ✓</Button>
+        )}
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && r.receivedAt && (
           <Button size="sm" variant="secondary" disabled title={`입고 완료 ${formatTime(r.receivedAt)}`}>입고 완료 ✓</Button>
         )}
-        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !r.receivedAt && (
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
           <Button size="sm" variant="secondary"
             onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
               // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다

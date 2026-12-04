@@ -112,7 +112,7 @@ function ExistingReceiptForm({ onDone, prefill }) {
   const { data, reload } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const parts = data?.content || [];
   const [form, setForm] = useState(() => prefill?.partId
-    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}`, safetyStock: prefill.safetyStock ?? null, category: null }   // 요청의 안전 재고 (기술자 제안이면 지금 값과 다름)
+    ? { partId: String(prefill.partId), quantity: prefill.quantity, note: `부품 요청 #${prefill.requestId}`, safetyStock: prefill.safetyStock ?? null, category: prefill.category ?? null }   // 요청의 안전 재고·분류 제안 (없으면 null = 지금 값)
     : { partId: "", quantity: 1, note: "", safetyStock: null, category: null });   // safetyStock·category null: 고치지 않음 (지금 값을 보여 줌)
   const [key, setKey] = useState(() => newOperationKey("receipt"));
   const [images, setImages] = useState([]);

@@ -22,7 +22,7 @@ export default function PartRequestTab({ prefill }) {
   const parts = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const [form, setForm] = useState({
     partId: prefill?.partId ? String(prefill.partId) : "",
-    newPartName: "", sku: "", category: "", unit: "EA", safetyStock: null,   // null: 지금 값 그대로 (새 부품이면 0)
+    newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null,   // null: 지금 값 그대로 (새 부품이면 0·빈칸)
     quantity: prefill?.quantity ?? 1,
     workOrderId: "",
     reason: "",
@@ -37,29 +37,45 @@ export default function PartRequestTab({ prefill }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const list = parts.data?.content || [];
   const selected = list.find((p) => String(p.id) === form.partId);
-  // 부품을 바꾸면 안전 재고 입력도 그 부품의 지금 값으로 돌아간다
-  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null }));
+  // 부품을 바꾸면 안전 재고·분류 입력도 그 부품의 지금 값으로 돌아간다
+  const pickPart = (e) => setForm((f) => ({ ...f, partId: e.target.value, safetyStock: null, category: e.target.value === NEW_PART ? "" : null }));   // 새 부품은 빈칸부터, 등록된 부품은 그 부품의 지금 분류
   const safetyValue = form.safetyStock ?? (selected ? selected.safetyStock : 0);
   const safetyProposed = selected != null && form.safetyStock !== null && form.safetyStock !== "" && Number(form.safetyStock) !== selected.safetyStock;
+  // 분류 (2026-12-04): 등록된 부품도 바꾸면 "변경 제안". null 이면 지금 값을 보여 준다
+  const categoryValue = selected ? (form.category ?? selected.category ?? "") : (form.category ?? "");
+  const categoryProposed = selected != null && form.category !== null && form.category.trim() !== (selected.category || "");
+  const qty = Number(form.quantity);
+  const infoOnly = selected != null && qty === 0;   // 수량 0: 부품 없이 안전 재고·분류·사진 변경만 요청
 
   async function submit(e) {
     e.preventDefault();
     setError("");
     const isNew = form.partId === NEW_PART;
     const partName = isNew ? form.newPartName.trim() : selected ? `${selected.sku} · ${selected.name}` : "";
-    if (!partName || Number(form.quantity) < 1) return setError("부품과 수량을 확인해 주세요.");
+    if (!partName || !Number.isInteger(qty) || qty < 0) return setError("부품과 수량을 확인해 주세요.");
+    if (isNew && qty < 1) return setError("새 부품은 수량을 1개 이상 요청해 주세요.");
+    if (infoOnly && !safetyProposed && !categoryProposed && images.length === 0)
+      return setError("수량이 0이면 안전 재고·분류·사진 중 하나는 바꿔서 요청해 주세요.");
     if (isNew && !form.sku.trim()) return setError("새 부품은 부품 코드(SKU)를 입력해 주세요.");
     if (isNew && list.some((p) => p.sku.toLowerCase() === form.sku.trim().toLowerCase())) return setError("이미 등록된 SKU 입니다. 목록에서 선택해 주세요.");
     if (safetyValue === "" || !Number.isInteger(Number(safetyValue)) || Number(safetyValue) < 0) return setError("안전 재고는 0 이상의 정수로 입력해 주세요.");
     setSaving(true);
     try {
       const info = isNew
-        ? { sku: form.sku.trim(), category: form.category.trim() || undefined, unit: form.unit.trim() || undefined, safetyStock: Number(safetyValue) || 0 }
-        : { safetyStock: safetyProposed ? Number(form.safetyStock) : undefined };   // 등록된 부품: 바꿨을 때만 제안으로 보낸다
-      await createPartRequest({ partId: isNew ? null : selected.id, partName, ...info, quantity: Number(form.quantity),
+        ? { sku: form.sku.trim(), category: (form.category ?? "").trim() || undefined, unit: form.unit.trim() || undefined, safetyStock: Number(safetyValue) || 0 }
+        : { safetyStock: safetyProposed ? Number(form.safetyStock) : undefined,     // 등록된 부품: 바꿨을 때만 제안으로 보낸다
+            category: categoryProposed ? form.category.trim() : undefined };
+      await createPartRequest({ partId: isNew ? null : selected.id, partName, ...info, quantity: qty,
         workOrderId: form.workOrderId ? Number(form.workOrderId) : undefined, reason: form.reason || undefined, images });
-      setNotice(`${partName} ${form.quantity}개를 요청했습니다.${safetyProposed ? ` (안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)} 제안)` : ""}`);
-      setForm({ partId: "", newPartName: "", sku: "", category: "", unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
+      const proposals = [
+        safetyProposed && `안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)}`,
+        categoryProposed && `분류 ${selected.category || "없음"} → ${form.category.trim() || "없음"}`,
+        selected && images.length > 0 && "사진",
+      ].filter(Boolean).join(", ");
+      setNotice(infoOnly
+        ? `${partName} 정보 변경을 요청했습니다 (${proposals}). 관리자가 승인하면 반영됩니다.`
+        : `${partName} ${qty}개를 요청했습니다.${proposals && !isNew ? ` (${proposals} 변경 제안)` : ""}`);
+      setForm({ partId: "", newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
       setImages([]);
     } catch (err) {
       setError(inventoryErrorMessage(err));
@@ -71,7 +87,7 @@ export default function PartRequestTab({ prefill }) {
   const columns = [
     { key: "requestedAt", label: "요청 시각", render: (r) => formatTime(r.requestedAt) },
     { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
-    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity) },
+    { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity === 0 ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
     { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
@@ -96,13 +112,13 @@ export default function PartRequestTab({ prefill }) {
                 {selected.quantity < selected.safetyStock && <b className="ml-1 text-fixops-warning">· 부족</b>}
               </p>
             )}
-            {/* 부품 정보: 새 부품이면 직접 입력, 등록된 부품이면 자동 표시(수정 불가). 안전 재고는 둘 다 입력 가능 */}
+            {/* 부품 정보: 새 부품이면 직접 입력, 등록된 부품이면 SKU·단위는 자동 표시(수정 불가). 분류·안전 재고는 바꾸면 변경 제안 */}
             {(selected || form.partId === NEW_PART) && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="부품 코드 (SKU)" placeholder="예: PRT-0010" readOnly={!!selected}
                   value={selected ? selected.sku : form.sku} onChange={set("sku")} className={selected ? "bg-fixops-background" : ""} />
-                <Field label="분류" placeholder="예: 펌프" readOnly={!!selected}
-                  value={selected ? selected.category || "—" : form.category} onChange={set("category")} className={selected ? "bg-fixops-background" : ""} />
+                <Field label="분류" placeholder="예: 펌프" maxLength={64}
+                  value={categoryValue} onChange={set("category")} />
                 <Field label="단위" placeholder="EA" readOnly={!!selected}
                   value={selected ? selected.unit || "—" : form.unit} onChange={set("unit")} className={selected ? "bg-fixops-background" : ""} />
                 <Field label="안전 재고" type="number" min="0"
@@ -111,14 +127,19 @@ export default function PartRequestTab({ prefill }) {
             )}
             {selected && (
               <p className="-mt-2 text-[11px] text-fixops-muted">
-                {safetyProposed
-                  ? <>안전 재고 <b className="text-fixops-primary">{selected.safetyStock} → {Number(form.safetyStock)}</b> 변경을 제안합니다. 관리자가 입고할 때 확인하고 저장합니다.</>
-                  : "안전 재고를 바꾸면 관리자에게 변경을 제안합니다 (바로 바뀌지 않음)."}
+                {safetyProposed || categoryProposed
+                  ? <>
+                      {safetyProposed && <>안전 재고 <b className="text-fixops-primary">{selected.safetyStock} → {Number(form.safetyStock)}</b> </>}
+                      {categoryProposed && <>분류 <b className="text-fixops-primary">{selected.category || "없음"} → {form.category.trim() || "없음"}</b> </>}
+                      변경을 제안합니다. {infoOnly ? "관리자가 승인하면 바로 반영됩니다." : "관리자가 입고할 때 확인하고 저장합니다."}
+                    </>
+                  : "분류·안전 재고를 바꾸면 관리자에게 변경을 제안합니다 (바로 바뀌지 않음)."}
               </p>
             )}
             {form.partId === NEW_PART && <p className="-mt-2 text-[11px] text-fixops-muted">새 부품 정보는 관리자가 등록할 때 그대로 채워집니다. 관리자가 수정할 수 있습니다.</p>}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="수량" type="number" min="1" value={form.quantity} onChange={set("quantity")} />
+              <Field label="수량" type="number" min={selected ? 0 : 1} value={form.quantity} onChange={set("quantity")}
+                hint={selected ? "0이면 부품 없이 분류·안전 재고·사진 변경만 요청" : undefined} />
               <Field label="작업지시 번호 (선택)" type="number" min="1" placeholder="예: 1060" value={form.workOrderId} onChange={set("workOrderId")} />
             </div>
             <Field label="사유" as="textarea" placeholder="예: 교체용, 재고 없음" value={form.reason} onChange={set("reason")} />
