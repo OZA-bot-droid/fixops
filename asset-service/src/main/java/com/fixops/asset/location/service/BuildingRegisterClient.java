@@ -17,7 +17,7 @@ import java.io.ByteArrayOutputStream;
 @Component
 public class BuildingRegisterClient {
     private static final String BASE="https://apis.data.go.kr/1613000/BldRgstHubService/getBrExposInfo";
-    public static final String NO_DONG_CODE="NO_DONG";
+    public static final String NO_DONG_CODE="0";
     public static final String NO_DONG_NAME="단일동";
     private static final int SIZE=100, MAX_PAGES=100, MAX_BYTES=2*1024*1024;
     private final String key;
