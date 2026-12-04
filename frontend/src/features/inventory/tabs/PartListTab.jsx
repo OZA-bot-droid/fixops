@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
-import { listParts, listUsages } from "../inventoryApi";
+import { listPartRequestsPage, listParts } from "../inventoryApi";
 import { Pagination, Pills, StatCard } from "../inventoryUi";
 import PartHistoryPanel from "./PartHistoryPanel";
 import PartGrid from "./PartGrid";
@@ -15,7 +15,7 @@ import useLoad from "./useLoad";
  *   (PartHistoryPanel, [← 목록으로]로 복귀)
  *   요약 카드 4개 (2026-12-04, 기술자 [부품 사용] 화면과 같은 모양): 누르면 그 조건으로 목록을 거른다
  *     사용 중 부품 → [사용 중] / 부족 부품 → [사용 중] + 안전 재고 미만 / 비활성 부품 → [비활성]
- *     오늘 사용 → [작업별 부품 사용] 탭으로 이동
+ *     요청 대기 → [부품 요청 관리] 탭 (기본이 "대기 중") 으로 이동 (2026-12-04, 원래 "오늘 사용")
  *   건수는 검색어와 상관없는 전체 기준 (서버 totalElements 를 size=1 로 받아 센다)
  */
 const PAGE_SIZE = 20;   // 5칸 × 4줄
@@ -37,14 +37,13 @@ export default function PartListTab({ onNavigate }) {
   const [countVersion, setCountVersion] = useState(0);
   const counts = useLoad(async (signal) => {
     const total = (filters) => listParts({ ...filters, page: 0, size: 1 }, signal).then((r) => r.totalElements);
-    const today = new Date().toDateString();
-    const [active, short, inactive, usages] = await Promise.all([
+    const [active, short, inactive, requested] = await Promise.all([
       total({ status: "ACTIVE" }),
       total({ status: "ACTIVE", lowStockOnly: true }),
       total({ status: "INACTIVE" }),
-      listUsages({}, signal),
+      listPartRequestsPage({ status: "REQUESTED", page: 0, size: 1 }, signal).then((r) => r.total),   // 승인·반려 기다리는 부품 요청
     ]);
-    return { active, short, inactive, todayUsage: usages.filter((u) => new Date(u.occurredAt).toDateString() === today).length };
+    return { active, short, inactive, requested };
   }, [countVersion]);
   const c = counts.data;
   const refresh = () => { reload(); setCountVersion((v) => v + 1); };
@@ -63,12 +62,13 @@ export default function PartListTab({ onNavigate }) {
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
         <StatCard label="사용가능 부품" value={c ? `${c.active}종` : "…"}
           onClick={() => pick({ status: "ACTIVE", lowStockOnly: false })} active={status === "ACTIVE" && !lowStockOnly} />
-        <StatCard label="부족 부품" value={c ? `${c.short}종` : "…"} tone="text-fixops-warning"
+        <StatCard label="안전재고미만 부품" value={c ? `${c.short}종` : "…"} tone="text-fixops-warning"
           onClick={() => pick({ status: "ACTIVE", lowStockOnly: true })} active={status === "ACTIVE" && lowStockOnly} />
-        <StatCard label="오늘 사용" value={c ? `${c.todayUsage}건` : "…"}
-          onClick={() => onNavigate("usage")} />
         <StatCard label="비활성 부품" value={c ? `${c.inactive}종` : "…"} tone="text-fixops-muted"
           onClick={() => pick({ status: "INACTIVE", lowStockOnly: false })} active={status === "INACTIVE" && !lowStockOnly} />
+        <StatCard label="요청 대기" value={c ? `${c.requested}건` : "…"} tone="text-fixops-primary"
+          onClick={() => onNavigate("requests")} />
+        
       </div>
       <Card className="mb-5 scroll-mt-4 p-5" ref={top}>
         <div className="flex flex-wrap items-center justify-between gap-4">
