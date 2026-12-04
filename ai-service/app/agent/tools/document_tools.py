@@ -9,10 +9,11 @@ from openai import APIConnectionError, APITimeoutError, InternalServerError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies.authorization import authorize_document_access
+from app.core.config import get_settings
 from app.db.connection import connect_database
 from app.documents.service import list_documents as get_accessible_documents
-from app.rag.openai_embedding import get_embedding_model
-from app.rag.pgvector_store import PgVectorStore
+from app.rag.retriever import retrieve_member_evidence
+from app.rag.evidence_context import build_evidence_context
 from app.schemas.auth import VerifiedUserContext
 
 logger = logging.getLogger(__name__)
@@ -54,27 +55,17 @@ def create_document_tools(
 
         scope = await get_scope()
 
-        def retrieve():
-            # 1. 먼저 Embedding 생성
-            # 외부 API 호출 중 DB 연결을 점유하지 않는다.
-            embedding = get_embedding_model().embed_query(query)
-
-            # 2. 검색 직전에 독립적인 DB 연결 생성
-            with connect_database() as db_connection:
-                store = PgVectorStore(db_connection)
-
-                # 3. 현재 회원의 문서 Grant를 적용하여 검색
-                return store.search_for_member(
-                    query_embedding=embedding,
-                    member_id=scope.member_id,
-                    organization_id=scope.organization_id,
-                    complex_id=scope.complex_id,
-                    role=user.role,
-                    top_k=top_k,
-                )
-
         try:
-            results = await run_in_threadpool(retrieve)
+            results = await run_in_threadpool(
+                retrieve_member_evidence,
+                query=query,
+                member_id=scope.member_id,
+                organization_id=scope.organization_id,
+                complex_id=scope.complex_id,
+                role=user.role,
+                top_k=top_k,
+                min_score=get_settings().rag_min_similarity,
+            )
 
         except psycopg.Error as exc:
             logger.exception(
@@ -107,27 +98,13 @@ def create_document_tools(
         if not results:
             return "접근 가능한 문서에서 관련 내용을 확인하지 못했습니다."
 
-        sections = []
-
-        for index, result in enumerate(results, start=1):
-            chunk = result.chunk
-
-            source = {
-                "document_id": chunk.document_id,
-                "filename": chunk.filename,
-                "page_number": chunk.page_number,
-            }
-
+        sections, selected_sources = build_evidence_context(results)
+        for source in selected_sources:
             if source not in sources:
                 sources.append(source)
 
-            sections.append(
-                f"[검색 결과 {index}]\n"
-                f"문서 ID: {chunk.document_id}\n"
-                f"파일명: {chunk.filename}\n"
-                f"페이지: {chunk.page_number}\n"
-                f"내용:\n{chunk.content[:1600]}"
-            )
+        if not sections:
+            return "접근 가능한 문서에서 관련 내용을 확인하지 못했습니다."
 
         return (
             "다음은 검색된 PDF의 참고 자료입니다. "
@@ -172,6 +149,14 @@ def create_document_tools(
         # 실제 문서 목록 조회가 정상 완료되었을 때만 기록
         if executed_tools is not None:
             executed_tools.add("list_facility_documents")
+
+        # Internal access dependencies are not PDF page citations.
+        dependency = {
+            "kind": "document_listing",
+            "document_ids": [item["document_id"] for item in documents[:100]],
+        }
+        if dependency not in sources:
+            sources.append(dependency)
 
         if not documents:
             return "현재 접근 가능한 등록 PDF 문서가 없습니다."
