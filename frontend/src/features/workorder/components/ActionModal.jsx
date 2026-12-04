@@ -64,11 +64,8 @@ export function ActionModal({
     if (!lock.current) onClose();
   }
   return (
-    <Modal open title={title} onClose={close}>
+    <Modal open title={title} description={description} onClose={close}>
       <form onSubmit={submit} className="grid gap-4">
-        {/* 모달 기능 설명 */}
-        {description && <Alert>{description}</Alert>}
-
         <fieldset
           disabled={busy || uncertain}
           className="grid max-h-[58vh] gap-4 overflow-y-auto p-1"

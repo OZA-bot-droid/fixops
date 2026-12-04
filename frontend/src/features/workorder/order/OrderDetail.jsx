@@ -16,6 +16,7 @@ import { locationName, memberName } from "../utils/displayNames";
 import { RecordForm } from "../components/RecordForm";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
 import { assetName } from "../utils/assets";
+import { canBookOrder } from "../utils/bookingPermissions";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -84,9 +85,29 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       ["우선순위", <State value={w.priority} />],
 
+                      // 예상 소요시간
+                      [
+                        "예상 소요시간",
+                        w.estimatedDurationMinutes != null
+                          ? `${w.estimatedDurationMinutes}분`
+                          : "미설정",
+                      ],
+
+                      // 예약 주체
+                      [
+                        "예약 주체",
+                        {
+                          ADMIN: "관리자",
+                          USER: "신고자",
+                          TECHNICIAN: "담당 기술자",
+                        }[w.bookingOwnerRole] || "미설정",
+                      ],
+
                       isAdmin
                         ? ["설비 이름", assetName(ctx, w.assetId)]
                         : ["설비 ID", w.assetId],
+
+                      ["예상 소요시간", `${w.estimatedDurationMinutes}분`],
 
                       [
                         "연관 작업지시",
@@ -131,16 +152,14 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
                   </Button>
                 )}
-                {isAdmin &&
-                  sameId(w.reportedBy, ctx.actor) &&
-                  ["ASSIGNED", "IN_PROGRESS"].includes(w.status) && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => goBooking({ workOrderId: w.id })}
-                    >
-                      방문 예약
-                    </Button>
-                  )}
+                {canBookOrder(ctx, w) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => goBooking({ workOrderId: w.id })}
+                  >
+                    방문 예약
+                  </Button>
+                )}
                 {isAdmin &&
                   ["REPORTED", "ASSIGNED", "IN_PROGRESS"].includes(
                     w.status,

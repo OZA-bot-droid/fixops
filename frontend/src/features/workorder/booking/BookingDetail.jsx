@@ -105,9 +105,10 @@ export function BookingDetail({ id, ctx, onBack }) {
                   </Alert>
                 )}
                 <div>
-                  <p className="text-xs text-fixops-muted">현재 제안 사유</p>
+                  <p className="text-xs text-fixops-muted">예약 요청 사항</p>
+
                   <p className="mt-2 whitespace-pre-wrap text-sm">
-                    {b.currentProposal?.reason || "없음"}
+                    {b.requestReason || "없음"}
                   </p>
                 </div>
                 {b.responseExpired ? (

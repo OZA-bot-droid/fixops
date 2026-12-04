@@ -161,6 +161,22 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           );
         }
 
+        const estimatedDurationMinutes = Number(
+          f.get("estimatedDurationMinutes"),
+        );
+
+        if (
+          !isReport &&
+          (!Number.isInteger(estimatedDurationMinutes) ||
+            estimatedDurationMinutes < 30 ||
+            estimatedDurationMinutes > 480 ||
+            estimatedDurationMinutes % 30 !== 0)
+        ) {
+          throw new Error(
+            "예상 소요시간은 30분부터 8시간까지 30분 단위로 선택해 주세요.",
+          );
+        }
+
         const values = {
           locationId,
           title,
@@ -181,6 +197,9 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
                 relatedWorkOrderId: followUp ? positive(item.id) : null,
 
                 priority: f.get("priority"),
+
+                // 예상 방문 소요시간 추가
+                estimatedDurationMinutes,
               }
             : {}),
         };
@@ -284,6 +303,35 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               </option>
             ))}
           </Field>
+
+          <Field
+            label="예상 소요시간"
+            name="estimatedDurationMinutes"
+            as="select"
+            defaultValue="60"
+            required
+          >
+            {Array.from({ length: 16 }, (_, i) => {
+              const minutes = (i + 1) * 30;
+
+              const hours = Math.floor(minutes / 60);
+              const remainder = minutes % 60;
+
+              const label =
+                hours === 0
+                  ? `${remainder}분`
+                  : remainder === 0
+                    ? `${hours}시간`
+                    : `${hours}시간 ${remainder}분`;
+
+              return (
+                <option key={minutes} value={minutes}>
+                  {label}
+                </option>
+              );
+            })}
+          </Field>
+
           {ctx.role === "ADMIN" ? (
             <AssetField
               ctx={ctx}
