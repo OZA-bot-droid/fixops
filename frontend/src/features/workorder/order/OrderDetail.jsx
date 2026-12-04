@@ -107,8 +107,6 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                         ? ["설비 이름", assetName(ctx, w.assetId)]
                         : ["설비 ID", w.assetId],
 
-                      ["예상 소요시간", `${w.estimatedDurationMinutes}분`],
-
                       [
                         "연관 작업지시",
 
