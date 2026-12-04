@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
-import { listParts } from "../inventoryApi";
-import { Pagination, Pills } from "../inventoryUi";
+import { listParts, listUsages } from "../inventoryApi";
+import { Pagination, Pills, StatCard } from "../inventoryUi";
 import PartHistoryPanel from "./PartHistoryPanel";
 import PartGrid from "./PartGrid";
 import useLoad from "./useLoad";
@@ -13,6 +13,10 @@ import useLoad from "./useLoad";
  *   한 쪽에 20개 (PC 에서 5칸 × 4줄), 그 뒤는 아래 쪽 번호로 넘겨 본다 (서버 page·size 사용)
  *   카드를 누르면 목록 자리가 그 부품의 재고 변동 이력으로 바뀐다
  *   (PartHistoryPanel, [← 목록으로]로 복귀)
+ *   요약 카드 4개 (2026-12-04, 기술자 [부품 사용] 화면과 같은 모양): 누르면 그 조건으로 목록을 거른다
+ *     사용 중 부품 → [사용 중] / 부족 부품 → [사용 중] + 안전 재고 미만 / 비활성 부품 → [비활성]
+ *     오늘 사용 → [작업별 부품 사용] 탭으로 이동
+ *   건수는 검색어와 상관없는 전체 기준 (서버 totalElements 를 size=1 로 받아 센다)
  */
 const PAGE_SIZE = 20;   // 5칸 × 4줄
 
@@ -29,10 +33,43 @@ export default function PartListTab({ onNavigate }) {
   const { loading, error, data, reload } = useLoad((signal) => listParts({ q, status, lowStockOnly, page, size: PAGE_SIZE }, signal), [q, status, lowStockOnly, page]);
   const parts = data?.content || [];
 
+  // 요약 카드 건수. 부품 이력에서 입고·조정·사용 중지를 하면 목록과 함께 다시 센다
+  const [countVersion, setCountVersion] = useState(0);
+  const counts = useLoad(async (signal) => {
+    const total = (filters) => listParts({ ...filters, page: 0, size: 1 }, signal).then((r) => r.totalElements);
+    const today = new Date().toDateString();
+    const [active, short, inactive, usages] = await Promise.all([
+      total({ status: "ACTIVE" }),
+      total({ status: "ACTIVE", lowStockOnly: true }),
+      total({ status: "INACTIVE" }),
+      listUsages({}, signal),
+    ]);
+    return { active, short, inactive, todayUsage: usages.filter((u) => new Date(u.occurredAt).toDateString() === today).length };
+  }, [countVersion]);
+  const c = counts.data;
+  const refresh = () => { reload(); setCountVersion((v) => v + 1); };
+  // 카드를 누르면 그 조건으로. 이미 고른 카드를 다시 누르면 [전체]로 돌아간다 (기술자 화면과 같은 방식)
+  const pick = (next) => {
+    const same = next.status === status && next.lowStockOnly === lowStockOnly;
+    setStatus(same ? "ALL" : next.status);
+    setLowStockOnly(same ? false : next.lowStockOnly);
+    setPage(0);
+  };
+
   return (
     <>
-      {/* 부품별 변동 이력을 보는 동안에는 검색·필터 카드를 숨긴다 (값은 그대로 남아 [← 목록으로] 때 다시 보임) */}
-      {!selected && (
+      {/* 부품별 변동 이력을 보는 동안에는 요약·검색·필터 카드를 숨긴다 (값은 그대로 남아 [← 목록으로] 때 다시 보임) */}
+      {!selected && (<>
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
+        <StatCard label="사용 중 부품" value={c ? `${c.active}종` : "…"}
+          onClick={() => pick({ status: "ACTIVE", lowStockOnly: false })} active={status === "ACTIVE" && !lowStockOnly} />
+        <StatCard label="부족 부품" value={c ? `${c.short}종` : "…"} tone="text-fixops-warning"
+          onClick={() => pick({ status: "ACTIVE", lowStockOnly: true })} active={status === "ACTIVE" && lowStockOnly} />
+        <StatCard label="오늘 사용" value={c ? `${c.todayUsage}건` : "…"}
+          onClick={() => onNavigate("usage")} />
+        <StatCard label="비활성 부품" value={c ? `${c.inactive}종` : "…"} tone="text-fixops-muted"
+          onClick={() => pick({ status: "INACTIVE", lowStockOnly: false })} active={status === "INACTIVE" && !lowStockOnly} />
+      </div>
       <Card className="mb-5 scroll-mt-4 p-5" ref={top}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid flex-1 gap-3">
@@ -52,11 +89,11 @@ export default function PartListTab({ onNavigate }) {
           <Button onClick={() => onNavigate("receive")}>+ 신규 등록</Button>
         </div>
       </Card>
-      )}
+      </>)}
       {/* 같은 카드 자리에서 "부품 카드 목록" ↔ "선택한 부품의 변동 이력"을 바꿔 보여 준다 */}
       <Card className="p-3">
         {selected ? (
-          <PartHistoryPanel part={selected} onBack={() => setSelected(null)} onChanged={reload} />
+          <PartHistoryPanel part={selected} onBack={() => setSelected(null)} onChanged={refresh} />
         ) : (
           <>
             {error && <div className="p-3"><Alert tone="error">{error}</Alert></div>}
