@@ -186,7 +186,8 @@ export async function listPartRequestsPage({ status = "ALL", page = 0, size = 20
  *  등록된 부품이면 safetyStock 은 "안전 재고 변경 제안" (바꿨을 때만 보낸다) */
 export async function createPartRequest({ partId = null, partName, sku, category, unit, safetyStock, quantity, workOrderId, reason, images = [] }) {
   // 등록된 부품이면 partId 만 보내도 서버가 부품 정보로 채운다
-  const body = partId ? { partId, safetyStock, quantity, workOrderId, reason } : { partName, sku, category, unit, safetyStock, quantity, workOrderId, reason };
+  // 등록된 부품: safetyStock·category 는 바꿨을 때만 (변경 제안). quantity 0 = 정보 변경만 요청 (2026-12-04)
+  const body = partId ? { partId, safetyStock, category, quantity, workOrderId, reason } : { partName, sku, category, unit, safetyStock, quantity, workOrderId, reason };
   if (!images.length) {
     return toRequestView(unwrap(await api.post("/inventory/part-requests", body, { params: withScope() })));
   }

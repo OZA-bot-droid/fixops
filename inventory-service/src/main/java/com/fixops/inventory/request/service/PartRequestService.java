@@ -90,11 +90,20 @@ public class PartRequestService {
             }
             partName = (String) p.get("name");
             sku = (String) p.get("sku");
-            category = (String) p.get("category");
             unit = (String) p.get("unit");
-            // 안전 재고: 기술자가 바꾸자고 제안했으면 그 값, 아니면 지금 값 (2026-12-02). 부품 자체는 바꾸지 않는다
-            //   → 관리자가 [입고 등록]에서 확인하고 저장할 때만 부품의 안전 재고가 바뀐다
-            safetyStock = r.safetyStock() != null ? r.safetyStock() : ((Number) p.get("safety_stock")).intValue();
+            // 안전 재고·분류: 기술자가 지금 값과 다르게 보냈을 때만 "변경 제안"으로 저장하고, 아니면 비워 둔다 (2026-12-04)
+            //   부품 자체는 바꾸지 않는다. 관리자가 [입고 등록]에서 저장하거나, 수량 0 요청을 승인할 때 바뀐다.
+            //   비워 두는 이유: 요청 당시 값을 적어 두면 승인할 때 그 사이 관리자가 바꾼 값을 되돌려 버린다.
+            //   분류 "" 는 "분류를 없애자"는 제안이다.
+            int currentSafety = ((Number) p.get("safety_stock")).intValue();
+            String currentCategory = p.get("category") == null ? "" : (String) p.get("category");
+            safetyStock = (r.safetyStock() != null && r.safetyStock() != currentSafety) ? r.safetyStock() : null;
+            String proposedCategory = r.category() == null ? null : r.category().trim();
+            category = (proposedCategory != null && !proposedCategory.equals(currentCategory)) ? proposedCategory : null;
+            // 수량 0: 안전 재고·분류·사진 중 하나는 바꿔야 한다 (아무것도 안 바꾸면 요청할 것이 없다)
+            if (r.quantity() == 0 && safetyStock == null && category == null && photos.isEmpty()) {
+                throw new IllegalArgumentException("수량이 0이면 안전 재고·분류·사진 중 하나는 바꿔서 요청해야 합니다.");
+            }
         } else {
             // 새 부품: 부품명·SKU 필수. 이미 있는 SKU 면 "목록에서 고르라"는 뜻으로 409 (기존 부품 번호를 알려 준다)
             partName = requireText(r.partName(), "partName");
@@ -104,6 +113,9 @@ public class PartRequestService {
             if (!dup.isEmpty()) {
                 throw new DuplicateSkuException(sku, ((Number) dup.get(0).get("id")).longValue(),
                         PartStatus.valueOf((String) dup.get(0).get("status")));
+            }
+            if (r.quantity() == 0) {
+                throw new IllegalArgumentException("새 부품은 수량을 1개 이상 요청해야 합니다.");
             }
             category = blankToNull(r.category());
             unit = blankToNull(r.unit());
@@ -195,7 +207,11 @@ public class PartRequestService {
         return new PageResult<>(attachImages(content), page, size, total == null ? 0 : total);
     }
 
-    /** 승인 (ADMIN). 재고는 바꾸지 않는다. 다시 사용 요청(REACTIVATE)이면 같은 트랜잭션에서 부품을 ACTIVE 로 바꾼다 */
+    /**
+     * 승인 (ADMIN). 재고는 바꾸지 않는다. 같은 트랜잭션에서
+     *   - 다시 사용 요청(REACTIVATE)이면 부품을 ACTIVE 로
+     *   - 수량 0 요청(정보 변경, 2026-12-04)이면 제안한 안전 재고·분류·사진을 부품에 반영
+     */
     public PartRequestResult approve(long organizationId, long adminId, long requestId) {
         return decide(organizationId, adminId, requestId, "APPROVED", null);
     }
@@ -217,6 +233,10 @@ public class PartRequestService {
                 jdbc.update("UPDATE part SET status = 'ACTIVE', updated_at = now() WHERE id = ? AND organization_id = ?",
                         rows.get(0).partId(), organizationId);
             }
+            if (!rows.isEmpty() && "APPROVED".equals(next) && "STOCK".equals(rows.get(0).requestType())
+                    && rows.get(0).quantity() == 0 && rows.get(0).partId() != null) {
+                applyInfoChange(organizationId, rows.get(0));
+            }
             return rows;
         });
         if (updated != null && !updated.isEmpty()) {
@@ -228,6 +248,26 @@ public class PartRequestService {
             throw new PartRequestNotFoundException(requestId);                    // 없거나 다른 조직 → 404
         }
         throw new PartRequestAlreadyDecidedException(requestId, current.get(0));  // 이미 처리됨 → 409
+    }
+
+    /**
+     * 수량 0 요청 승인 시 제안을 부품에 반영한다 (2026-12-04). decide() 의 트랜잭션 안에서만 부른다.
+     *   안전 재고: 제안이 있을 때만 (없으면 그대로)
+     *   분류     : 제안이 있을 때만. "" 이면 분류 없음(NULL)
+     *   사진     : 요청에 사진이 있으면 부품 사진으로 (있던 사진은 바뀜, PartImageStore.replace 와 같은 방식)
+     */
+    private void applyInfoChange(long organizationId, PartRequestResult r) {
+        jdbc.update("UPDATE part SET safety_stock = COALESCE(?, safety_stock), "
+                        + "category = CASE WHEN CAST(? AS VARCHAR) IS NULL THEN category ELSE NULLIF(CAST(? AS VARCHAR), '') END, "
+                        + "updated_at = now() WHERE id = ? AND organization_id = ?",
+                r.safetyStock(), r.category(), r.category(), r.partId(), organizationId);
+        jdbc.update("INSERT INTO part_image (part_id, organization_id, file_name, content_type, size_bytes, data) "
+                        + "SELECT ?, organization_id, file_name, content_type, size_bytes, data FROM part_request_image "
+                        + "WHERE request_id = ? AND organization_id = ? ORDER BY id LIMIT 1 "
+                        + "ON CONFLICT (part_id) DO UPDATE SET file_name = EXCLUDED.file_name, "
+                        + "content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, "
+                        + "data = EXCLUDED.data, created_at = now()",
+                r.partId(), r.requestId(), organizationId);
     }
 
     // ---- 도우미 ----
