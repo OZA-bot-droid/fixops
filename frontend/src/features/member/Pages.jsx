@@ -12,6 +12,7 @@ import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
+import PasswordResetForm from "./PasswordResetForm";
 import AccountEditFields from "./AccountEditFields";
 import { explainError as explain } from "../../api/errors";
 import {
@@ -261,10 +262,7 @@ export function PasswordResetPage() {
       title="비밀번호 재설정"
       description="계정 보안을 위해 인증 후 비밀번호를 변경할 수 있습니다."
     >
-      <Alert>
-        비밀번호 재설정 메일 발송 API가 아직 구현되지 않았습니다. 기능이 준비될
-        때까지 기존 비밀번호로 로그인해 주세요.
-      </Alert>
+      <PasswordResetForm />
       <Link
         to="/login"
         className="mt-8 inline-block text-sm font-semibold text-fixops-primary"
