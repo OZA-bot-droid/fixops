@@ -53,7 +53,7 @@ public class VerificationDelivery {
             throw new IllegalStateException("Mock verification requires demo-only profile");
     }
     private String provider(String purpose){
-        return switch(purpose){case "EMAIL"->emailProvider;case "PASSWORD_RESET"->passwordResetEnabled()?"smtp":"disabled";case "RESIDENT"->smsProvider;default->throw unavailable();};
+        return switch(purpose){case "EMAIL"->emailProvider;case "PASSWORD_RESET"->passwordResetEnabled()?"smtp":"disabled";case "RESIDENT", "MEMBER_PHONE", "MEMBER_PHONE_DEMO"->smsProvider;default->throw unavailable();};
     }
     public boolean residentSmsEnabled(){return !"disabled".equals(smsProvider);}
     public boolean mock(String purpose){return "mock".equals(provider(purpose));}

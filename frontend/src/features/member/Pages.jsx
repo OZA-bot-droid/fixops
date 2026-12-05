@@ -1,3 +1,4 @@
+import MemberPhonePanel from "./MemberPhonePanel";
 import LinkButton from "../../components/ui/LinkButton";
 import {
   canApplyOrganization,
@@ -665,6 +666,7 @@ export function ProfilePage() {
             </div>
           </Card>
 
+          <Card className="p-7"><MemberPhonePanel key={user?.id} user={user} /></Card>
           <MyOrganizationsCard />
           <Card className="p-7">
             <h2
