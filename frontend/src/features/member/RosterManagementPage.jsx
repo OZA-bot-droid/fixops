@@ -1,3 +1,4 @@
+import ManualResidentEntry from "./ManualResidentEntry";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -489,6 +490,7 @@ export default function RosterManagementPage() {
               입주자 등록 코드 관리
             </LinkButton>
           </div>
+          <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} complexId={activeComplexId} />
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}

@@ -149,6 +149,33 @@ public class ResidentEnrollmentService {
         boolean approved=connect(actor,org,complex,id,enrollment,true);
         return Map.of("verified",true,"id",id,"status",approved?"APPROVED":"PENDING_REVIEW","verificationMethod","REGISTRATION_CODE");
     }
+    // Manual entry shares the same scope locks, encryption and roster version as imports.
+    @Transactional
+    public Map<String,Object> registerManual(long actor,long complex,String building,String unit,String name,String contact){
+        long org=lockScope(complex);
+        admin(actor,org,complex);
+        building=building.strip(); unit=unit.strip(); name=name.strip();
+        if(building.isBlank()||unit.isBlank()||name.isBlank()||building.length()>40||unit.length()>40||name.length()>100)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        String normalized;
+        try { normalized=crypto.normalize(contact); }
+        catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
+        crypto.requireConfigured();
+        long location=asset.resolve(org,complex,building,unit)
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"ROSTER_VALIDATION_FAILED"));
+        db.update("insert into resident_rosters(complex_id,organization_id) values (?,?) on conflict(complex_id,organization_id) do nothing",complex,org);
+        var rosters=db.queryForList("select id from resident_rosters where complex_id=? and organization_id=? and status='ACTIVE' for update",complex,org);
+        if(rosters.isEmpty())throw conflict();
+        long roster=number(rosters.getFirst(),"id");
+        String lookup=crypto.lookup(roster,normalized);
+        var entries=db.queryForList("insert into roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status,location_id) values (?,?,?,?,?,?,'ACTIVE',?) on conflict(roster_id,building_no,unit_no,contact_lookup_hmac) do nothing returning id",roster,building,unit,name,crypto.encrypt(roster,normalized),lookup,location);
+        if(entries.isEmpty())throw new ResponseStatusException(HttpStatus.CONFLICT,"ROSTER_IMPORT_CONFLICT");
+        long entry=number(entries.getFirst(),"id");
+        db.update("update resident_rosters set version=version+1 where id=?",roster);
+        db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,after_state) values (?,'ROSTER_MANUAL_CREATE','roster_entry',?,?,'ACTIVE')",actor,Long.toString(entry),org);
+        return Map.of("id",entry,"status","ACTIVE");
+    }
+
     @Transactional
     public Map<String,Object> start(long actor,long complex,String building,String unit,String contact){
         long org=lockScope(complex);
