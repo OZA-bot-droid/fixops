@@ -1,3 +1,4 @@
+import EmailFindForm from "./EmailFindForm";
 import MemberPhonePanel from "./MemberPhonePanel";
 import LinkButton from "../../components/ui/LinkButton";
 import {
@@ -156,6 +157,7 @@ export function LoginPage() {
           >
             비밀번호를 잊으셨나요?
           </Link>
+          <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
         </div>
       </form>
     </AuthShell>
@@ -256,6 +258,9 @@ export function SignupPage() {
       </form>
     </AuthShell>
   );
+}
+export function EmailFindPage() {
+  return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;
 }
 export function PasswordResetPage() {
   return (

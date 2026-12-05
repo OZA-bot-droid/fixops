@@ -54,7 +54,7 @@ public class GatewaySecurity {
         };
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(ex -> ex.pathMatchers(HttpMethod.POST,
-                                "/api/members/signup", "/api/members/login", "/api/members/refresh", "/api/members/clear-cookie", "/api/members/password/reset/request", "/api/members/password/reset/verify", "/api/members/password/reset/confirm").permitAll()
+                                "/api/members/signup", "/api/members/login", "/api/members/refresh", "/api/members/clear-cookie", "/api/members/password/reset/request", "/api/members/password/reset/verify", "/api/members/password/reset/confirm", "/api/members/email/find/request", "/api/members/email/find/verify").permitAll()
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
                         .anyExchange().access(manager))
                 .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint).accessDeniedHandler(deniedHandler))
