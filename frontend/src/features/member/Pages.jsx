@@ -1,3 +1,4 @@
+import SessionManagementPanel from "./SessionManagementPanel";
 import EmailFindForm from "./EmailFindForm";
 import MemberPhonePanel from "./MemberPhonePanel";
 import LinkButton from "../../components/ui/LinkButton";
@@ -683,6 +684,7 @@ export function ProfilePage() {
             </h2>
 
             <AccountEditFields key={user?.id} kind="password" user={user} />
+            <SessionManagementPanel />
             <div
               className="
               mt-6 grid gap-6

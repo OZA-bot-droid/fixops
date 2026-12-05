@@ -486,6 +486,41 @@ export function changePassword(currentPassword, newPassword) {
   return passwordPromise;
 }
 
+// Remote session revocation never clears or rotates the current cookie itself.
+let remoteRevokePromise = null;
+export function revokeRemoteSessions(targetSid, expectedSid) {
+  if (remoteRevokePromise || loginPromise || logoutPromise || passwordPromise || state.status !== "authenticated")
+    return Promise.reject(new Error("AUTH_REQUEST_IN_PROGRESS"));
+  const identity = currentIdentity();
+  if (!identity || identity.sessionId !== expectedSid || targetSid === identity.sessionId)
+    return Promise.reject(new Error("AUTH_SESSION_CHANGED"));
+  const expected = generation;
+  const check = () => {
+    assertGeneration(expected);
+    if (state.status !== "authenticated" || !matchesIdentity({sessionId: state.sessionId, member: state.user}, identity))
+      throw new Error("AUTH_SESSION_CHANGED");
+  };
+  remoteRevokePromise = Promise.resolve().then(async () => {
+    if (refreshPromise) await refreshPromise;
+    return withAuthLock(async () => {
+      check();
+      if (isAccessTokenExpiring()) await refreshInsideLock(expected, identity);
+      check();
+      const response = await authHttp.post(targetSid ? "/members/sessions/revoke" : "/members/sessions/revoke-others",
+        targetSid ? {sessionId: targetSid} : null, {headers: {Authorization: `Bearer ${accessToken}`}});
+      check();
+      const count = response.data?.data?.revokedCount;
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error("INVALID_SESSION_RESPONSE");
+      return count;
+    });
+  }).catch(error => {
+    if (generation === expected && (isInvalidSession(error) || getAuthErrorCode(error) === "REFRESH_COOKIE_MISSING"))
+      clearAuth("로그인 세션을 확인할 수 없습니다. 다시 로그인해 주세요.");
+    throw error;
+  }).finally(() => { remoteRevokePromise = null; });
+  return remoteRevokePromise;
+}
+
 export function retryLogout() {
   if (state.status !== "logoutFailed" || !currentIdentity()) {
     return Promise.reject(new Error("LOGOUT_RETRY_REQUIRED"));
