@@ -189,6 +189,65 @@ public class AuthService {
         }
     }
 
+    public record SessionView(UUID sessionId, String deviceLabel, Instant createdAt,
+                              Instant lastRefreshedAt, Instant expiresAt, boolean current) {}
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<SessionView> listActiveSessions(Long memberId, UUID currentSid) {
+        Instant now = Instant.now();
+        List<SessionView> result = new ArrayList<>();
+        for (AuthSession session : authSessions
+                .findByMemberIdAndRevokedFalseAndExpiresAtAfterOrderByCreatedAtDescIdAsc(memberId, now)) {
+            if (!isCacheActive(session.id, memberId)) continue;
+            result.add(new SessionView(session.id, session.deviceLabel, session.createdAt,
+                    session.lastRefreshedAt, session.expiresAt, session.id.equals(currentSid)));
+        }
+        if (result.stream().noneMatch(SessionView::current))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_NOT_ACTIVE");
+        // Stable sort: current first, otherwise the repository's descending creation order.
+        result.sort(Comparator.comparing((SessionView view) -> !view.current()));
+        return result;
+    }
+
+    @Transactional
+    public UUID revokeOtherSession(Long memberId, UUID currentSid, String raw, UUID targetSid) {
+        List<AuthSession> active = lockSessionManagementScope(memberId, currentSid, raw);
+        if (currentSid.equals(targetSid))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
+        AuthSession target = active.stream()
+                .filter(s -> s.id.equals(targetSid) && s.expiresAt.isAfter(Instant.now()))
+                .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND"));
+        revokeSession(target);
+        return target.id;
+    }
+
+    @Transactional
+    public List<UUID> revokeOtherSessions(Long memberId, UUID currentSid, String raw) {
+        List<AuthSession> active = lockSessionManagementScope(memberId, currentSid, raw);
+        Instant now = Instant.now();
+        List<UUID> revoked = new ArrayList<>();
+        for (AuthSession session : active) {
+            if (session.id.equals(currentSid) || !session.expiresAt.isAfter(now)) continue;
+            revokeSession(session);
+            revoked.add(session.id);
+        }
+        return revoked;
+    }
+
+    private List<AuthSession> lockSessionManagementScope(Long memberId, UUID currentSid, String raw) {
+        // Same member -> ordered session lock sequence as password change.
+        // Also serializes a concurrent new login for this member.
+        members.lockById(memberId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+        List<AuthSession> active = authSessions.lockActiveByMemberId(memberId);
+        AuthSession current = active.stream().filter(s -> s.id.equals(currentSid)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+        requireMatchingCookie(current, memberId, currentSid, raw);
+        if (!isCacheActive(currentSid, memberId))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_NOT_ACTIVE");
+        return active;
+    }
+
     private void requireMatchingCookie(AuthSession session, Long memberId, UUID sid, String raw) {
         if (!session.memberId.equals(memberId) || !session.id.equals(sid))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "SESSION_SCOPE_DENIED");
