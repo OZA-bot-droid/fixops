@@ -62,6 +62,10 @@ public class AuthService {
     }
 
     public TokenResult login(String email, String password) {
+        return login(email, password, null);
+    }
+
+    public TokenResult login(String email, String password, String userAgent) {
         UUID sessionId = UUID.randomUUID();
         TokenResult tokens = txTemplate.execute(status -> {
             Member member = members.lockByEmail(email.trim().toLowerCase(Locale.ROOT))
@@ -70,6 +74,7 @@ public class AuthService {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
             AuthSession session = new AuthSession(sessionId, member.id,
                     Instant.now().plus(Duration.ofDays(refreshDays)));
+            session.deviceLabel = SessionDeviceLabel.from(userAgent);
             authSessions.save(session);
             return issue(member, session);
         });
@@ -149,6 +154,7 @@ public class AuthService {
             sessions.saveAndFlush(token);
             Member member = members.findById(session.memberId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+            session.lastRefreshedAt = now;
             return issue(member, session);
         });
         if (result == null)

@@ -18,6 +18,10 @@ public class AuthSession {
     public boolean revoked;
     @Column(name = "revoked_at")
     public Instant revokedAt;
+    @Column(name = "device_label", nullable = false, length = 80)
+    public String deviceLabel = "Unknown";
+    @Column(name = "last_refreshed_at")
+    public Instant lastRefreshedAt;
     @Column(name = "created_at", nullable = false)
     public Instant createdAt = Instant.now();
 
