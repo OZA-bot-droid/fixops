@@ -3,6 +3,7 @@ package com.fixops.member.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.core.ScanOptions;
@@ -31,8 +32,10 @@ public class AuthConsistencyScheduler {
     private final int maxRows;
     private final long graceMs, toleranceMs, budgetNanos;
     private Set<Finding> previous = Set.of();
+    private final ObjectProvider<AuthConsistencyRepair> repairs;
 
     public AuthConsistencyScheduler(DataSource dataSource, StringRedisTemplate redis,
+            ObjectProvider<AuthConsistencyRepair> repairs,
             @Value("${fixops.auth.consistency.max-rows:20000}") int maxRows,
             @Value("${fixops.auth.consistency.grace-ms:60000}") long graceMs,
             @Value("${fixops.auth.consistency.ttl-tolerance-ms:10000}") long toleranceMs,
@@ -43,6 +46,7 @@ public class AuthConsistencyScheduler {
         this.db = new JdbcTemplate(dataSource);
         this.db.setQueryTimeout(10);
         this.redis = redis;
+        this.repairs = repairs;
         this.maxRows = maxRows; this.graceMs = graceMs; this.toleranceMs = toleranceMs;
         this.budgetNanos = TimeUnit.MILLISECONDS.toNanos(budgetMs);
     }
@@ -66,6 +70,7 @@ public class AuthConsistencyScheduler {
             Set<Finding> resolved = new HashSet<>(previous);
             resolved.removeAll(findings);
             previous = findings;
+            repairPersistent(persistent);
             var summary = findings.stream().collect(Collectors.groupingBy(Finding::code, TreeMap::new, Collectors.counting()));
             var repeated = persistent.stream().collect(Collectors.groupingBy(Finding::code, TreeMap::new, Collectors.counting()));
             // Do not log SID, member ID, Redis values, passwords, or raw exception messages.
@@ -79,6 +84,27 @@ public class AuthConsistencyScheduler {
             previous = Set.of(); // failed scan breaks the consecutive-observation chain
             log.warn("AUTH_CONSISTENCY status=CHECK_FAILED type={}", ex.getClass().getSimpleName());
         }
+    }
+
+    private void repairPersistent(Set<Finding> persistent) {
+        AuthConsistencyRepair repair = repairs.getIfAvailable();
+        if (repair == null) return;
+        int completed = 0, skipped = 0, attempted = 0;
+        Set<String> handled = new HashSet<>();
+        for (Finding f : persistent.stream().sorted(Comparator.comparing(Finding::sid).thenComparing(Finding::code)).toList()) {
+            if (!AuthConsistencyRepair.supports(f.code()) || handled.contains(f.sid())) continue;
+            if (attempted >= 10) break;
+            attempted++;
+            try {
+                if (repair.repair(f.sid(), f.code())) { completed++; handled.add(f.sid()); }
+                else skipped++;
+            } catch (Exception ex) {
+                log.warn("AUTH_CONSISTENCY_REPAIR status=FAILED completed={} type={}", completed, ex.getClass().getSimpleName());
+                previous = Set.of();
+                return;
+            }
+        }
+        if (attempted > 0) log.info("AUTH_CONSISTENCY_REPAIR completed={} skipped={}",completed,skipped);
     }
 
     private Map<String, Session> readDb() {
