@@ -15,7 +15,13 @@ import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
 import com.fixops.workorder.common.security.domain.MemberRole;
 import com.fixops.workorder.workorder.policy.BookingOwnerPolicy;
+
+import com.fixops.workorder.booking.service.WorkOrderBookingSummaryService;
+import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
+
+
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
+
 
 @Service
 @Transactional
@@ -38,6 +46,7 @@ public class WorkOrderService {
     private final BookingLifecycleService bookingLifecycleService;
     private final WorkOrderAuthorization workOrderAuthorization;
     private final BookingOwnerPolicy bookingOwnerPolicy;
+    private final WorkOrderBookingSummaryService bookingSummaryService;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -178,7 +187,7 @@ public class WorkOrderService {
     }
 
     // 조직·단지별 목록 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<WorkOrderResponseDTO> getWorkOrders(String bearer, Long organizationId, Long complexId,
                                                     Long locationId, Long assetId, String title, WorkOrderStatus status,
                                                     WorkOrderPriority priority, Long assignedTo, int page, int size) {
@@ -207,20 +216,23 @@ public class WorkOrderService {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
-        return workOrderRepository.searchWorkOrders(organizationId,
-                                                    complexId,
-                                                    locationId,
-                                                    assetId,
-                                                    status,
-                                                    priority,
-                                                    assignedTo,
-                                                    keyword,
-                                                    pageable
-        ).map(WorkOrderResponseDTO::fromEntity);
+        return toBookingReadPage(
+                workOrderRepository.searchWorkOrders(
+                        organizationId,
+                        complexId,
+                        locationId,
+                        assetId,
+                        status,
+                        priority,
+                        assignedTo,
+                        keyword,
+                        pageable
+                )
+        );
     }
 
     // 작업지시 상세 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WorkOrderResponseDTO getWorkOrder(Long id, String bearer) {
 
         // 1. 작업지시 조회
@@ -242,7 +254,8 @@ public class WorkOrderService {
 
         // 5. 작업지시 상세 응답 반환
         return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle, startDecision.allowed(),
-                                               startDecision.unavailableReason());
+                startDecision.unavailableReason(),
+                bookingSummaryService.getSummaries(List.of(workOrder)).get(workOrder.getId()));
     }
 
     // 작업자 배정 또는 재배정
@@ -428,7 +441,7 @@ public class WorkOrderService {
     }
 
     // 작업자(TECHNICIAN) 본인에게 배정된 작업 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<WorkOrderResponseDTO> getMyWorkOrders(String bearer, Long organizationId, Long complexId, Long locationId,
                                                       Long assetId, String title, WorkOrderStatus status, WorkOrderPriority priority, int page, int size) {
         // 페이지 검증
@@ -460,9 +473,19 @@ public class WorkOrderService {
         // 최신순 조회
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
-        // assignedTo에 작업자 ID 전달해서 작업자 본인의 작업 목록 조회
-        return workOrderRepository.searchWorkOrders(organizationId, complexId, locationId, assetId, status, priority, userId,
-                keyword, pageable).map(WorkOrderResponseDTO::fromEntity);
+        return toBookingReadPage(
+                workOrderRepository.searchWorkOrders(
+                        organizationId,
+                        complexId,
+                        locationId,
+                        assetId,
+                        status,
+                        priority,
+                        userId,
+                        keyword,
+                        pageable
+                )
+        );
     }
 
 
@@ -478,6 +501,15 @@ public class WorkOrderService {
 
         // WorkOrder 행에 비관적 쓰기 잠금 획득
         return workOrderRepository.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    // 작업지시 목록의 예약 상태 일괄 조회 및 DTO 변환
+    private Page<WorkOrderResponseDTO> toBookingReadPage(Page<WorkOrder> page) {
+
+        Map<Long, WorkOrderBookingSummary> summaries = bookingSummaryService.getSummaries(page.getContent());
+
+        return page.map(
+                order -> WorkOrderResponseDTO.fromEntity(order, null, null, null, summaries.get(order.getId())));
     }
 
 

@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 
 import com.fixops.workorder.workorder.domain.BookingOwnerRole;
+import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
 
 // 작업지시 응답 dto
 @Getter
@@ -40,6 +41,9 @@ public class WorkOrderResponseDTO {
 
     private BookingOwnerRole bookingOwnerRole;
 
+    // 방문 예약 요약
+    private WorkOrderBookingSummary bookingSummary;
+
     // 작업 시작 가능 여부
     private Boolean canStartWork;
 
@@ -66,10 +70,17 @@ public class WorkOrderResponseDTO {
         return fromEntity(workOrder, relatedWorkOrderTitle, null, null);
     }
 
-
     // 작업 시작 가능 여부까지 포함한 DTO 생성
     public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder, String relatedWorkOrderTitle,
                                                   Boolean canStartWork, String workStartUnavailableReason) {
+
+        return fromEntity(workOrder, relatedWorkOrderTitle, canStartWork, workStartUnavailableReason, null);
+    }
+
+    // 방문 예약 요약까지 포함한 DTO 생성
+    public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder, String relatedWorkOrderTitle,
+                                                  Boolean canStartWork, String workStartUnavailableReason,
+                                                  WorkOrderBookingSummary bookingSummary) {
 
         return WorkOrderResponseDTO.builder()
 
@@ -100,6 +111,7 @@ public class WorkOrderResponseDTO {
                 .estimatedDurationMinutes(workOrder.getEstimatedDurationMinutes())
 
                 .bookingOwnerRole(workOrder.getBookingOwnerRole())
+                .bookingSummary(bookingSummary)
 
                 .status(workOrder.getStatus())
 

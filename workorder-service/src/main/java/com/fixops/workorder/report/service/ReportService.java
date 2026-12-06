@@ -14,6 +14,15 @@ import com.fixops.workorder.report.repository.ReportRepository;
 import com.fixops.workorder.workorder.domain.WorkOrder;
 import com.fixops.workorder.workorder.repository.WorkOrderRepository;
 import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.booking.domain.MaintenanceSchedule;
+import com.fixops.workorder.booking.domain.MaintenanceScheduleStatus;
+import com.fixops.workorder.booking.domain.ReportBookingState;
+
+import com.fixops.workorder.booking.policy.ReportBookingDisplayPolicy;
+
+import com.fixops.workorder.booking.repository.MaintenanceScheduleRepository;
+
+import org.springframework.transaction.annotation.Isolation;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -38,6 +47,8 @@ public class ReportService {
     private final ReportRepository reportRepository;
     private final ReportAuthorization reportAuthorization;
     private final WorkOrderRepository workOrderRepository;
+    private final MaintenanceScheduleRepository scheduleRepository;
+    private final ReportBookingDisplayPolicy reportBookingDisplayPolicy;
 
     // 유저 신고 등록
     public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
@@ -65,7 +76,7 @@ public class ReportService {
     }
 
     // 유저 신고 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<ReportResponseDTO> getMyReport(String bearer, Long organizationId, Long complexId, Long locationId, String title,
                                     String status, int page, int size) {
 
@@ -107,7 +118,10 @@ public class ReportService {
         // 8. 조건 없음 - 전체 조회
         return toReadPage(
                 reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
-                                                      keyword, pageable));
+                        keyword, pageable),
+
+                decision.role() == MemberRole.USER
+        );
     }
 
     // 신고 수정
@@ -171,7 +185,7 @@ public class ReportService {
 
     // 관리자 및 기술자 신고 목록 조회
     // 기술자는 요청 파라미터로 다른 상태를 전달하더라도 REPORTED 상태의 미접수 신고만 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<ReportResponseDTO> getAdminReports(String bearer, Long organizationId, Long complexId, Long locationId,
                                                    String title, String status, int page, int size) {
 
@@ -219,9 +233,10 @@ public class ReportService {
         ReportStatus reportStatus = parseReportStatus(status);
 
 
+    // 관리자 신고 목록에도 방문 예약 상태 포함
         return toReadPage(
                 reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword,
-                                                  pageable));
+                        pageable), decision.role() == MemberRole.ADMIN);
     }
 
     // 신고 상세 조회
@@ -301,22 +316,81 @@ public class ReportService {
         return ReportResponseDTO.fromEntity(report, workOrderTitle);
     }
 
-    // 신고 목록 조회용 메서드 - 신고 목록에서 각 작업지시를 개별 조회하면 N+1 문제가 발생할 수 있으므로 일괄 조회
+    // 방문 예약 상태를 포함하지 않는 신고 목록 조회
     private Page<ReportResponseDTO> toReadPage(Page<Report> reports) {
 
+        return toReadPage(reports, false);
+    }
+
+    // 신고 목록 및 방문 예약 상태 일괄 조회 - 신고 목록에서 각 작업지시를 개별 조회하면 N+1 문제가 발생할 수 있으므로 일괄 조회
+    private Page<ReportResponseDTO> toReadPage(Page<Report> reports, boolean includeBookingState) {
+
+        // 1. 연결된 작업지시 ID 수집
         var workOrderIds = reports.getContent().stream().map(Report::getWorkOrderId).filter(
                 Objects::nonNull).distinct().toList();
 
+        // 2. 작업지시 일괄 조회
         Map<Long, WorkOrder> orders = workOrderRepository.findAllById(workOrderIds).stream().collect(
                 Collectors.toMap(WorkOrder::getId, order -> order));
 
+        // 3. 신고와 업무 범위가 일치하는 작업지시만 선택
+        var scopedWorkOrderIds = reports.getContent().stream().filter(report -> {
+
+            WorkOrder order = orders.get(report.getWorkOrderId());
+
+            return order != null && matchesScope(report, order);
+        }).map(Report::getWorkOrderId).distinct().toList();
+
+        // 4. 활성 예약 일괄 조회
+        Map<Long, MaintenanceSchedule> activeSchedules = includeBookingState && !scopedWorkOrderIds.isEmpty()
+
+                ? scheduleRepository.findByWorkOrderIdInAndStatusIn(scopedWorkOrderIds,
+                MaintenanceScheduleStatus.activeStatuses()).stream().collect(
+                Collectors.toMap(MaintenanceSchedule::getWorkOrderId, schedule -> schedule))
+
+                : Map.of();
+
+        // 5. 작업지시별 최근 예약 일괄 조회
+        Map<Long, MaintenanceSchedule> latestSchedules = includeBookingState && !scopedWorkOrderIds.isEmpty()
+
+                ? scheduleRepository.findLatestSchedulesByWorkOrderIds(scopedWorkOrderIds).stream().collect(
+                Collectors.toMap(MaintenanceSchedule::getWorkOrderId, schedule -> schedule))
+
+                : Map.of();
+
+        // 6. 신고 목록 DTO 변환
         return reports.map(report -> {
 
             WorkOrder order = orders.get(report.getWorkOrderId());
 
-            String title = order != null && matchesScope(report, order) ? order.getTitle() : null;
+            // 업무 범위 검증
+            if (order != null && !matchesScope(report, order)) {
 
-            return ReportResponseDTO.fromEntity(report, title);
+                order = null;
+            }
+
+            String title = order != null ? order.getTitle() : null;
+
+            ReportBookingState bookingState = null;
+
+            // 일반 사용자 및 관리자 신고 목록의 예약 상태 계산
+            if (includeBookingState) {
+
+                MaintenanceSchedule activeSchedule = null;
+
+                MaintenanceSchedule latestSchedule = null;
+
+                if (order != null) {
+
+                    activeSchedule = activeSchedules.get(order.getId());
+
+                    latestSchedule = latestSchedules.get(order.getId());
+                }
+
+                bookingState = reportBookingDisplayPolicy.resolve(report, order, activeSchedule, latestSchedule);
+            }
+
+            return ReportResponseDTO.fromEntity(report, title, bookingState);
         });
     }
 

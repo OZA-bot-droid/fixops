@@ -110,22 +110,21 @@ public class BookingLifecycleService {
             return new WorkStartDecision(false, "예약 주체가 설정되지 않은 작업지시입니다.");
         }
 
-
-        // 4. 개인 세대 신고 기반 작업은 예약 필수
-        boolean bookingRequired = workOrder.getBookingOwnerRole() == BookingOwnerRole.USER;
-
+        // 4. 관리자 직접 등록 및 개인 세대 신고 기반 작업은 예약 필수
+        boolean bookingRequired = workOrder.getBookingOwnerRole().requiresBooking();
 
         // 5. 활성 예약이 없는 경우
         if (activeSchedule == null) {
 
-            // 개인 세대 신고 기반 작업
+            // 예약이 필수인 작업
             if (bookingRequired) {
 
-                return new WorkStartDecision(false, "방문 예약이 확정된 후 작업을 시작할 수 있습니다.");
+                String reason = workOrder.getBookingOwnerRole() == BookingOwnerRole.ADMIN ? "관리자가 방문 예약을 확정한 후 작업을 시작할 수 있습니다." : "방문 예약이 확정된 후 작업을 시작할 수 있습니다.";
+
+                return new WorkStartDecision(false, reason);
             }
 
-
-            // 기술자 직접 등록 및 예약이 필수가 아닌 작업
+            // 예약이 필수가 아닌 작업
             return new WorkStartDecision(true, null);
         }
 

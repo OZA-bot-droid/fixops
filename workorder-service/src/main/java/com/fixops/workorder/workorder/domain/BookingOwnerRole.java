@@ -10,5 +10,11 @@ public enum BookingOwnerRole {
     USER,
 
     // 공용시설 및 공장 신고
-    TECHNICIAN
+    TECHNICIAN;
+
+    // 방문 예약 필수 여부
+    public boolean requiresBooking() {
+
+        return this == ADMIN || this == USER;
+    }
 }

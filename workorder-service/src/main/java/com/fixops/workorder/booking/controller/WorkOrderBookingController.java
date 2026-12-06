@@ -11,7 +11,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import com.fixops.workorder.booking.dto.ReportBookingHistoryDTO;
 
+import org.springframework.data.domain.Page;
 
 @RestController
 @RequestMapping("/work-orders")
@@ -35,6 +37,24 @@ public class WorkOrderBookingController {
     public ResponseEntity<ApiResponse<ReportBookingContextDTO>> getReportBookingContext(@RequestHeader(value = "Authorization", required = false) String bearer, @PathVariable Long reportId) {
 
         ReportBookingContextDTO response = scheduleQueryService.getReportBookingContext(reportId, bearer);
+
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    // 입주민 본인 신고의 방문 예약 이력 조회
+    @GetMapping("/report/my/{reportId}/booking-history")
+    public ResponseEntity<ApiResponse<Page<ReportBookingHistoryDTO>>> getReportBookingHistory(
+
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+
+            @PathVariable Long reportId,
+
+            @RequestParam(defaultValue = "0") int page,
+
+            @RequestParam(defaultValue = "5") int size) {
+
+        Page<ReportBookingHistoryDTO> response = scheduleQueryService.getReportBookingHistory(reportId, bearer, page,
+                size);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }
