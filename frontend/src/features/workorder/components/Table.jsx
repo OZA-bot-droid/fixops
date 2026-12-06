@@ -2,7 +2,7 @@ import { Button, EmptyState } from "../../../components/ui";
 
 export function Table({ columns, rows, onOpen }) {
   return rows.length ? (
-    <div className="overflow-x-auto">
+    <div className="fixops-table-scroll overflow-x-auto">
       <table className="w-full whitespace-nowrap text-left text-[13px]">
         <thead className="bg-fixops-background text-fixops-muted">
           <tr>

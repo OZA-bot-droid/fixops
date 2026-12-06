@@ -85,7 +85,7 @@ function DirectForm(){
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">명부 없이 직접 신청</h2>
     <Alert>등록 코드나 명부가 없는 경우 이용합니다. 이메일 인증은 신청 자격일 뿐이며, 관리사무소에서 거주 사실을 확인하고 승인하기 전에는 세대 이용 권한이 없습니다.</Alert>
-    <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();if(!busy&&query.trim().length>=2){setComplex(null);setBuilding("");setUnit("");setSearch({q:query.trim(),page:0});}}}>
+    <form className="fixops-search-row flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();if(!busy&&query.trim().length>=2){setComplex(null);setBuilding("");setUnit("");setSearch({q:query.trim(),page:0});}}}>
       <div className="min-w-0 flex-1"><Field label="단지명 또는 주소 (2자 이상)" value={query} maxLength={200} disabled={busy} onChange={e=>setQuery(e.target.value)}/></div>
       <Button type="submit" disabled={busy||result.loading||query.trim().length<2}>검색</Button>
     </form>

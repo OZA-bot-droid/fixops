@@ -228,7 +228,7 @@ export default function ResidentEnrollmentPage() {
             <Card className="grid gap-4 p-6">
               <h2 className="font-bold">거주 단지 검색</h2>
               <form
-                className="flex items-end gap-3"
+                className="fixops-search-row flex items-end gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   setSearch({ q: query.trim(), page: 0 });

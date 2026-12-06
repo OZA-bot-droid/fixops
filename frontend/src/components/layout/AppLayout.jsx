@@ -100,8 +100,8 @@ function LayoutContent() {
         signOut={signOut}
         signingOut={signingOut}
       />
-      <div className="lg:pl-[244px]">
-        <header className="relative z-10 flex min-h-[87px] flex-col gap-3 border-b border-fixops-border bg-white px-5 py-3 lg:px-11 xl:flex-row xl:items-center xl:justify-between">
+      <div className="fixops-layout-content lg:pl-[244px]">
+        <header className="fixops-layout-header relative z-10 flex min-h-[87px] flex-col gap-3 border-b border-fixops-border bg-white px-5 py-3 lg:px-11 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 items-center justify-between gap-2 pl-11 lg:pl-0">
             <p className="min-w-0 break-words text-sm text-fixops-muted">
               FixOps <span className="mx-2">/</span> {title}
@@ -124,7 +124,7 @@ function LayoutContent() {
             </span>
           </div>
         </header>
-        <main className="mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
+        <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
           <Outlet
             key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
           />
@@ -135,9 +135,9 @@ function LayoutContent() {
 }
 export function PageHeader({ title, description, action }) {
   return (
-    <div className="mb-9 flex flex-wrap items-start justify-between gap-3">
+    <div className="fixops-page-heading mb-9 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-[27px] font-bold leading-tight">{title}</h1>
+        <h1 className="fixops-page-title text-[27px] font-bold leading-tight">{title}</h1>
         {description && (
           <p className="mt-3 text-[13px] text-fixops-muted">{description}</p>
         )}
