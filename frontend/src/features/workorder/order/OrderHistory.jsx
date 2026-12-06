@@ -5,8 +5,15 @@ import { QueryState } from "../components/QueryState";
 import { Table } from "../components/Table";
 import { State } from "../components/State";
 import { memberName } from "../utils/displayNames";
+import { useState } from "react";
+import { Button } from "../../../components/ui";
+import { sameId } from "../utils/ids";
+import { Pager } from "../components/Pager";
+
+const SCHEDULE_PAGE_SIZE = 5;
 
 export function OrderHistory({ id, tab, ctx, goBooking }) {
+  const [page, setPage] = useState(0);
   const q = useQuery(`${id}:${tab}`, (signal) =>
     tab === "history"
       ? orders.history(id, signal)
@@ -63,25 +70,58 @@ export function OrderHistory({ id, tab, ctx, goBooking }) {
               (r) => r.technicianName || memberName(ctx, r.technicianId),
             ],
 
-            ["상태", (r) => <State value={r.status} />],
+            [
+              "상세",
+              (r) =>
+                ctx.role === "ADMIN" ||
+                (ctx.actor != null && sameId(r.technicianId, ctx.actor)) ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() => goBooking({ scheduleId: r.id })}
+                  >
+                    보기 →
+                  </Button>
+                ) : (
+                  <span className="text-fixops-muted">조회 권한 없음</span>
+                ),
+            ],
           ];
 
   return (
     <QueryState query={q}>
-      {(rows) => (
-        <Table
-          rows={rows ?? []}
-          columns={columns}
-          onOpen={
-            tab === "schedules"
-              ? (r) =>
-                  goBooking({
-                    scheduleId: r.id,
-                  })
-              : undefined
-          }
-        />
-      )}
+      {(rows) => {
+        const items = rows ?? [];
+
+        const isSchedule = tab === "schedules";
+
+        const totalPages = Math.ceil(items.length / SCHEDULE_PAGE_SIZE);
+
+        const currentPage = Math.min(page, Math.max(0, totalPages - 1));
+
+        const visibleRows = isSchedule
+          ? items.slice(
+              currentPage * SCHEDULE_PAGE_SIZE,
+              (currentPage + 1) * SCHEDULE_PAGE_SIZE,
+            )
+          : items;
+
+        return (
+          <>
+            <Table rows={visibleRows} columns={columns} />
+
+            {isSchedule && items.length > 0 && (
+              <Pager
+                data={{
+                  totalElements: items.length,
+                  totalPages,
+                }}
+                page={currentPage}
+                setPage={setPage}
+              />
+            )}
+          </>
+        );
+      }}
     </QueryState>
   );
 }

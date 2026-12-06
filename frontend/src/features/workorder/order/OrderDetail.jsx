@@ -17,6 +17,7 @@ import { RecordForm } from "../components/RecordForm";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
 import { assetName } from "../utils/assets";
 import { canBookOrder } from "../utils/bookingPermissions";
+import { OrderBookingState } from "../components/OrderBookingState";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -103,6 +104,28 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                         }[w.bookingOwnerRole] || "미설정",
                       ],
 
+                      [
+                        "방문 예약 상태",
+                        <OrderBookingState summary={w.bookingSummary} />,
+                      ],
+
+                      [
+                        [
+                          "CANCELLED",
+                          "REJECTED",
+                          "EXPIRED",
+                          "COMPLETED",
+                        ].includes(w.bookingSummary?.state)
+                          ? "최근 방문 일정"
+                          : "방문 일정",
+
+                        w.bookingSummary?.startAt && w.bookingSummary?.endAt
+                          ? `${formatDate(w.bookingSummary.startAt)} ~ ${formatDate(
+                              w.bookingSummary.endAt,
+                            )}`
+                          : "미등록",
+                      ],
+
                       isAdmin
                         ? ["설비 이름", assetName(ctx, w.assetId)]
                         : ["설비 ID", w.assetId],
@@ -126,13 +149,27 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       ["수정일", formatDate(w.updatedAt)],
                     ]}
                   />
+
+                  {/* 신규 예약 종료 안내 */}
+                  {isAdmin &&
+                    w.status === "ASSIGNED" &&
+                    w.bookingSummary?.required === true &&
+                    ["CANCELLED", "REJECTED", "EXPIRED"].includes(
+                      w.bookingSummary?.state,
+                    ) && (
+                      <Alert>
+                        기존 방문 예약이 종료되었습니다. 새 방문 예약을 확정해야
+                        작업을 시작할 수 있습니다.
+                      </Alert>
+                    )}
+
                   <p className="whitespace-pre-wrap break-words text-sm">
                     {w.description || "내용 없음"}
                   </p>
                 </>
               ) : (
                 <OrderHistory
-                  key={tab}
+                  key={`${id}:${tab}`}
                   id={id}
                   tab={tab}
                   ctx={ctx}

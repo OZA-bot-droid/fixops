@@ -149,9 +149,8 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 </div>
               </Card>
               {mine && (
-                <Card className="grid gap-4 p-6">
-                  <h3 className="font-bold">방문 예약</h3>
-                  <ReportBooking item={r} goBooking={goBooking} />
+                <Card className="grid gap-3 p-6">
+                  <ReportBooking key={r.id} item={r} goBooking={goBooking} />
                 </Card>
               )}
               {["editReport", "convert"].includes(action) && (
