@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
+import DirectResidentReviewPanel from "./DirectResidentReviewPanel";
+
 import { pendingResidentEnrollments, decideResident } from "./residentApi";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Modal, StatusBadge } from "../../components/ui";
@@ -241,10 +243,10 @@ export default function ResidentReviewPage() {
       ) : (
         <>
           <p className="mb-4 font-semibold">{complex.display_name}</p>
-          <ReviewList
+          <div className="grid gap-5"><ReviewList
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}
-          />
+          /><DirectResidentReviewPanel key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} /></div>
         </>
       )}
     </>

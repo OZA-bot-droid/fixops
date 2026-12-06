@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
+import DirectResidentApplicationPanel from "./DirectResidentApplicationPanel";
 import { getGeneration } from "../../api/authSession";
 import {
   searchResidentComplexes,
@@ -219,6 +220,7 @@ export default function ResidentEnrollmentPage() {
         }
       />
       <div className="grid gap-5">
+      <DirectResidentApplicationPanel />
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
         {!challenge ? (

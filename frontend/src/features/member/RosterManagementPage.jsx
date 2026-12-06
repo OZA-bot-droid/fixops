@@ -490,7 +490,7 @@ export default function RosterManagementPage() {
               입주자 등록 코드 관리
             </LinkButton>
           </div>
-          <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} complexId={activeComplexId} />
+          <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}
