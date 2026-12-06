@@ -1,10 +1,11 @@
+import ResidentExitPanel from "./ResidentExitPanel";
 import { useEffect, useRef, useState } from "react";
 import api, { unwrap } from "../../api/client";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal, StatusBadge } from "../../components/ui";
 const base = "/resident-enrollments/direct/review";
 const SIZE = 20;
-export default function DirectResidentReviewPanel({ organizationId, complexId }) {
+function DirectResidentReviewPanel({ organizationId, complexId }) {
   const [page,setPage] = useState(0), [revision,setRevision] = useState(0);
   const [result,setResult] = useState({items:[],loading:true,error:""});
   const [selected,setSelected] = useState(null), [name,setName] = useState(""), [contact,setContact] = useState("");
@@ -47,4 +48,12 @@ export default function DirectResidentReviewPanel({ organizationId, complexId })
       {selected&&<div className="grid gap-3"><p>{selected.item.display_name} · {selected.item.building_no} / {selected.item.unit_no}</p>{selected.approve?<><Alert>확인된 실제 성명과 연락처로 명부를 신규 생성합니다. 기존 명부와 중복되면 승인되지 않습니다.</Alert><Field label="확인된 성명" value={name} maxLength={100} disabled={busy} onChange={e=>setName(e.target.value)}/><Field label="확인된 연락처" type="tel" value={contact} maxLength={30} disabled={busy} onChange={e=>setContact(e.target.value)}/><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>신청자 본인 및 해당 세대 실제 거주 사실을 확인했습니다.</label></>:<Alert>신청만 반려하며 기존 명부와 접근 권한은 변경하지 않습니다.</Alert>}{error&&<Alert tone="error">{error}</Alert>}</div>}
     </Modal>
   </Card>;
+}
+
+export default function DirectResidentReviewAndExit({ organizationId, complexId }) {
+  const scopeKey = `${organizationId}:${complexId}`;
+  return <div className="grid gap-5">
+    <DirectResidentReviewPanel key={`review:${scopeKey}`} organizationId={organizationId} complexId={complexId} />
+    <ResidentExitPanel key={`exit:${scopeKey}`} organizationId={organizationId} complexId={complexId} />
+  </div>;
 }
