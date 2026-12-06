@@ -70,7 +70,7 @@ public class DirectResidentReviewService {
             String building=(String)row.get("building_no"),unit=(String)row.get("unit_no");
             long location=num(row,"location_id");
             if(asset.resolve(org,complex,building,unit).filter(x->x==location).isEmpty())throw conflict();
-            // Create a roster only at approval; never overwrite existing entries (including moved-out entries).
+            // Reuse only an exact, unclaimed active entry; never overwrite identity or revive moved-out rows.
             crypto.requireConfigured();
             db.update("insert into resident_rosters(complex_id,organization_id) values (?,?) on conflict(complex_id,organization_id) do nothing",complex,org);
             var rosters=db.queryForList("select id from resident_rosters where complex_id=? and organization_id=? and status='ACTIVE' for update",complex,org);
@@ -81,8 +81,29 @@ public class DirectResidentReviewService {
                 insert into roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status,location_id)
                 values (?,?,?,?,?,?,'ACTIVE',?) on conflict(roster_id,building_no,unit_no,contact_lookup_hmac) do nothing returning id
                 """,roster,building,unit,name.strip(),crypto.encrypt(roster,normalized),lookup,location);
-            if(entries.size()!=1)throw conflict();
-            long entry=num(entries.getFirst(),"id");
+            long entry;
+            if(entries.size()==1){
+                entry=num(entries.getFirst(),"id");
+            }else{
+                var matches=db.queryForList("""
+                    select id,name,status,location_id from roster_entries
+                    where roster_id=? and building_no=? and unit_no=? and contact_lookup_hmac=? for update
+                    """,roster,building,unit,lookup);
+                if(matches.size()!=1)throw conflict();
+                var existing=matches.getFirst();
+                if(!"ACTIVE".equals(existing.get("status"))||!name.strip().equals(existing.get("name"))
+                    ||(existing.get("location_id")!=null&&num(existing,"location_id")!=location))throw conflict();
+                entry=num(existing,"id");
+                // Historical links and live credentials require explicit administrator resolution.
+                if(exists("select exists(select 1 from resident_units where roster_entry_id=?)",entry))throw conflict();
+                if(exists("select exists(select 1 from resident_registration_codes where roster_entry_id=? and consumed_at is null and revoked_at is null and expires_at>now())",entry))throw conflict();
+                if(exists("""
+                    select exists(select 1 from resident_enrollments e where e.roster_id=? and e.building_no=? and e.unit_no=? and e.contact_lookup_hmac=?
+                    and (e.status='PENDING_REVIEW' or (e.status='PENDING_VERIFICATION' and exists(select 1 from verification_challenges v where v.id=e.challenge_id and v.expires_at>now() and v.consumed_at is null and v.attempts<5))))
+                    """,roster,building,unit,lookup))throw conflict();
+                db.update("update roster_entries set location_id=? where id=?",location,entry);
+                db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,after_state) values (?,'DIRECT_RESIDENT_REUSE','roster_entry',?,?,'ACTIVE')",actor,Long.toString(entry),org);
+            }
             db.update("update resident_rosters set version=version+1 where id=?",roster);
             if(memberships.isEmpty())db.update("insert into organization_members(organization_id,member_id,role,status) values (?,?,'USER','ACTIVE')",org,member);
             long membership=db.queryForObject("select id from organization_members where organization_id=? and member_id=?",Long.class,org,member);

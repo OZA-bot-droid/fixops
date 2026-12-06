@@ -237,6 +237,14 @@ public class ResidentEnrollmentService {
         db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) values (?,?,'RESIDENT','ACTIVE') on conflict(organization_member_id,complex_id) do update set access_scope='RESIDENT',status='ACTIVE'",membershipId,complex);
         db.update("update resident_enrollments set status='APPROVED',reviewed_by=?,reviewed_at=now() where id=?",actor,id);
         audit(actor,org,id,"RESIDENT_APPROVE","PENDING_REVIEW","APPROVED");
+        // A successful legacy enrollment supersedes pending direct requests in this exact scope.
+        db.update("""
+            with closed as (
+                update direct_resident_applications set status='REJECTED',reviewed_by=?,reviewed_at=now()
+                where member_id=? and organization_id=? and complex_id=? and status='PENDING_REVIEW' returning id
+            ) insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state)
+            select ?,'DIRECT_RESIDENT_SUPERSEDED','direct_resident_application',id::text,?,'PENDING_REVIEW','REJECTED' from closed
+            """,actor,member,org,complex,actor,org);
         auth.revokeMemberSessions(member);
         return true;
     }
