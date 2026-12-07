@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, StatusBadge } from "../../components/ui";
+import { Alert, Button, Card, Modal, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { createAsset, listAssets, updateAsset } from "./assetApi";
 import { locationPathMap } from "./locationRules";
@@ -37,12 +37,12 @@ function AssetWorkHistory({ organizationId, complexId, asset, role }) {
 
   if (!allowed) return <p className="text-sm text-fixops-muted">작업 이력은 관리자 또는 현장 기술자 권한으로 확인할 수 있습니다.</p>;
   const totalPages = data?.totalPages ?? 0;
-  const orders = data?.content ?? [];
+  const workOrderRows = data?.content ?? [];
   return <div className="grid gap-4">
     {loading ? <p role="status" className="py-6 text-sm text-fixops-muted">전체 작업 이력을 불러오는 중…</p>
       : error ? <Alert tone="error">작업 이력을 불러오지 못했습니다. {error}</Alert>
-        : orders.length === 0 ? <p className="py-6 text-sm text-fixops-muted">연결된 작업 이력이 없습니다.</p>
-          : <ol className="relative ml-2 grid gap-0 border-l border-fixops-border">{orders.map(order => (
+      : workOrderRows.length === 0 ? <p className="py-6 text-sm text-fixops-muted">연결된 작업 이력이 없습니다.</p>
+        : <ol className="relative ml-2 grid gap-0 border-l border-fixops-border">{workOrderRows.map(order => (
             <li key={order.id} className="relative grid gap-2 pb-6 pl-6 last:pb-0">
               <span aria-hidden="true" className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-fixops-primary bg-white" />
               <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{order.title || `작업지시 #${order.id}`}</h4><span className="rounded-full bg-fixops-background px-3 py-1 text-xs font-semibold">{labels[order.status] || order.status || "상태 확인 중"}</span></div>
@@ -110,36 +110,23 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
       )}
       <Card className="grid content-start gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {selectedAsset ? <div className="flex items-center gap-3">
-            <Button variant="secondary" onClick={() => setSelectedAsset(null)}>← 설비 목록</Button>
-            <div><h2 className="font-bold">{selectedAsset.name}</h2><p className="mt-1 text-sm text-fixops-muted">설비 상세 및 전체 작업 이력</p></div>
-          </div> : <div>
+          <div>
             <h2 className="font-bold">설비 목록</h2>
             {!loading && !error && <p className="mt-1 text-sm text-fixops-muted">총 {assets.length}개 · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}
-          </div>}
+          </div>
           <div className="flex gap-2">
-            {!selectedAsset && <Button
+            <Button
               variant="secondary"
               disabled={loading}
               onClick={() => { setNotice(""); setRevision(value => value + 1); }}
-            >새로고침</Button>}
-            {writable && (selectedAsset ? <Button onClick={() => { setNotice(""); setForm({ asset: selectedAsset }); }}>설비 수정</Button> : <Button
+            >새로고침</Button>
+            {writable && <Button
               disabled={locationsLoading || !!locationsError || !hasActiveLocation}
               onClick={() => { setNotice(""); setForm({ asset: null }); }}
-            >설비 등록</Button>)}
+            >설비 등록</Button>}
           </div>
         </div>
 
-        {selectedAsset ? <div className="grid gap-6 pt-2 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
-          <dl className="grid content-start grid-cols-[96px_1fr] gap-3 text-sm">
-            <dt className="text-fixops-muted">설비코드</dt><dd className="break-all font-medium">{selectedAsset.assetCode || "—"}</dd>
-            <dt className="text-fixops-muted">카테고리</dt><dd>{selectedAsset.categoryName || "미분류"}</dd>
-            <dt className="text-fixops-muted">설치 위치</dt><dd>{locationPaths.get(String(selectedAsset.locationId)) || `위치 #${selectedAsset.locationId}`}</dd>
-            <dt className="text-fixops-muted">상태</dt><dd><StatusBadge status={selectedAsset.status} /></dd>
-            <dt className="text-fixops-muted">설명</dt><dd className="whitespace-pre-wrap">{selectedAsset.description || "등록된 설명이 없습니다."}</dd>
-          </dl>
-          <div className="grid content-start gap-4"><div><h3 className="font-bold">전체 작업 이력</h3><p className="mt-1 text-sm text-fixops-muted">최신순으로 표시하며, 페이지를 이동해 이전 내역을 확인할 수 있습니다.</p></div><AssetWorkHistory organizationId={organizationId} complexId={complexId} asset={selectedAsset} role={role} /></div>
-        </div> : <>
         {loading && <p role="status">설비 목록 조회 중…</p>}
         {error && <Alert tone="error">{error}</Alert>}
         {!loading && !error && assets.length === 0 && <p className="py-10 text-center text-sm text-fixops-muted">등록된 설비가 없습니다.</p>}
@@ -166,10 +153,10 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
                     </td>
                     <td className="px-4 py-3">{asset.categoryName || "—"}</td>
                     <td className="px-4 py-3">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td>
-                    <td className="px-4 py-3"><StatusBadge status={asset.status} /></td>
-                    {writable && <td className="px-4 py-3"><Button
+                    <td className="whitespace-nowrap px-4 py-3"><StatusBadge status={asset.status} /></td>
+                    {writable && <td className="whitespace-nowrap px-4 py-3"><Button
                       variant="secondary"
-                      className="min-h-9 px-3"
+                      className="min-h-9 whitespace-nowrap px-3"
                       onClick={event => { event.stopPropagation(); setNotice(""); setForm({ asset }); }}
                     >수정</Button></td>}
                   </tr>
@@ -178,8 +165,20 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
             </table>
           </div>
         )}
-        </>}
       </Card>
+      {selectedAsset && <Modal open onClose={() => setSelectedAsset(null)} title={selectedAsset.name} description="설비 상세 정보와 전체 작업 이력입니다.">
+        <div className="grid max-h-[65vh] gap-6 overflow-y-auto pr-1 sm:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
+          <dl className="grid content-start grid-cols-[88px_1fr] gap-3 text-sm">
+            <dt className="text-fixops-muted">설비코드</dt><dd className="break-all font-medium">{selectedAsset.assetCode || "—"}</dd>
+            <dt className="text-fixops-muted">카테고리</dt><dd>{selectedAsset.categoryName || "미분류"}</dd>
+            <dt className="text-fixops-muted">설치 위치</dt><dd>{locationPaths.get(String(selectedAsset.locationId)) || `위치 #${selectedAsset.locationId}`}</dd>
+            <dt className="text-fixops-muted">상태</dt><dd><StatusBadge status={selectedAsset.status} /></dd>
+            <dt className="text-fixops-muted">설명</dt><dd className="whitespace-pre-wrap">{selectedAsset.description || "등록된 설명이 없습니다."}</dd>
+          </dl>
+          <div className="grid content-start gap-4"><div><h3 className="font-bold">전체 작업 이력</h3><p className="mt-1 text-sm text-fixops-muted">최신순으로 표시하며, 페이지를 이동해 이전 내역을 확인할 수 있습니다.</p></div><AssetWorkHistory organizationId={organizationId} complexId={complexId} asset={selectedAsset} role={role} /></div>
+        </div>
+        <div className="flex justify-end"><Button onClick={() => { if (writable) setForm({ asset: selectedAsset }); setSelectedAsset(null); }}> {writable ? "설비 수정" : "닫기"}</Button></div>
+      </Modal>}
       {form && writable && <AssetFormModal
         organizationId={organizationId}
         complexId={complexId}
