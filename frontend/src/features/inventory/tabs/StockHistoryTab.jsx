@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Card } from "../../../components/ui";
-import { getPart, listMovementsPage } from "../inventoryApi";
+import { dateRangeToInstants, getPart, listMovementsPage } from "../inventoryApi";
 import { Delta, MovementBadge, Pagination, Pills, Table, formatTime } from "../inventoryUi";
 import PartHistoryPanel from "./PartHistoryPanel";
 import MovementCsvButton from "./MovementCsvButton";
@@ -12,7 +12,9 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  *   한 쪽 20건, 아래 쪽 번호로 넘긴다. 검색(q)도 서버가 거른다 (2026-11-30)
  *   부품명을 누르면 목록 자리가 그 부품의 상세 변동 이력(PartHistoryPanel, 부품재고목록과 같은 화면)으로 바뀐다.
  *   [← 목록으로] 를 누르면 보던 검색·구분·쪽 그대로 돌아온다
- *   [CSV 내려받기] (2026-12-03): 지금 고른 구분·검색 조건의 이력 전부(모든 쪽)를 엑셀에서 열리는 CSV 로 받는다
+ *   [CSV 내려받기] (2026-12-03): 지금 고른 구분·검색·기간 조건의 이력 전부(모든 쪽)를 엑셀에서 열리는 CSV 로 받는다
+ *   기간 (2026-12-07): 시작일·종료일을 고르면 서버가 그 기간 기록만 준다 (쪽 번호·건수·CSV 모두 기간 기준).
+ *     한쪽만 골라도 된다. 종료일은 그날 하루 전체 포함. "변동 후 재고" 는 기간 앞의 기록까지 반영된 그 시점 재고
  *   목록 (2026-12-07): PC·태블릿(768px 이상)은 지금처럼 표.
  *                      화면이 좁을 때(768px 미만)만 한 줄에 일시 · 부품명만 보이고, 줄을 누르면
  *                      구분 · 변동 · 변동 후 재고 · 작업지시 · 처리자 · 메모가 펼쳐진다.
@@ -22,8 +24,13 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 export default function StockHistoryTab() {
   const [type, setType] = useState("ALL");
   const [q, setQ] = useState("");
-  const [page, setPage, fixEmpty] = usePage(`${type}|${q}`);   // 구분·검색을 바꾸면 1쪽부터
-  const { loading, error, data, reload } = useLoad((signal) => listMovementsPage({ type, q, page, size: PAGE_SIZE }, signal), [type, q, page]);
+  const [fromDate, setFromDate] = useState("");   // 기간 시작일 "2026-12-01" (빈 값 = 처음부터)
+  const [toDate, setToDate] = useState("");       // 기간 종료일 (빈 값 = 지금까지)
+  const range = dateRangeToInstants(fromDate, toDate);
+  const period = fromDate || toDate ? `${fromDate || "처음"}~${toDate || "오늘"}` : "";
+  const [page, setPage, fixEmpty] = usePage(`${type}|${q}|${fromDate}|${toDate}`);   // 구분·검색·기간을 바꾸면 1쪽부터
+  const { loading, error, data, reload } = useLoad((signal) => listMovementsPage({ type, q, ...range, page, size: PAGE_SIZE }, signal),
+    [type, q, fromDate, toDate, page]);
   useEffect(() => fixEmpty(data), [data, fixEmpty]);
   const [selectedId, setSelectedId] = useState(null);   // 상세 이력을 볼 부품 번호
   // 원장 한 줄에는 부품 번호·이름만 있어서, 상세 화면에 필요한 부품 정보(수량·안전 재고·사진 등)를 따로 받는다
@@ -58,7 +65,30 @@ export default function StockHistoryTab() {
             options={[{ value: "ALL", label: "전체" }, { value: "RECEIPT", label: "입고" }, { value: "USAGE", label: "사용" }, { value: "STOCK_RETURN", label: "반납" }, { value: "ADJUSTMENT", label: "조정" }]} />
           {/* 지금 조건(구분·검색)의 이력 전부를 CSV 로. 0건이면 누를 수 없다 */}
           {/* 지금 조건(구분·검색)의 이력 전부를 CSV 로. 모양은 옆 버튼과 같게 */}
-          <MovementCsvButton type={type} q={q} total={data?.total} disabled={!data} onError={setExportError} className="sm:ml-auto" />
+          <MovementCsvButton type={type} q={q} {...range} period={period} total={data?.total} disabled={!data} onError={setExportError} className="sm:ml-auto" />
+        </div>
+        {/* 기간: 시작일 ~ 종료일 (2026-12-07) */}
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-[12px] font-semibold text-fixops-muted">
+            시작일
+            <input type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)}
+              className="h-10 rounded-[9px] bg-fixops-background px-3 text-[13px] text-fixops-text outline-none focus:ring-2 focus:ring-blue-100" />
+          </label>
+          <span className="pb-2 text-fixops-muted">~</span>
+          <label className="grid gap-1 text-[12px] font-semibold text-fixops-muted">
+            종료일
+            <input type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)}
+              className="h-10 rounded-[9px] bg-fixops-background px-3 text-[13px] text-fixops-text outline-none focus:ring-2 focus:ring-blue-100" />
+          </label>
+          {/* 자주 쓰는 기간 */}
+          {[["오늘", 0], ["최근 7일", 6], ["최근 30일", 29]].map(([label, days]) => (
+            <button key={label} type="button" onClick={() => { const t = localYmd(0); setFromDate(localYmd(days)); setToDate(t); }}
+              className="h-10 rounded-full bg-fixops-background px-4 text-[12px] font-semibold text-fixops-muted hover:text-fixops-text">{label}</button>
+          ))}
+          {(fromDate || toDate) && (
+            <button type="button" onClick={() => { setFromDate(""); setToDate(""); }}
+              className="h-10 px-2 text-[12px] font-semibold text-fixops-primary hover:underline">기간 지우기</button>
+          )}
         </div>
         {exportError && <div className="mt-3"><Alert tone="error">{exportError}</Alert></div>}
       </Card>
@@ -154,4 +184,11 @@ function MovementFoldList({ items, openIds, setOpenIds, onOpenPart }) {
       </ul>
     </div>
   );
+}
+
+/** 오늘에서 days 일 전 날짜 "2026-12-07" (내 컴퓨터 기준) */
+function localYmd(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

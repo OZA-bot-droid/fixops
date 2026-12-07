@@ -169,9 +169,23 @@ export async function listMovements({ type = "ALL", q = "", partId } = {}, signa
 }
 
 /** 쪽 나누기 버전: { items, total } */
-export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0, size = 20 } = {}, signal) {
+/**
+ * 날짜 칸 값("2026-12-07", 내 컴퓨터 기준)을 서버에 보낼 기간으로 (2026-12-07)
+ *   from: 시작일 0시 (포함), to: 종료일 "다음 날" 0시 (미포함) → 종료일 하루 전체가 들어간다
+ */
+export function dateRangeToInstants(fromDate, toDate) {
+  const start = (ymd) => new Date(`${ymd}T00:00:00`);
+  const next = (ymd) => { const d = start(ymd); d.setDate(d.getDate() + 1); return d; };
+  return {
+    from: fromDate ? start(fromDate).toISOString() : undefined,
+    to: toDate ? next(toDate).toISOString() : undefined,
+  };
+}
+
+/** from·to: 기간 (ISO 시각, dateRangeToInstants 로 만든다). 없으면 전체 */
+export async function listMovementsPage({ type = "ALL", q = "", partId, from, to, page = 0, size = 20 } = {}, signal) {
   const res = unwrap(await api.get("/inventory/movements", {
-    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, page, size }), signal,
+    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, from, to, page, size }), signal,
   }));
   return {
     total: res.totalElements,
@@ -189,11 +203,11 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0
  *   서버는 한 번에 100건까지라 100건씩 차례로 받는다. 너무 많으면(max) 거기서 멈추고 잘렸다고 알려 준다.
  *   onProgress(받은 수, 전체 수): 화면에 "내려받는 중 120/350" 을 보여 주기 위해
  */
-export async function listAllMovements({ type = "ALL", q = "", partId } = {}, { max = 10000, onProgress, signal } = {}) {
+export async function listAllMovements({ type = "ALL", q = "", partId, from, to } = {}, { max = 10000, onProgress, signal } = {}) {
   const items = [];
   let total = 0;
   for (let page = 0; ; page += 1) {
-    const res = await listMovementsPage({ type, q, partId, page, size: 100 }, signal);
+    const res = await listMovementsPage({ type, q, partId, from, to, page, size: 100 }, signal);
     total = res.total;
     items.push(...res.items);
     onProgress?.(items.length, total);

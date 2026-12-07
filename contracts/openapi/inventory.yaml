@@ -103,6 +103,7 @@ info:
       - 부품 요청 입고 수량: 승인된 요청으로 입고할 때 수량은 요청과 달라도 된다 (실제 들어온 수량을 원장에 남긴다).
         요청 응답에 receivedQuantity(실제 입고 수량) 추가. 화면은 "입고 완료 · 8개 (요청 10개)" 로 보여 준다.
         한 요청에는 입고 한 번만 연결한다 (나눠서 들어오는 경우는 지원하지 않음, 두 번째 연결은 409).
+      - 재고 변동 이력 기간 조회: GET /inventory/movements 에 from(포함)·to(미포함) 추가. 쪽·건수·CSV 모두 기간 기준.
       - 승인 취소: 승인했지만 입고 전인 일반 부품 요청은 반려 API 로 취소할 수 있다 (DB 변경 없음).
         상태 REJECTED + 사유 앞 "승인 취소: ". 입고와 승인 취소가 동시에 오면 행 잠금으로 둘 중 하나만 된다.
 
@@ -840,6 +841,18 @@ paths:
           in: query
           description: SKU 나 부품명 검색 (대소문자 무시, 2026-11-30 추가)
           schema: { type: string, maxLength: 100 }
+        - name: from
+          in: query
+          description: |
+            이 시각 이후 기록만 (포함, 2026-12-07). ISO-8601 시각 (예: 2026-11-30T15:00:00Z, 2026-12-01T00:00:00+09:00).
+            화면은 시작일 0시(사용자 시간대)를 보낸다. 형식이 틀리거나 from >= to 이면 400.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: |
+            이 시각 이전 기록만 (미포함, 2026-12-07). 화면은 종료일 "다음 날" 0시를 보내서 종료일 하루 전체가 들어간다.
+            balanceAfter(그 시점 재고)는 기간 앞의 기록까지 반영해 계산한다.
+          schema: { type: string, format: date-time }
       responses:
         '200':
           description: 조회 성공

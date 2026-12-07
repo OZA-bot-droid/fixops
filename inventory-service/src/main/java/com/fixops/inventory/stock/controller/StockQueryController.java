@@ -12,6 +12,8 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -47,6 +49,8 @@ public class StockQueryController {
      *                partId 없이 조직 전체 원장을 보려 하면 403
      * 예) GET /api/inventory/movements?partId=92&type=USAGE&page=0&size=20
      *     GET /api/inventory/movements?q=볼트   (SKU·부품명 검색, 2026-11-30: 화면 쪽 번호 때문에 서버에서 거름)
+     *     GET /api/inventory/movements?from=2026-11-30T15:00:00Z&to=2026-12-07T15:00:00Z   (기간, 2026-12-07)
+     *       from 포함 · to 미포함, ISO-8601 시각(UTC "Z" 또는 +09:00). 화면이 "시작일 0시 ~ 종료일 다음 날 0시" 로 보낸다
      */
     @GetMapping("/movements")
     public ApiResponse<PageResult<MovementResult>> movements(
@@ -56,6 +60,8 @@ public class StockQueryController {
             @RequestParam(required = false) @Positive Long partId,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) @Size(max = 100) String q,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
@@ -64,7 +70,8 @@ public class StockQueryController {
             throw new OrgAccessDeniedException();   // 기술자는 부품별 이력만
         }
 
-        return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, q, page, size));   // 200
+        return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, q,
+                parseInstant(from, "from"), parseInstant(to, "to"), page, size));   // 200
     }
 
     /**
@@ -85,5 +92,17 @@ public class StockQueryController {
         CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
 
         return ApiResponse.ok(queryService.usages(member.organizationId(), workOrderId, partId, page, size));   // 200
+    }
+
+    /** 기간 파라미터 읽기. 비었으면 null, 형식이 틀리면 400 (INVALID_INPUT) */
+    private static Instant parseInstant(String value, String name) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return java.time.OffsetDateTime.parse(value.trim()).toInstant();   // 2026-12-07T15:00:00Z, 2026-12-08T00:00:00+09:00
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(name + " 는 ISO-8601 시각이어야 합니다 (예: 2026-12-07T15:00:00Z).");
+        }
     }
 }
