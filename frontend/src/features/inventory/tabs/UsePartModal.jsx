@@ -1,13 +1,22 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Field } from "../../../components/ui";
-import { inventoryErrorMessage, newOperationKey, recordUsageBatch } from "../inventoryApi";
+import { useOrganization } from "../../member/OrganizationProvider";
+import { inventoryErrorMessage, listUsableWorkOrders, newOperationKey, recordUsageBatch } from "../inventoryApi";
 import { PartImage } from "../inventoryImages";
+import useLoad from "./useLoad";
+
+const WORK_ORDER_STATUS = { IN_PROGRESS: "진행 중", ASSIGNED: "배정됨" };
 
 /**
  * 부품 사용 등록 창 (Figma 36 "부품 사용 등록"). ADMIN·TECHNICIAN 공통.
  *
  * 여러 부품 한 번에 (2026-12-07, B안 + 서버 묶음 API)
- *   작업지시 번호는 한 번만 적고, [+ 부품 추가] 로 줄을 늘려 부품·수량을 여러 개 고른다 (최대 20줄).
+ *   작업지시는 한 번만 고르고, [+ 부품 추가] 로 줄을 늘려 부품·수량을 여러 개 고른다 (최대 20줄).
+ *
+ * 작업지시 고르기 (2026-12-07) — 번호를 직접 적는 대신, 등록된 작업지시 중 부품을 쓸 수 있는 것을 불러온다.
+ *   ✅ WorkOrder 목록 조회: 기술자는 GET /work-orders/my (나에게 배정된 것), 관리자는 GET /work-orders (조직 전체)
+ *   배정됨(ASSIGNED)·진행 중(IN_PROGRESS) 만 보여 준다 (부품 사용 허용 상태와 같음). 진행 중을 먼저.
+ *   목록을 못 불러오면 예전처럼 번호를 직접 적을 수 있다 (서버가 어차피 다시 확인한다).
  *   [사용 등록] 을 누르면 POST /inventory/usages/batch 로 한 번에 보낸다.
  *   서버는 한 트랜잭션으로 처리한다 → 한 부품이라도 재고가 모자라면 아무것도 차감하지 않는다.
  *   그때 서버가 알려 준 부품(details.partId)의 줄을 빨간 테두리로 표시한다.
@@ -38,6 +47,8 @@ const newRow = (partId = "") => {
 
 export default function UsePartModal({ open, onClose, parts, onDone, defaultPartId, items, onItemsChange }) {
   const [workOrderId, setWorkOrderId] = useState("");
+  const { activeRole } = useOrganization();
+  const workOrders = useLoad((signal) => listUsableWorkOrders({ mine: activeRole === "TECHNICIAN" }, signal), [activeRole]);
   const [rows, setRows] = useState(() => (items?.length
     ? items.map((it) => ({ ...newRow(it.partId), quantity: it.quantity ?? 1 }))
     : [newRow(defaultPartId ?? "")]));
@@ -89,7 +100,7 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     setError("");
     setErrorPartId(null);
     const wo = Number(workOrderId);
-    if (!wo) return setError("작업지시 번호를 입력해 주세요.");
+    if (!wo) return setError("작업지시를 골라 주세요.");
     const filled = rows.filter((r) => r.partId);
     if (filled.length === 0) return setError("사용할 부품을 1개 이상 골라 주세요.");
     for (const r of filled) {
@@ -136,8 +147,22 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
         {/* 내용: 길어지면 이 부분만 스크롤 */}
         <div className="mt-3 grid min-h-0 gap-4 overflow-y-auto border-t border-fixops-border px-5 py-4 sm:mt-5 sm:px-7 sm:py-5">
           {error && <Alert tone="error">{error}</Alert>}
-          <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={workOrderId}
-            onChange={(e) => setWorkOrderId(e.target.value)} />
+          {workOrders.error ? (
+            // 목록을 못 불러오면 번호를 직접 적는다
+            <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={workOrderId}
+              hint="작업지시 목록을 불러오지 못해 번호를 직접 입력합니다." onChange={(e) => setWorkOrderId(e.target.value)} />
+          ) : (
+            <Field label="작업지시" as="select" searchable value={workOrderId} disabled={workOrders.loading}
+              hint={!workOrders.loading && !(workOrders.data || []).length
+                ? (activeRole === "TECHNICIAN" ? "나에게 배정되었거나 진행 중인 작업지시가 없습니다." : "배정되었거나 진행 중인 작업지시가 없습니다.")
+                : undefined}
+              onChange={(e) => setWorkOrderId(e.target.value)}>
+              <option value="">{workOrders.loading ? "작업지시 불러오는 중…" : "작업지시를 선택하세요"}</option>
+              {(workOrders.data || []).map((w) => (
+                <option key={w.id} value={w.id}>WO-{w.id} · {w.title} ({WORK_ORDER_STATUS[w.status] || w.status})</option>
+              ))}
+            </Field>
+          )}
 
           <div className="grid gap-2">
             <div className="flex items-center justify-between">

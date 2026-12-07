@@ -1,5 +1,6 @@
 import api, { unwrap } from "../../api/client";
 import { getSnapshot } from "../../api/authSession";
+import { orders } from "../workorder/api/workOrderApi";
 
 /**
  * 부품·재고 API (inventory-service, Gateway 경유 /api/inventory/**)
@@ -87,6 +88,21 @@ export const currentMemberId = () => getSnapshot()?.user?.id ?? null;
 /** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 ASSIGNED·IN_PROGRESS 일 때만 (2026-12-07) */
 export async function recordUsage({ workOrderId, partId, quantity }, key) {
   return unwrap(await api.post("/inventory/usages", { workOrderId, partId, quantity, operationKey: key }, idem(key)));
+}
+
+/**
+ * 부품을 쓸 수 있는 작업지시 목록 (WorkOrder 서비스, 2026-12-07) — 부품 사용 등록 창의 작업지시 고르기
+ *   mine=true(기술자) → GET /work-orders/my (나에게 배정된 것), false(관리자) → GET /work-orders (조직 전체)
+ *   배정됨(ASSIGNED)·진행 중(IN_PROGRESS) 을 따로 물어 합친다 (서버가 상태를 하나씩만 거른다). 각각 최대 100건
+ *   진행 중을 먼저, 같은 상태 안에서는 최근 번호 먼저
+ */
+export async function listUsableWorkOrders({ mine }, signal) {
+  const order = { IN_PROGRESS: 0, ASSIGNED: 1 };
+  const pages = await Promise.all(["IN_PROGRESS", "ASSIGNED"].map((status) =>
+    orders.list(mine, withScope({ status, page: 0, size: 100 }), signal)));
+  return pages.flatMap((p) => p?.content ?? [])
+    .map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo }))
+    .sort((a, b) => order[a.status] - order[b.status] || b.id - a.id);
 }
 
 /**
