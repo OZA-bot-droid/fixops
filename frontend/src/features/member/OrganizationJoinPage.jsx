@@ -99,9 +99,7 @@ export default function OrganizationJoinPage() {
       <PageHeader
         title="조직 가입·초대 수락"
         description="활성 조직을 검색하고 가입을 신청하거나 초대 코드를 수락하세요."
-        action={
-          <LinkButton to="/member/applications">내 신청 내역</LinkButton>
-        }
+        action={<LinkButton to="/member/applications">내 신청 내역</LinkButton>}
       />
       {notice && (
         <div className="mb-4">

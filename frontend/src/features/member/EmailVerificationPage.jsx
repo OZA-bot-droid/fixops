@@ -151,7 +151,9 @@ export default function EmailVerificationPage() {
           </>
         )}
         {error && <Alert tone="error">{error}</Alert>}
-        <LinkButton to="/profile" variant="secondary">프로필로 돌아가기</LinkButton>
+        <LinkButton to="/profile" variant="secondary">
+          프로필로 돌아가기
+        </LinkButton>
       </Card>
     </>
   );

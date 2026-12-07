@@ -1,0 +1,25 @@
+// Opt-in task only; leaves the normal test task/source set unchanged.
+gradle.projectsEvaluated {
+    def p = gradle.rootProject
+    if (!p.plugins.hasPlugin('java') || !p.file('src/main/java/com/fixops/member/service/AuthConsistencyRepair.java').isFile()) {
+        throw new GradleException('Run against the v4.5.8.3 member-service project')
+    }
+    def src = p.sourceSets.create('authConsistencyIntegration')
+    src.java.srcDir(p.file('../scripts/auth-consistency-it/java'))
+    src.compileClasspath += p.sourceSets.main.output + p.sourceSets.test.compileClasspath
+    src.runtimeClasspath += src.output + p.sourceSets.main.output + p.sourceSets.test.runtimeClasspath
+    p.tasks.register('authConsistencyIntegrationTest', org.gradle.api.tasks.testing.Test) {
+        dependsOn p.tasks.named(src.classesTaskName)
+        testClassesDirs = src.output.classesDirs
+        classpath = src.runtimeClasspath
+        javaLauncher = p.javaToolchains.launcherFor { languageVersion = org.gradle.jvm.toolchain.JavaLanguageVersion.of(21) }
+        useJUnitPlatform()
+        maxParallelForks = 1
+        systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
+        outputs.upToDateWhen { false }
+        doFirst {
+            if (!System.getenv('FIXOPS_IT_NONCE')) throw new GradleException('Use run_auth_consistency_it.py; isolated guard required')
+        }
+        testLogging { events 'passed', 'failed', 'skipped' }
+    }
+}

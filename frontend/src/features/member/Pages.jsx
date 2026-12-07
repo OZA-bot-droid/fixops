@@ -1,3 +1,6 @@
+import SessionManagementPanel from "./SessionManagementPanel";
+import EmailFindForm from "./EmailFindForm";
+import MemberPhonePanel from "./MemberPhonePanel";
 import LinkButton from "../../components/ui/LinkButton";
 import {
   canApplyOrganization,
@@ -12,6 +15,7 @@ import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
+import PasswordResetForm from "./PasswordResetForm";
 import AccountEditFields from "./AccountEditFields";
 import { explainError as explain } from "../../api/errors";
 import {
@@ -154,6 +158,7 @@ export function LoginPage() {
           >
             비밀번호를 잊으셨나요?
           </Link>
+          <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
         </div>
       </form>
     </AuthShell>
@@ -255,16 +260,16 @@ export function SignupPage() {
     </AuthShell>
   );
 }
+export function EmailFindPage() {
+  return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;
+}
 export function PasswordResetPage() {
   return (
     <AuthShell
       title="비밀번호 재설정"
       description="계정 보안을 위해 인증 후 비밀번호를 변경할 수 있습니다."
     >
-      <Alert>
-        비밀번호 재설정 메일 발송 API가 아직 구현되지 않았습니다. 기능이 준비될
-        때까지 기존 비밀번호로 로그인해 주세요.
-      </Alert>
+      <PasswordResetForm />
       <Link
         to="/login"
         className="mt-8 inline-block text-sm font-semibold text-fixops-primary"
@@ -404,7 +409,12 @@ export function OrganizationApply() {
                     <StatusBadge status={x.status} />
                     {x.kind === "BUILDING" &&
                       x.status === "PENDING_APPROVAL" && (
-                        <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`} className="ml-3">단지 등록</LinkButton>
+                        <LinkButton
+                          to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
+                          className="ml-3"
+                        >
+                          단지 등록
+                        </LinkButton>
                       )}
                   </td>
                 </tr>
@@ -458,7 +468,9 @@ export function PlatformOrganizations() {
         title="조직 개설 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
         action={
-          <LinkButton to="/platform/complex-managements" variant="secondary">단지 관리권 심사</LinkButton>
+          <LinkButton to="/platform/complex-managements" variant="secondary">
+            단지 관리권 심사
+          </LinkButton>
         }
       />
       {error && (
@@ -640,7 +652,9 @@ export function ProfilePage() {
                 readOnly
               />
               {user?.emailVerified !== true && (
-                <LinkButton to="/email-verification" variant="primary">이메일 인증하기</LinkButton>
+                <LinkButton to="/email-verification" variant="primary">
+                  이메일 인증하기
+                </LinkButton>
               )}
               <Field
                 label="플랫폼 관리자"
@@ -658,6 +672,7 @@ export function ProfilePage() {
             </div>
           </Card>
 
+          <Card className="p-7"><MemberPhonePanel key={user?.id} user={user} /></Card>
           <MyOrganizationsCard />
           <Card className="p-7">
             <h2
@@ -669,6 +684,7 @@ export function ProfilePage() {
             </h2>
 
             <AccountEditFields key={user?.id} kind="password" user={user} />
+            <SessionManagementPanel />
             <div
               className="
               mt-6 grid gap-6
