@@ -1,3 +1,5 @@
+import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
+import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { getGeneration } from "../../api/authSession";
@@ -37,6 +39,7 @@ function DirectForm(){
   const [rawHistory,setHistory]=useState({items:[],loading:true,error:""});
   const history=rawHistory.page===historyPage&&rawHistory.revision===historyRevision?rawHistory:{items:[],loading:true,error:""};
   const pending=useRef(false),mounted=useRef(false);
+  const outcome=useMutationOutcome();
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!search)return;
@@ -72,7 +75,7 @@ function DirectForm(){
   const choose=item=>{if(pending.current)return;setComplex(item);setBuilding("");setUnit("");setDirectory({groups:[],loading:true,error:"",scope:null,revision:null});setRevision(v=>v+1);setError("");setNotice("");};
   const reloadUnits=()=>{setBuilding("");setUnit("");setRevision(v=>v+1);};
   async function submit(){
-    if(!payload||pending.current)return;
+    if(!payload||pending.current||outcome.isBlocked())return;
     const generation=getGeneration();pending.current=true;setBusy(true);setError("");setNotice("");
     try{
       const data=unwrap(await api.post(base,payload));
@@ -82,6 +85,7 @@ function DirectForm(){
     }catch(e){
       if(getGeneration()!==generation||!mounted.current)return;
       setConfirm(false);reloadHistory();
+      if(mutationOutcomeUnknown(e)){outcome.markUnknown();setError("");return;}
       if(errorCode(e)==="INVALID_STATE_TRANSITION"){
         setError("기존 신청 또는 세대 접근 권한이 있거나 세대 정보가 변경되었습니다. 신청 내역과 세대 정보를 확인해 주세요.");reloadUnits();
       } else setError(explainError(e)+" 신청 결과가 불명확하면 내 신청 내역을 먼저 확인해 주세요.");
@@ -110,10 +114,11 @@ function DirectForm(){
         <div className="grid gap-2"><span className="text-sm font-semibold">동</span><CustomSelect label="동" searchable required value={building} placeholder="동 선택" disabled={busy||!ready||groups.length<=1} options={groups.map(b=>({value:b.code,label:label(b.code,"동")}))} onValueChange={v=>{setBuilding(v);setUnit("");}}/></div>
         <div className="grid gap-2"><span className="text-sm font-semibold">호수</span><CustomSelect label="호수" searchable required value={unit} placeholder={building?"호수 선택":"동을 먼저 선택"} disabled={busy||!ready||!building} options={(groups.find(b=>b.code===building)?.units||[]).map(u=>({value:String(u.locationId),label:label(u.unitNo,"호")}))} onValueChange={setUnit}/></div>
       </div>
-      <Button disabled={!payload||busy} onClick={()=>setConfirm(true)}>관리자 심사 신청</Button>
+      <Button disabled={!payload||busy||outcome.blocked} onClick={()=>{if(!outcome.isBlocked()&&!pending.current)setConfirm(true);}}>관리자 심사 신청</Button>
     </div>}
+    <MutationOutcomeNotice outcome={outcome} busy={busy||history.loading} check="아래 내 직접 신청 내역에서 접수 여부를 확인해 주세요."/>
     {error&&<Alert tone="error">{error}</Alert>}{notice&&<Alert tone="success">{notice}</Alert>}
-    <Modal open={confirm&&!!payload} title="입주민 직접 신청" onClose={()=>{if(!pending.current)setConfirm(false);}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(false)}>취소</Button><Button disabled={busy||!payload} onClick={submit}>{busy?"접수 중…":"신청"}</Button></>}>
+    <Modal open={confirm&&!!payload} title="입주민 직접 신청" onClose={()=>{if(!pending.current)setConfirm(false);}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(false)}>취소</Button><Button disabled={busy||outcome.blocked||!payload} onClick={submit}>{busy?"접수 중…":"신청"}</Button></>}>
       <p className="text-sm">{complex?.display_name} · {label(building,"동")} {payload&&label(payload.unitNo,"호")}</p><p className="mt-3 text-sm">실제 거주 확인이 필요하며 승인 전에는 세대 권한을 사용할 수 없습니다.</p>
     </Modal>
     <div className="grid gap-3 border-t border-fixops-border pt-4">
