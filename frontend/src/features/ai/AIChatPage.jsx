@@ -18,7 +18,23 @@ import { createPortal } from "react-dom";
 import ConversationActionModal from "./ConversationActionModal";
 
 function getAIChatErrorMessage(error) {
-  const code = error?.response?.data?.error?.code;
+  const code = error?.code ?? error?.response?.data?.error?.code ?? error?.message;
+  const streamMessages = {
+    REQUEST_IN_PROGRESS: "기존 요청이 아직 처리 중입니다. 잠시 후 다시 시도해 주세요.",
+    IDEMPOTENCY_KEY_REUSE: "요청 키와 메시지가 일치하지 않습니다.",
+    CHAT_CONFLICT: "대화 상태가 변경되었습니다. 대화 내역을 확인해 주세요.",
+    STREAM_IDLE_TIMEOUT: "서버 응답이 지연되어 연결을 종료했습니다.",
+    STREAM_TOTAL_TIMEOUT: "응답 제한 시간을 초과했습니다.",
+    STREAM_INCOMPLETE: "답변 완료 전에 연결이 종료되었습니다.",
+    AI_TIMEOUT: "AI 응답 시간이 초과되었습니다.",
+    DEPENDENCY_UNAVAILABLE: "연결된 서비스를 일시적으로 사용할 수 없습니다.",
+    RATE_LIMITED: "요청 제한에 도달했습니다. 잠시 후 다시 시도해 주세요.",
+    ACCESS_DENIED: "대화에 접근할 권한이 없습니다.",
+    UNAUTHENTICATED: "인증이 만료되었습니다. 로그인 상태를 확인해 주세요.",
+    INVALID_REQUEST: "요청 내용을 확인해 주세요.",
+    RESOURCE_NOT_FOUND: "대화를 찾을 수 없습니다.",
+  };
+  if (Object.hasOwn(streamMessages, code)) return streamMessages[code];
 
   if (code === "AI_PROVIDER_UNAVAILABLE") {
     return "AI 응답 서비스를 일시적으로 사용할 수 없습니다.";
@@ -36,6 +52,11 @@ function getAIChatErrorMessage(error) {
 }
 
 export default function AIChatPage() {
+  const { activeOrganizationId, activeComplexId, activeRole } = useOrganization();
+  return <ScopedAIChatPage key={JSON.stringify([activeOrganizationId, activeComplexId, activeRole])} />;
+}
+
+function ScopedAIChatPage() {
   const {
     activeOrganizationId, // Header에서 선택한 조직 ID
     activeComplexId, // 선택한 단지 ID. 없으면 null
@@ -49,7 +70,23 @@ export default function AIChatPage() {
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
-  const [messages, setMessages] = useState([]);
+  const [historyMessages, setMessages] = useState([]);
+  const [requests, setRequests] = useState({});
+  const requestsRef = useRef({});
+  const activeKey = String(activeId ?? "draft");
+  const currentRequest = requests[activeKey];
+  const messages = currentRequest?.messages ?? historyMessages;
+  function updateRequest(key, update) {
+    const next = { ...requestsRef.current, [key]: update(requestsRef.current[key]) };
+    requestsRef.current = next;
+    setRequests(next);
+  }
+  function clearRequest(key) {
+    const next = { ...requestsRef.current };
+    delete next[key];
+    requestsRef.current = next;
+    setRequests(next);
+  }
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [message, setMessage] = useState("");
@@ -61,8 +98,9 @@ export default function AIChatPage() {
   const [chatAreaHeight, setChatAreaHeight] = useState(null);
   const [listScroll, setListScroll] = useState({ up: false, down: false });
   const [showBottomButton, setShowBottomButton] = useState(false);
-  const [streamContent, setStreamContent] = useState("");
-  const streamContentRef = useRef("");
+  const streamContent = currentRequest?.streamContent ?? "";
+  const statusText = currentRequest?.statusText ?? "AI가 응답을 생성하고 있습니다...";
+  const activeSending = currentRequest?.sending === true;
 
   const stickToBottomRef = useRef(true);
   const chatAreaRef = useRef(null);
@@ -70,10 +108,18 @@ export default function AIChatPage() {
   const conversationMenuRef = useRef(null);
   const messagesRef = useRef(null);
   const textareaRef = useRef(null);
+  const streamControllerRef = useRef(null);
+  useEffect(() => () => {
+    streamControllerRef.current?.abort(new Error("CHAT_SCOPE_CHANGED"));
+  }, []);
   const sendingRef = useRef(false); // 중복 요청 방지
   const managingRef = useRef(false); // 새 대화 생성 및 삭제의 중복 실행을 즉시 차단
   const skipInitialLoadRef = useRef(null); // 첫 메시지 전송으로 방금 생성된 대화방은 기존 메시지 조회를 생략해 임시 메시지가 사라지지 않도록 한다.
-  const retryRequestRef = useRef(null);
+  const activeIdRef = useRef(null);
+  function selectConversation(id) {
+    activeIdRef.current = id;
+    setActiveId(id);
+  }
 
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeId,
@@ -83,10 +129,9 @@ export default function AIChatPage() {
     let cancelled = false;
 
     async function loadHistory() {
-      retryRequestRef.current = null;
       setLoadingHistory(true);
       setConversations([]);
-      setActiveId(null);
+      selectConversation(null);
       setMessages([]);
 
       try {
@@ -98,7 +143,6 @@ export default function AIChatPage() {
         if (cancelled) return;
 
         setConversations(data);
-        setActiveId(data[0]?.id ?? null);
       } catch (err) {
         if (!cancelled) {
           setError(explainError(err));
@@ -112,7 +156,7 @@ export default function AIChatPage() {
       loadHistory();
     } else {
       setConversations([]);
-      setActiveId(null);
+      selectConversation(null);
       setMessages([]);
       setLoadingHistory(false);
     }
@@ -129,6 +173,11 @@ export default function AIChatPage() {
       return;
     }
 
+    const key = String(activeId);
+    if (requestsRef.current[key]?.sending || requestsRef.current[key]?.messages.some((item) => item.failed)) {
+      setLoadingMessages(false);
+      return;
+    }
     // 첫 메시지를 보내기 위해 방금 생성한 대화방이면
     // 서버 조회로 임시 사용자 메시지를 덮어쓰지 않는다.
     if (skipInitialLoadRef.current === activeId) {
@@ -153,6 +202,7 @@ export default function AIChatPage() {
 
         if (!controller.signal.aborted) {
           setMessages(detail.messages ?? []);
+          clearRequest(key);
         }
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -289,10 +339,10 @@ export default function AIChatPage() {
   }, [messages.length, sending, activeId]);
 
   useEffect(() => {
-    if (sending && stickToBottomRef.current) {
+    if (activeSending && stickToBottomRef.current) {
       scrollMessagesToBottom("instant");
     }
-  }, [streamContent, sending]);
+  }, [streamContent, activeSending]);
 
   function updateMessagesScroll() {
     const element = messagesRef.current;
@@ -379,11 +429,9 @@ export default function AIChatPage() {
 
   async function startNewChat() {
     if (
-      sending ||
       loadingHistory ||
       loadingMessages ||
       managingConversation ||
-      sendingRef.current ||
       managingRef.current
     )
       return;
@@ -397,8 +445,8 @@ export default function AIChatPage() {
 
     // 아직 DB에 저장된 대화방을 생성하지 않는다.
     // activeId === null 은 신규 대화 작성 상태를 뜻한다.
-    retryRequestRef.current = null;
-    setActiveId(null);
+    if (!sendingRef.current) clearRequest("draft");
+    selectConversation(null);
     setMessages([]);
     setMessage("");
     setError("");
@@ -470,9 +518,10 @@ export default function AIChatPage() {
       );
 
       setConversations(remaining);
+      clearRequest(String(conversationId));
 
       if (activeId === conversationId) {
-        setActiveId(remaining[0]?.id ?? null);
+        selectConversation(remaining[0]?.id ?? null);
         setMessages([]);
       }
     } finally {
@@ -483,8 +532,11 @@ export default function AIChatPage() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    return sendMessage(message);
+  }
 
-    const text = message.trim();
+  async function sendMessage(content, failedMessageId = null) {
+    const text = content.trim();
 
     if (
       !text ||
@@ -534,12 +586,6 @@ export default function AIChatPage() {
     // 서버 응답 전 사용자 메시지를 화면에 표시
     const temporaryId = `pending-${crypto.randomUUID()}`;
 
-    // 전송 시작 전에 DB에서 확인된 마지막 메시지 번호
-    const lastKnownSequence = messages.reduce(
-      (highest, item) => Math.max(highest, item.sequence_number ?? 0),
-      0,
-    );
-
     // 서버가 응답하기 전에 화면에 먼저 표시할 메시지
     const pendingMessage = {
       id: temporaryId,
@@ -549,35 +595,43 @@ export default function AIChatPage() {
       pending: true,
     };
 
+    const key = activeKey;
+    const failedItem = messages.find((item) => item.id === failedMessageId);
+    const requestKey = failedItem?.requestKey ?? crypto.randomUUID();
+    const streamController = new AbortController();
+    streamControllerRef.current = streamController;
     sendingRef.current = true;
-    streamContentRef.current = "";
-    setStreamContent("");
     setSending(true);
     setError("");
-    setMessage("");
-
-    // 사용자 질문 즉시 표시
-    setMessages((previous) => [...previous, pendingMessage]);
-
-    // 기존 대화면 기존 ID 사용,
-    // 새 대화면 아래에서 생성된 ID로 변경
+    if (failedMessageId === null) setMessage("");
+    updateRequest(key, () => ({
+      messages: failedMessageId === null
+        ? [...messages, pendingMessage]
+        : messages.map((item) => item.id === failedMessageId ? pendingMessage : item),
+      sending: true, streamContent: "", error: "",
+    }));
     let conversationId = activeId;
+    const updateMessages = (update) => updateRequest(key, (previous) => ({
+      ...previous, messages: update(previous.messages),
+    }));
+    const onDelta = (chunk) => updateRequest(key, (previous) => ({
+      ...previous, streamContent: previous.streamContent + chunk,
+    }));
 
-    // 직전 실패 요청과 내용·대화방이 같다면
-    // 같은 멱등성 키 사용
-    const previousAttempt = retryRequestRef.current;
-
-    const requestKey =
-      previousAttempt?.message === text &&
-      previousAttempt?.conversationId === activeId
-        ? previousAttempt.requestKey
-        : crypto.randomUUID();
-
-    retryRequestRef.current = null;
-
-    const onDelta = (chunk) => {
-      streamContentRef.current += chunk;
-      setStreamContent(streamContentRef.current);
+    const onStatus = ({ stage, tool }) => {
+      const labels = {
+        search_parts: "부품을 검색하고 있습니다...",
+        get_part_stock: "재고 수량을 확인하고 있습니다...",
+        get_low_stock_parts: "부족한 재고를 확인하고 있습니다...",
+        search_facility_manuals: "관련 문서를 검색하고 있습니다...",
+        list_facility_documents: "등록된 문서를 확인하고 있습니다...",
+      };
+      const statusText = stage === "tool_running"
+        ? labels[tool] ?? "업무 정보를 확인하고 있습니다..."
+        : stage === "generating_answer"
+          ? "조회 결과를 바탕으로 답변을 생성하고 있습니다..."
+          : "AI가 응답을 생성하고 있습니다...";
+      updateRequest(key, (previous) => ({ ...previous, statusText }));
     };
 
     try {
@@ -585,6 +639,8 @@ export default function AIChatPage() {
       if (!conversationId) {
         const started = await startConversationStream({
           onDelta,
+          onStatus,
+          signal: streamController.signal,
           organizationId: orgId,
           complexId: selectedComplexId,
           message: text,
@@ -595,7 +651,7 @@ export default function AIChatPage() {
         conversationId = created.id;
 
         // 새 activeId에 대한 최초 조회가 이미 받은 메시지를 덮어쓰지 않도록 처리
-        skipInitialLoadRef.current = conversationId;
+        if (activeIdRef.current === null) skipInitialLoadRef.current = conversationId;
 
         // 동일 멱등성 키의 완료 응답이 다시 온 경우도 대비
         setConversations((previous) => [
@@ -603,10 +659,12 @@ export default function AIChatPage() {
           ...previous.filter((item) => item.id !== conversationId),
         ]);
 
-        setMessages([started.user_message, started.assistant_message]);
-
-        retryRequestRef.current = null;
-        setActiveId(conversationId);
+        updateRequest(String(conversationId), () => ({
+          messages: [started.user_message, started.assistant_message],
+          sending: false, streamContent: "", error: "",
+        }));
+        if (activeIdRef.current === null) selectConversation(conversationId);
+        clearRequest(key);
 
         // 신규 대화 처리를 완료했으므로
         // 아래 기존 메시지 전송 로직은 실행하지 않음
@@ -616,6 +674,8 @@ export default function AIChatPage() {
       // 2. 기존 또는 새로 생성된 채팅방에 전송
       const result = await sendConversationMessageStream({
         onDelta,
+        onStatus,
+        signal: streamController.signal,
         organizationId: orgId,
         conversationId,
         message: text,
@@ -623,7 +683,7 @@ export default function AIChatPage() {
       });
 
       // 3. 임시 메시지를 실제 서버 메시지로 교체
-      setMessages((previous) => {
+      updateMessages((previous) => {
         // 임시 메시지 제거
         const withoutPending = previous.filter(
           (item) => item.id !== temporaryId,
@@ -666,93 +726,37 @@ export default function AIChatPage() {
         );
       });
     } catch (requestError) {
-      retryRequestRef.current = {
-        requestKey,
-        conversationId,
-        message: text,
-      };
+      if (streamController.signal.aborted) return;
+      // SSE 연결 실패만으로 DB 저장 여부를 판단하지 않는다.
+      // 재시도할 때 동일한 Idempotency Key를 사용한다.
+      updateMessages((previous) =>
+        previous.map((item) =>
+          item.id === temporaryId
+            ? {
+                ...item,
+                pending: false,
+                failed: true,
+                requestKey,
+              }
+            : item,
+        ),
+      );
 
-      let savedPair = null;
-
-      // 대화방이 생성된 상태라면 DB 저장 여부 확인
-      if (conversationId) {
-        try {
-          const detail = await fetchConversationDetail({
-            organizationId: orgId,
-            conversationId,
-          });
-
-          const serverMessages = detail.messages ?? [];
-
-          // 이번 전송 이후 저장된 메시지 중
-          // 질문 내용이 동일한 user 메시지를 찾는다.
-          const matchingUser = serverMessages.find(
-            (item) =>
-              item.role === "user" &&
-              item.content === text &&
-              item.sequence_number > lastKnownSequence,
-          );
-
-          const matchingAssistant = matchingUser
-            ? serverMessages.find(
-                (item) =>
-                  item.role === "assistant" &&
-                  item.sequence_number === matchingUser.sequence_number + 1,
-              )
-            : null;
-
-          if (matchingUser && matchingAssistant) {
-            savedPair = [matchingUser, matchingAssistant];
-          }
-        } catch {
-          // 재조회 실패는 원래 요청 실패와 별도로 취급
-        }
-      }
-
-      if (savedPair) {
-        // 서버에서 질문과 답변을 확인한 경우
-        setMessages((previous) => {
-          const remaining = previous.filter((item) => item.id !== temporaryId);
-
-          const knownIds = new Set(remaining.map((item) => item.id));
-
-          return [
-            ...remaining,
-            ...savedPair.filter((item) => !knownIds.has(item.id)),
-          ].sort(
-            (a, b) =>
-              (a.sequence_number ?? Infinity) - (b.sequence_number ?? Infinity),
-          );
-        });
-
-        setError("");
-      } else {
-        // 채팅방 생성 이후 메시지 전송이 실패했다면
-        // 이미 생성된 conversationId를 유지한다.
-        // 다음 전송에서 다시 채팅방을 생성하지 않는다.
-        setMessages((previous) =>
-          previous.map((item) =>
-            item.id === temporaryId
-              ? {
-                  ...item,
-                  pending: false,
-                  failed: true,
-                }
-              : item,
-          ),
-        );
-
-        setError(
+      updateRequest(key, (previous) => ({
+        ...previous,
+        error:
           getAIChatErrorMessage(requestError) +
-            " 저장 여부를 확인하지 못했습니다. " +
-            "대화 내역을 확인한 후 다시 전송해 주세요.",
-        );
-      }
+          " 다시 시도하면 동일한 요청 키로 처리합니다.",
+      }));
     } finally {
+      if (streamControllerRef.current === streamController) streamControllerRef.current = null;
+      if (streamController.signal.aborted) {
+        sendingRef.current = false;
+      } else {
       sendingRef.current = false;
       setSending(false);
-      streamContentRef.current = "";
-      setStreamContent("");
+      if (requestsRef.current[key]) updateRequest(key, (previous) => ({ ...previous, sending: false, streamContent: "" }));
+      }
     }
   }
 
@@ -796,18 +800,20 @@ export default function AIChatPage() {
       <div
         ref={chatAreaRef}
         className="
-          grid min-h-[480px] gap-5
+          grid min-w-0 gap-5
+          grid-cols-1
+          lg:h-[var(--chat-area-height)]
           lg:grid-cols-[285px_minmax(0,1fr)]
         "
         style={{
-          height:
+          "--chat-area-height":
             chatAreaHeight === null
               ? "max(480px, calc(100dvh - 270px))"
               : `${chatAreaHeight}px`,
         }}
       >
         {/* 대화 목록 */}
-        <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-[14px]">
+        <aside className="flex h-[300px] min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-[14px] lg:h-full">
           <div className="flex items-center justify-between gap-2 px-2 py-3">
             <h2 className="text-[17px] font-bold">대화 목록</h2>
 
@@ -817,7 +823,6 @@ export default function AIChatPage() {
               type="button"
               onClick={startNewChat}
               disabled={
-                sending ||
                 managingConversation ||
                 loadingHistory ||
                 loadingMessages
@@ -868,27 +873,27 @@ export default function AIChatPage() {
                 conversations.map((conversation) => (
                   <div
                     key={conversation.id}
-                    className={`flex items-center gap-2 rounded-lg p-2 ${
+                    className={`flex items-center rounded-lg ${
                       conversation.id === activeId
                         ? "bg-[#eaf1ff]"
-                        : "bg-fixops-background"
+                        : "bg-fixops-background hover:bg-[#eaf1ff]"
                     }`}
                   >
                     <button
                       type="button"
                       disabled={
-                        sending || loadingMessages || managingConversation
+                        loadingMessages || managingConversation
                       }
                       onClick={() => {
-                        // 다른 채팅방으로 이동하면 이전 요청 키 제거
-                        if (activeId !== conversation.id) {
-                          retryRequestRef.current = null;
-                        }
-
-                        setActiveId(conversation.id);
+                        selectConversation(conversation.id);
                         setError("");
                       }}
-                      className="min-w-0 flex-1 truncate text-left text-sm"
+                      className="
+                      min-h-12 min-w-0 flex-1 cursor-pointer
+                      truncate rounded-lg px-2 py-2
+                      text-left text-sm
+                      disabled:cursor-not-allowed
+                    "
                     >
                       {conversation.title}
                     </button>
@@ -909,7 +914,8 @@ export default function AIChatPage() {
                       aria-haspopup="menu"
                       aria-expanded={conversationMenu?.id === conversation.id}
                       className="
-                      flex h-8 w-8 shrink-0 items-center justify-center
+                      mr-2 flex h-8 w-8 shrink-0 cursor-pointer
+                      items-center justify-center
                       rounded-lg text-lg font-bold text-slate-500
                       transition-colors hover:bg-slate-200
                       hover:text-slate-800
@@ -945,8 +951,8 @@ export default function AIChatPage() {
         </aside>
 
         {/* 채팅 패널 */}
-        <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white">
-          <div className="flex items-center justify-between gap-3 border-b border-fixops-border px-7 py-5">
+        <div className="flex h-[max(560px,75dvh)] min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white lg:h-full">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fixops-border px-4 py-4 sm:px-7 sm:py-5">
             <h2 className="text-[19px] font-bold">✧ FixOps AI Assistant</h2>
 
             {activeRole === "ADMIN" && (
@@ -965,7 +971,7 @@ export default function AIChatPage() {
             <div
               ref={messagesRef}
               onScroll={updateMessagesScroll}
-              className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-auto px-6 py-6"
+              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-auto px-3 py-4 sm:gap-6 sm:px-6 sm:py-6"
               role="log"
               aria-label="AI 채팅 메시지"
               aria-live="polite"
@@ -988,26 +994,26 @@ export default function AIChatPage() {
                   <div>{item.content}</div>
 
                   {item.failed && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <span className="text-xs text-red-600">전송 실패</span>
-
-                      <button
-                        type="button"
-                        disabled={sending}
-                        onClick={() => {
-                          setMessage(item.content);
-
-                          setMessages((previous) =>
-                            previous.filter((entry) => entry.id !== item.id),
-                          );
-
-                          textareaRef.current?.focus();
-                        }}
-                        className="text-xs font-semibold text-fixops-primary underline"
-                      >
-                        다시 작성
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        sending ||
+                        managingConversation ||
+                        loadingHistory ||
+                        loadingMessages
+                      }
+                      onClick={() => sendMessage(item.content, item.id)}
+                      className="
+                        inline-flex cursor-pointer items-center
+                        rounded-md border border-fixops-border
+                        bg-white px-2.5 py-1 mt-2
+                        text-xs font-semibold text-fixops-primary
+                        transition-colors hover:bg-fixops-background
+                        disabled:cursor-not-allowed
+                      "
+                    >
+                      다시 전송
+                    </button>
                   )}
 
                   {item.role === "assistant" && (
@@ -1016,9 +1022,9 @@ export default function AIChatPage() {
                 </div>
               ))}
 
-              {sending && (
+              {activeSending && (
                 <div className="mr-auto max-w-[85%] whitespace-pre-wrap break-words rounded-[13px] bg-fixops-background px-5 py-4 text-sm text-fixops-text">
-                  {streamContent || "AI가 응답을 생성하고 있습니다..."}
+                  {streamContent || statusText}
                 </div>
               )}
             </div>
@@ -1045,12 +1051,12 @@ export default function AIChatPage() {
           </div>
 
           {/* 오류 */}
-          {error && (
+          {(error || currentRequest?.error) && (
             <div
               role="alert"
               className="mx-6 mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             >
-              {error}
+              {error || currentRequest?.error}
             </div>
           )}
 
@@ -1129,10 +1135,10 @@ export default function AIChatPage() {
             role="menu"
             aria-label="대화 관리"
             className="
-              fixed z-[100] w-40 overflow-hidden
-              rounded-xl border border-slate-200
-              bg-white p-1 shadow-lg
-            "
+            fixed z-[100] w-40 overflow-hidden
+            rounded-xl border border-slate-200
+            bg-white p-1 shadow-lg
+          "
             style={{
               top: conversationMenu.top,
               left: conversationMenu.left,
@@ -1142,10 +1148,10 @@ export default function AIChatPage() {
               type="button"
               role="menuitem"
               className="
-                flex w-full items-center rounded-lg
-                px-3 py-2 text-left text-sm
-                text-slate-700 hover:bg-slate-100
-              "
+              flex w-full items-center rounded-lg
+              px-3 py-2 text-left text-sm
+              text-slate-700 hover:bg-slate-100
+            "
               onClick={() => {
                 const conversation = conversations.find(
                   (item) => item.id === conversationMenu.id,
@@ -1168,10 +1174,10 @@ export default function AIChatPage() {
               type="button"
               role="menuitem"
               className="
-                flex w-full items-center rounded-lg
-                px-3 py-2 text-left text-sm
-                text-red-600 hover:bg-red-50
-              "
+              flex w-full items-center rounded-lg
+              px-3 py-2 text-left text-sm
+              text-red-600 hover:bg-red-50
+            "
               onClick={() => {
                 const conversation = conversations.find(
                   (item) => item.id === conversationMenu.id,
