@@ -77,7 +77,7 @@ export default function Sidebar({
   return (
     <aside
       id="fixops-sidebar"
-      className={`fixed inset-y-0 left-0 z-30 flex w-[244px] flex-col bg-fixops-sidebar px-[14px] py-7 text-white transition-[translate,transform,visibility] duration-250 ease-in-out motion-reduce:transition-none lg:visible lg:translate-x-0 lg:pointer-events-auto ${open ? "visible translate-x-0" : "invisible -translate-x-full pointer-events-none"}`}
+      className={`fixops-responsive-sidebar fixed inset-y-0 left-0 z-30 flex w-[244px] flex-col bg-fixops-sidebar px-[14px] py-7 text-white transition-[translate,transform,visibility] duration-250 ease-in-out motion-reduce:transition-none lg:visible lg:translate-x-0 lg:pointer-events-auto ${open ? "visible translate-x-0" : "invisible -translate-x-full pointer-events-none"}`}
     >
       <Link
         to="/member"

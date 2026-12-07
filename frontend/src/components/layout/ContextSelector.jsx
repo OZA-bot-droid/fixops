@@ -16,7 +16,7 @@ export default function ContextSelector({
   ...props
 }) {
   return (
-    <div className="min-w-0 w-full sm:w-[220px] xl:w-[240px]">
+    <div className="fixops-context-selector min-w-0 w-full sm:w-[220px] xl:w-[240px]">
       <CustomSelect
         {...props}
         options={options}

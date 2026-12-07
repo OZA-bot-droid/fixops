@@ -1,3 +1,4 @@
+import { validateResidentInput } from "./residentInput.mjs";
 import ResidentExitPanel from "./ResidentExitPanel";
 import { useEffect, useRef, useState } from "react";
 import api, { unwrap } from "../../api/client";
@@ -23,12 +24,13 @@ function DirectResidentReviewPanel({ organizationId, complexId }) {
   },[organizationId,complexId,page,revision]);
   function open(item,approve){if(pending.current)return;setSelected({item,approve});setName("");setContact("");setConfirmed(false);setError("");setNotice("");}
   function close(){if(pending.current)return;setSelected(null);setName("");setContact("");setConfirmed(false);setError("");}
-  const valid=!!selected&&(!selected.approve||(confirmed&&name.trim().length>0&&contact.trim().length>0));
+  const input=validateResidentInput(name,contact);
+  const valid=!!selected&&(!selected.approve||(confirmed&&input.valid));
   async function decide(){
     if(!valid||pending.current)return;
     pending.current=true;setBusy(true);setError("");
     try {
-      const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,approve:selected.approve,residenceConfirmed:selected.approve&&confirmed,...(selected.approve?{name:name.trim(),contact:contact.trim()}:{})}));
+      const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,approve:selected.approve,residenceConfirmed:selected.approve&&confirmed,...(selected.approve?{name:input.name,contact:input.contact}:{})}));
       if(data?.status!==(selected.approve?"APPROVED":"REJECTED"))throw new Error("INVALID_RESPONSE");
       if(!mounted.current)return;
       setNotice(selected.approve?"승인되었습니다. 신청자는 다시 로그인해야 합니다.":"반려되었습니다.");
@@ -45,7 +47,7 @@ function DirectResidentReviewPanel({ organizationId, complexId }) {
     {result.items.map(item=><div key={item.id} className="grid gap-3 border-t border-fixops-border py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-semibold">{item.building_no} / {item.unit_no}</p><StatusBadge status={item.status}/></div><p className="text-sm">{item.display_name} · 회원 #{item.member_id} · 신청 #{item.id}</p><div className="flex gap-2"><Button disabled={busy} onClick={()=>open(item,true)}>승인</Button><Button variant="secondary" disabled={busy} onClick={()=>open(item,false)}>반려</Button></div></div>)}
     <div className="flex justify-between items-center"><Button variant="secondary" disabled={busy||result.loading||page===0} onClick={()=>setPage(p=>p-1)}>이전</Button><span>{page+1} 페이지</span><Button variant="secondary" disabled={busy||result.loading||result.items.length<SIZE} onClick={()=>setPage(p=>p+1)}>다음</Button></div>
     <Modal open={!!selected} title={selected?.approve?"직접 신청 승인":"직접 신청 반려"} onClose={close} footer={<><Button variant="secondary" disabled={busy} onClick={close}>취소</Button><Button variant={selected?.approve?"primary":"danger"} disabled={busy||!valid} onClick={decide}>{busy?"처리 중…":"결정 확인"}</Button></>}>
-      {selected&&<div className="grid gap-3"><p>{selected.item.display_name} · {selected.item.building_no} / {selected.item.unit_no}</p>{selected.approve?<><Alert>확인된 실제 성명과 연락처로 명부를 신규 생성합니다. 기존 명부와 중복되면 승인되지 않습니다.</Alert><Field label="확인된 성명" value={name} maxLength={100} disabled={busy} onChange={e=>setName(e.target.value)}/><Field label="확인된 연락처" type="tel" value={contact} maxLength={30} disabled={busy} onChange={e=>setContact(e.target.value)}/><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>신청자 본인 및 해당 세대 실제 거주 사실을 확인했습니다.</label></>:<Alert>신청만 반려하며 기존 명부와 접근 권한은 변경하지 않습니다.</Alert>}{error&&<Alert tone="error">{error}</Alert>}</div>}
+      {selected&&<div className="grid gap-3"><p>{selected.item.display_name} · {selected.item.building_no} / {selected.item.unit_no}</p>{selected.approve?<><Alert>확인된 실제 성명과 연락처를 사용합니다. 기존 명부와 일치하면 서버의 재사용 조건을 확인하며, 충돌이 있는 경우 승인이 차단됩니다.</Alert><Field label="확인된 성명 (필수)" required autoComplete="off" error={name.length?input.nameError:undefined} value={name} maxLength={100} disabled={busy} onChange={e=>setName(e.target.value)}/><Field label="확인된 연락처 (필수)" type="tel" required inputMode="tel" autoComplete="off" hint="예: 010-1234-5678 또는 +82 10 1234 5678" error={contact.length?input.contactError:undefined} value={contact} maxLength={30} disabled={busy} onChange={e=>setContact(e.target.value)}/><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>신청자 본인 및 해당 세대 실제 거주 사실을 확인했습니다.</label></>:<Alert>신청만 반려하며 기존 명부와 접근 권한은 변경하지 않습니다.</Alert>}{error&&<Alert tone="error">{error}</Alert>}</div>}
     </Modal>
   </Card>;
 }

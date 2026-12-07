@@ -207,7 +207,7 @@ function ImportJob({ complexId, initial }) {
             </div>
           )}
           {!loading && (
-            <div className="overflow-x-auto">
+            <div className="fixops-table-scroll overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr>

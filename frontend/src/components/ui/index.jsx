@@ -21,7 +21,7 @@ export function Button({
 export function Card({ children, className = "", ...props }) {
   return (
     <section
-      className={`rounded-2xl border border-fixops-border bg-white ${className}`}
+      className={`fixops-card rounded-2xl border border-fixops-border bg-white ${className}`}
       {...props}
     >
       {children}
@@ -39,7 +39,7 @@ export function Field({
 }) {
   const internalId = useId();
   const id = givenId || internalId;
-  const classes = `h-[46px] w-full rounded-[9px] border bg-white px-4 text-[13px] text-fixops-text outline-none transition placeholder:text-fixops-muted focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 ${error ? "border-fixops-danger" : "border-fixops-border"} ${className}`;
+  const classes = `fixops-field-control h-[46px] w-full rounded-[9px] border bg-white px-4 text-[13px] text-fixops-text outline-none transition placeholder:text-fixops-muted focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 ${error ? "border-fixops-danger" : "border-fixops-border"} ${className}`;
   const describedBy =
     [props["aria-describedby"], hint && `${id}-hint`, error && `${id}-error`]
       .filter(Boolean)
@@ -176,7 +176,7 @@ export function Modal({ open, onClose, title, description, children, footer }) {
   return (
     <div
       role="presentation"
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4"
+      className="fixops-modal-overlay fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
@@ -185,7 +185,7 @@ export function Modal({ open, onClose, title, description, children, footer }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-[640px] rounded-2xl bg-white p-7 shadow-2xl"
+        className="fixops-modal-dialog w-full max-w-[640px] rounded-2xl bg-white p-7 shadow-2xl"
       >
         <header className="flex items-start justify-between gap-3">
           <div>
@@ -206,7 +206,7 @@ export function Modal({ open, onClose, title, description, children, footer }) {
         <div className="my-5 border-t border-fixops-border" />
         {children}
         {footer && (
-          <div className="mt-6 flex justify-end gap-2 border-t border-fixops-border pt-5">
+          <div className="fixops-modal-footer mt-6 flex justify-end gap-2 border-t border-fixops-border pt-5">
             {footer}
           </div>
         )}
