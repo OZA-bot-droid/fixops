@@ -43,6 +43,10 @@ public class AssetCategory {
     @Column(nullable = false, length = 12)
     private String code;
 
+    // 주민이 공용시설 신고 대상으로 선택할 수 있는 카테고리인지 표시한다.
+    @Column(name = "public_reportable", nullable = false)
+    private boolean publicReportable;
+
     protected AssetCategory() {}
 
     public AssetCategory(Long organizationId, IndustryType industryType, String name, String code) {
@@ -57,6 +61,7 @@ public class AssetCategory {
     public IndustryType getIndustryType() { return industryType; }
     public String getName() { return name; }
     public String getCode() { return code; }
+    public boolean isPublicReportable() { return publicReportable; }
 
     public void update(String name, String code) {
         this.name = name;
