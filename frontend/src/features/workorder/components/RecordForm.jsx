@@ -17,8 +17,20 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
     followUp = mode === "followUp",
     isReport = mode === "newReport" || editing;
 
+  // 기술자 여부
+  const isTechnician = ctx.role === "TECHNICIAN";
+
+  // 관리자 및 기술자 여부
+  const isStaff = ["ADMIN", "TECHNICIAN"].includes(ctx.role);
+
   // 기술자 신고 직접 접수 여부
-  const technicianAccept = conversion && ctx.role === "TECHNICIAN";
+  const technicianAccept = conversion && isTechnician;
+
+  // 기술자 직접 작업지시 등록 여부
+  const technicianDirect = mode === "newWork" && isTechnician;
+
+  // 본인 자동 배정 여부
+  const selfAssign = technicianAccept || technicianDirect;
 
   // 세대 ID
   const [loc, setLoc] = useState(
@@ -64,15 +76,17 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               ? "완료 또는 취소된 작업과 연관된 후속 작업지시를 생성합니다."
               : isReport
                 ? "시설 고장이나 불편 사항을 신고합니다."
-                : "시설 유지보수에 필요한 신규 작업지시를 등록합니다."
+                : technicianDirect
+                  ? "직접 발견한 시설 고장에 대한 작업지시를 등록합니다. 생성된 작업은 본인에게 자동 배정됩니다."
+                  : "시설 유지보수에 필요한 신규 작업지시를 등록합니다."
       }
       onClose={onClose}
       onSuccess={onSuccess}
       build={(f) => {
-        // 기술자는 신고 기반 작업지시만 생성 가능
-        if (ctx.role === "TECHNICIAN" && (!conversion || !item?.id)) {
+        // 기술자는 직접 등록 또는 신고 접수 가능
+        if (isTechnician && !(technicianDirect || (conversion && item?.id))) {
           throw new Error(
-            "기술자는 신고 접수를 통해서만 작업지시를 생성할 수 있습니다.",
+            "기술자는 작업지시 직접 등록 또는 신고 접수를 통해서만 작업을 생성할 수 있습니다.",
           );
         }
 
@@ -95,16 +109,22 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           throw new Error("제목을 1~200자로 입력해 주세요.");
         const locationId = positive(loc);
 
-        // 관리자 작업지시 등록 시 장소 유효성 확인
-        if (ctx.role === "ADMIN" && !isReport && !conversion) {
-          if (
-            ctx.locationsLoading ||
-            ctx.locationsError ||
-            !(ctx.locations ?? []).some(
-              (item) => sameId(item.id, locationId) && item.status === "ACTIVE",
-            )
-          ) {
+        // 관리자 및 기술자 직접 작업지시 등록 시 장소 검증
+        if (isStaff && !isReport && !conversion) {
+          const selectedLocation = (ctx.locations ?? []).find(
+            (location) =>
+              sameId(location.id, locationId) &&
+              inScope(location, ctx.scope) &&
+              location.status === "ACTIVE",
+          );
+
+          if (ctx.locationsLoading || ctx.locationsError || !selectedLocation) {
             throw new Error("등록된 활성 작업 위치를 선택해 주세요.");
+          }
+
+          // 기술자 직접 등록은 개인 세대 제외
+          if (technicianDirect && selectedLocation.locationType === "UNIT") {
+            throw new Error("개인 세대 작업은 신고 접수를 통해 등록해 주세요.");
           }
         }
 
@@ -145,12 +165,10 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           );
         }
 
-        const selectedAssetId = isReport
-          ? null
-          : positive(ctx.role === "ADMIN" ? assetId : f.get("assetId"), true);
+        const selectedAssetId = isReport ? null : positive(assetId, true);
 
         if (
-          ctx.role === "ADMIN" &&
+          isStaff &&
           selectedAssetId != null &&
           !selectableAssets(ctx, locationId).some((asset) =>
             sameId(asset.id, selectedAssetId),
@@ -158,6 +176,22 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         ) {
           throw new Error(
             "선택한 작업 위치에 등록된 활성 설비를 선택해 주세요. 설비가 필요하지 않다면 선택 안 함으로 변경하세요.",
+          );
+        }
+
+        const estimatedDurationMinutes = Number(
+          f.get("estimatedDurationMinutes"),
+        );
+
+        if (
+          !isReport &&
+          (!Number.isInteger(estimatedDurationMinutes) ||
+            estimatedDurationMinutes < 30 ||
+            estimatedDurationMinutes > 480 ||
+            estimatedDurationMinutes % 30 !== 0)
+        ) {
+          throw new Error(
+            "예상 소요시간은 30분부터 8시간까지 30분 단위로 선택해 주세요.",
           );
         }
 
@@ -181,6 +215,9 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
                 relatedWorkOrderId: followUp ? positive(item.id) : null,
 
                 priority: f.get("priority"),
+
+                // 예상 방문 소요시간 추가
+                estimatedDurationMinutes,
               }
             : {}),
         };
@@ -239,7 +276,16 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         />
       ) : (
         <LocationField
-          ctx={ctx}
+          ctx={
+            technicianDirect
+              ? {
+                  ...ctx,
+                  locations: (ctx.locations ?? []).filter(
+                    (location) => location.locationType !== "UNIT",
+                  ),
+                }
+              : ctx
+          }
           value={loc}
           onChange={changeLocation}
           disabled={followUp}
@@ -262,10 +308,14 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
       {!isReport && (
         <>
           {/* 기술자 직접 접수 시 본인 자동 배정 */}
-          {technicianAccept && (
+          {selfAssign && (
             <Field
               label="담당 기술자"
-              value="본인 자동 배정"
+              value={
+                ctx.actorName
+                  ? `${ctx.actorName} (본인 자동 배정)`
+                  : "본인 자동 배정"
+              }
               disabled
               className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
               hint="작업지시 생성과 동시에 본인에게 배정됩니다."
@@ -284,22 +334,44 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               </option>
             ))}
           </Field>
-          {ctx.role === "ADMIN" ? (
+
+          <Field
+            label="예상 소요시간"
+            name="estimatedDurationMinutes"
+            as="select"
+            defaultValue="60"
+            required
+          >
+            {Array.from({ length: 16 }, (_, i) => {
+              const minutes = (i + 1) * 30;
+
+              const hours = Math.floor(minutes / 60);
+              const remainder = minutes % 60;
+
+              const label =
+                hours === 0
+                  ? `${remainder}분`
+                  : remainder === 0
+                    ? `${hours}시간`
+                    : `${hours}시간 ${remainder}분`;
+
+              return (
+                <option key={minutes} value={minutes}>
+                  {label}
+                </option>
+              );
+            })}
+          </Field>
+
+          {isStaff && (
             <AssetField
               ctx={ctx}
               locationId={loc}
               value={assetId}
               onChange={setAssetId}
             />
-          ) : (
-            <Field
-              label="설비 ID (선택)"
-              name="assetId"
-              type="number"
-              min="1"
-              defaultValue={followUp ? (item?.assetId ?? "") : ""}
-            />
           )}
+
           <Field
             label="연관 작업지시"
             value={followUp ? item.title : ""}

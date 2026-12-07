@@ -5,7 +5,7 @@ import { useQuery } from "./useQuery";
 export function useAssetNames(scope, role, actor, building) {
   const { organizationId, complexId } = scope;
   const enabled =
-    role === "ADMIN" &&
+    ["ADMIN", "TECHNICIAN"].includes(role) &&
     actor != null &&
     organizationId != null &&
     (!building || complexId != null);

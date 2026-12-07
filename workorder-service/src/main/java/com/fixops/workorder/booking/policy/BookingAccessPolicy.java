@@ -16,6 +16,7 @@ import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.common.security.service.MemberAuthorizationService;
 
 import java.util.Set;
+import com.fixops.workorder.workorder.domain.BookingOwnerRole;
 
 @Component
 @RequiredArgsConstructor
@@ -138,7 +139,7 @@ public class BookingAccessPolicy {
     }
 
 
-    // 해당 예약을 조회할 수 있는 사용자 여부
+    // 해당 예약을 조회할 수 있는 사용자 관계 확인
     public boolean canViewSchedule(WorkOrder workOrder, MaintenanceSchedule schedule, Long userId) {
 
         validateActor(userId);
@@ -149,15 +150,15 @@ public class BookingAccessPolicy {
 
 
         // 해당 예약에 기록된 기술자
-        // 재배정 이후에도 자신의 과거 예약 조회 허용
         boolean technician = Objects.equals(schedule.getTechnicianId(), userId);
 
 
-        // WorkOrder 생성 관리자
-        boolean creatorAdmin = Objects.equals(workOrder.getReportedBy(), userId);
+        // WorkOrder 생성자
+        boolean creator = Objects.equals(workOrder.getReportedBy(), userId);
 
 
-        return requester || technician || creatorAdmin;
+        // 연결된 신고의 실제 신고자
+        return requester || technician || creator || isReportOwner(workOrder, userId);
     }
 
 
@@ -233,56 +234,108 @@ public class BookingAccessPolicy {
     }
 
 
-    // 최초 예약 요청 및 가용 시간 조회 권한
+    // 최초 예약 생성 및 가용 시간 조회 권한
     public Long requireCreateSchedule(String bearer, WorkOrder workOrder) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder, Set.of(MemberRole.ADMIN, MemberRole.USER));
+        // 1. 실제 조직 역할 및 접근 권한 검증
+        AuthorizationDecision decision = requireScope(bearer, workOrder,
+                                                      Set.of(MemberRole.ADMIN, MemberRole.USER, MemberRole.TECHNICIAN));
 
 
         Long userId = decision.memberId();
 
+        validateActor(userId);
 
-        // 역할과 실제 요청자 관계 연결
-        if (decision.role() == MemberRole.ADMIN) {
 
-            if (!Objects.equals(workOrder.getReportedBy(), userId)) {
+        // 2. 해당 작업지시의 예약 주체 확인
+        BookingOwnerRole ownerRole = workOrder.getBookingOwnerRole();
 
-                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
-            }
 
-        } else {
+        // 기존 작업지시 중 예약 주체가 미설정된 경우
+        if (ownerRole == null) {
 
-            requireReportOwner(workOrder, userId);
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
 
 
-        // 기존 권한 검증 유지
-        validateCreateSchedule(workOrder, userId);
+        // 3. 예약 주체별 권한 검증
+        switch (ownerRole) {
+
+            // 관리자 직접 생성 작업
+            case ADMIN -> {
+
+                if (decision.role() != MemberRole.ADMIN || !Objects.equals(workOrder.getReportedBy(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+            }
+
+
+            // 개인 세대 신고
+            case USER -> {
+
+                if (decision.role() != MemberRole.USER) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+
+
+                // 최초 신고자 본인인지 검증
+                requireReportOwner(workOrder, userId);
+            }
+
+
+            // 공용시설 및 공장 신고
+            case TECHNICIAN -> {
+
+                if (decision.role() != MemberRole.TECHNICIAN || !Objects.equals(workOrder.getAssignedTo(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+            }
+        }
 
 
         return userId;
     }
 
 
-    // 예약 조회 권한
+    // 예약 상세 및 협의 이력 조회 권한
     public Long requireViewSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
-        // 1. Member 인증 및 조직·단지 접근 권한 검증
+        // 1. Member 인증 및 조직·단지·장소 권한 검증
         AuthorizationDecision decision = requireScope(bearer, workOrder,
                                                       Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
+
         Long userId = decision.memberId();
 
-        // 2. 관리자는 관리 권한이 있는 범위의 전체 예약 조회 허용
-        if (decision.role() == MemberRole.ADMIN) {
+        validateActor(userId);
 
-            return userId;
+
+        // 2. 역할별 조회 권한 검증
+        switch (decision.role()) {
+
+            // 관리자는 관리 범위의 전체 예약 조회
+            case ADMIN -> {
+                return userId;
+            }
+
+            // 기술자는 자신에게 배정되었던 예약 조회
+            case TECHNICIAN -> {
+
+                if (!Objects.equals(schedule.getTechnicianId(), userId)) {
+
+                    throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+                }
+            }
+
+            // 일반 사용자는 본인 신고에 연결된 예약 조회
+            case USER -> {
+
+                requireReportOwner(workOrder, userId);
+            }
         }
-
-        // 3. 기술자 및 일반 사용자의 기존 관계 검증 유지
-        validateScheduleRole(decision, workOrder, schedule);
-
-        validateViewSchedule(workOrder, schedule, userId);
 
         return userId;
     }
@@ -415,25 +468,20 @@ public class BookingAccessPolicy {
     }
 
 
+    // 연결된 신고의 실제 소유자 여부
+    private boolean isReportOwner(WorkOrder workOrder, Long userId) {
+
+        return reportRepository.findByWorkOrderId(workOrder.getId()).map(report -> Objects.equals(report.getReportedBy(), userId)
+                && Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
+                && Objects.equals(report.getComplexId(), workOrder.getComplexId())
+                && Objects.equals(report.getLocationId(), workOrder.getLocationId())).orElse(false);
+    }
+
+
     // 연결된 신고의 실제 소유권 검증
     private void requireReportOwner(WorkOrder workOrder, Long userId) {
 
-        boolean allowed = reportRepository.findByWorkOrderId(workOrder.getId())
-
-                .map(report ->
-
-                             Objects.equals(report.getReportedBy(), userId)
-
-                                     && Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
-
-                                     && Objects.equals(report.getComplexId(), workOrder.getComplexId())
-
-                                     && Objects.equals(report.getLocationId(), workOrder.getLocationId()))
-
-                .orElse(false);
-
-
-        if (!allowed) {
+        if (!isReportOwner(workOrder, userId)) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }

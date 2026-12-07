@@ -12,10 +12,13 @@ import { Pager } from "./Pager";
 import { State } from "./State";
 import { locationName, memberName } from "../utils/displayNames";
 import { NameSearchField } from "./NameSearchField";
+import { ReportBookingState } from "./ReportBookingState";
+import { OrderBookingState } from "./OrderBookingState";
 
 const titleOf = (row) => (
   <span className="font-semibold text-fixops-text">{row.title}</span>
 );
+
 const reportColumns = (ctx) => [
   ["번호", (r) => `#${r.id}`],
 
@@ -23,7 +26,12 @@ const reportColumns = (ctx) => [
 
   ["장소", (r) => r.locationName || locationName(ctx, r.locationId)],
 
-  ["상태", (r) => <State value={r.status} />],
+  ["작업 상태", (r) => <State value={r.status} />],
+
+  // 일반 사용자 및 관리자 신고 목록의 방문 예약 상태
+  ...(["USER", "ADMIN"].includes(ctx.role)
+    ? [["방문 예약 상태", (r) => <ReportBookingState value={r.bookingState} />]]
+    : []),
 
   [
     "작업지시",
@@ -32,6 +40,7 @@ const reportColumns = (ctx) => [
 
   ["등록일", (r) => formatDate(r.createdAt)],
 ];
+
 const orderColumns = (ctx) => [
   ["번호", (r) => `#${r.id}`],
 
@@ -49,8 +58,12 @@ const orderColumns = (ctx) => [
 
   ["우선순위", (r) => <State value={r.priority} />],
 
-  ["상태", (r) => <State value={r.status} />],
+  ["작업 상태", (r) => <State value={r.status} />],
+
+  // 3-8-5. 관리자 및 기술자의 작업지시 방문 예약 상태
+  ["방문 예약 상태", (r) => <OrderBookingState summary={r.bookingSummary} />],
 ];
+
 export function RecordList({ kind, ctx, onOpen, onCreate }) {
   const { role } = ctx;
 

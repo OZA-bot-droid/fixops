@@ -14,28 +14,37 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface MaintenanceScheduleRepository extends JpaRepository<MaintenanceSchedule, Long>, JpaSpecificationExecutor<MaintenanceSchedule> {
 // JpaSpecificationExecutor => 동적 쿼리를 쉽게 작성할 수 있도록 돕는 인터페이스
 
-
     // 작업지시별 예약 이력 조회(WorkOrder에 활성 예약이 존재하는지 조회)
     List<MaintenanceSchedule> findByWorkOrderIdOrderByCreatedAtDescIdDesc(Long workOrderId);
-
 
     // 예약 요청자 본인의 예약 목록 조회
     Page<MaintenanceSchedule> findByRequestedBy(Long requestedBy, Pageable pageable);
 
-
     // 작업지시별 현재 활성 예약 조회
-    Optional<MaintenanceSchedule> findByWorkOrderIdAndStatusIn(Long workOrderId, Collection<MaintenanceScheduleStatus> statuses);
-
+    Optional<MaintenanceSchedule> findByWorkOrderIdAndStatusIn(Long workOrderId,
+                                                               Collection<MaintenanceScheduleStatus> statuses);
 
     // 작업지시별 활성 예약 존재 여부(중복 활성 예약 생성 방지)
     boolean existsByWorkOrderIdAndStatusIn(Long workOrderId, Collection<MaintenanceScheduleStatus> statuses);
 
+    // 작업지시별 가장 최근 예약 조회
+    Optional<MaintenanceSchedule> findFirstByWorkOrderIdOrderByCreatedAtDescIdDesc(Long workOrderId);
+
+    // 특정 작업지시의 전체 예약 이력 건수
+    long countByWorkOrderId(Long workOrderId);
+
+    // 작업지시별 예약 이력 페이지 조회
+    Page<MaintenanceSchedule> findByWorkOrderIdOrderByCreatedAtDescIdDesc(Long workOrderId, Pageable pageable);
+
+    // 내 신고 목록의 활성 예약 일괄 조회
+    List<MaintenanceSchedule> findByWorkOrderIdInAndStatusIn(Collection<Long> workOrderIds,
+                                                             Collection<MaintenanceScheduleStatus> statuses);
 
     // 예약 ID 기준 비관적 락 조회
     // 수락·거절·취소·재제안
@@ -46,7 +55,6 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             WHERE s.id = :scheduleId
             """)
     Optional<MaintenanceSchedule> findByIdForUpdate(@Param("scheduleId") Long scheduleId);
-
 
     // 작업지시별 활성 예약 비관적 락 조회
     // WorkOrder 재배정·취소
@@ -59,7 +67,6 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             """)
     Optional<MaintenanceSchedule> findActiveScheduleForUpdate(@Param("workOrderId") Long workOrderId,
                                                               @Param("statuses") Collection<MaintenanceScheduleStatus> statuses);
-
 
     // 기술자 시간 중복 여부 조회(최초 요청 시간 충돌 사전 검사)
     @Query("""
@@ -74,10 +81,8 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
               AND s.endAt > :startAt
             """)
     boolean existsOverlappingSchedule(@Param("technicianId") Long technicianId,
-                                    @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
-                                    @Param("startAt") Instant startAt,
-                                    @Param("endAt") Instant endAt);
-
+                                      @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
+                                      @Param("startAt") Instant startAt, @Param("endAt") Instant endAt);
 
     // 현재 예약을 제외한 시간 중복 여부 조회(대체 제안·재제안·예약 확정 용)
     @Query("""
@@ -93,11 +98,9 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
               AND s.id <> :excludedScheduleId
             """)
     boolean existsOverlappingScheduleExcludingSelf(@Param("technicianId") Long technicianId,
-                                                @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
-                                                @Param("startAt") Instant startAt,
-                                                @Param("endAt") Instant endAt,
-                                                @Param("excludedScheduleId") Long excludedScheduleId);
-
+                                                   @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
+                                                   @Param("startAt") Instant startAt, @Param("endAt") Instant endAt,
+                                                   @Param("excludedScheduleId") Long excludedScheduleId);
 
     // 특정 기간 내 기술자 점유 예약 조회(예약 후보 시간 계산 및 만료 점유 확인)
     @Query("""
@@ -110,10 +113,8 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             ORDER BY s.startAt ASC, s.id ASC
             """)
     List<MaintenanceSchedule> findOccupiedSchedules(@Param("technicianId") Long technicianId,
-                                                @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
-                                                @Param("startAt") Instant startAt,
-                                                @Param("endAt") Instant endAt);
-
+                                                    @Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
+                                                    @Param("startAt") Instant startAt, @Param("endAt") Instant endAt);
 
     // 전체 협의 만료 대상 ID 조회
     @Query("""
@@ -124,9 +125,7 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             ORDER BY s.negotiationExpiresAt ASC, s.id ASC
             """)
     List<Long> findNegotiationExpiredScheduleIds(@Param("statuses") Collection<MaintenanceScheduleStatus> statuses,
-                                                @Param("now") Instant now,
-                                                Pageable pageable);
-
+                                                 @Param("now") Instant now, Pageable pageable);
 
     // 관리자 및 기술자 예약 목록 검색
     @Query("""
@@ -168,14 +167,11 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
               )
             """)
     Page<MaintenanceSchedule> searchSchedules(@Param("organizationId") Long organizationId,
-                                            @Param("complexId") Long complexId,
-                                            @Param("locationId") Long locationId,
-                                            @Param("assetId") Long assetId,
-                                            @Param("technicianId") Long technicianId,
-                                            @Param("status") MaintenanceScheduleStatus status,
-                                            @Param("fromAt") Instant fromAt,
-                                            @Param("toAt") Instant toAt,
-                                            Pageable pageable);
+                                              @Param("complexId") Long complexId, @Param("locationId") Long locationId,
+                                              @Param("assetId") Long assetId, @Param("technicianId") Long technicianId,
+                                              @Param("status") MaintenanceScheduleStatus status,
+                                              @Param("fromAt") Instant fromAt, @Param("toAt") Instant toAt,
+                                              Pageable pageable);
 
     // 예약 ID를 통해 WorkOrder ID만 조회
     @Query("""
@@ -198,4 +194,55 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
     List<MaintenanceSchedule> findOverdueSchedules(@Param("technicianIds") Collection<Long> technicianIds,
                                                    @Param("status") MaintenanceScheduleStatus status,
                                                    @Param("dayStart") Instant dayStart, @Param("now") Instant now);
+
+
+    // 작업지시마다 가장 최근 예약 한 건씩 조회
+    @Query("""
+            SELECT s
+            FROM MaintenanceSchedule s
+            WHERE s.workOrderId IN :workOrderIds
+              AND NOT EXISTS (
+                  SELECT newer.id
+                  FROM MaintenanceSchedule newer
+                  WHERE newer.workOrderId = s.workOrderId
+                    AND (
+                        newer.createdAt > s.createdAt
+                        OR (
+                            newer.createdAt = s.createdAt
+                            AND newer.id > s.id
+                        )
+                    )
+              )
+            """)
+    List<MaintenanceSchedule> findLatestSchedulesByWorkOrderIds(@Param("workOrderIds") Collection<Long> workOrderIds);
+
+    // 작업 관리 목록 및 상세 조회용 활성 예약 일괄 조회
+    @Query("""
+            SELECT s
+            FROM MaintenanceSchedule s
+            WHERE s.workOrderId IN :workOrderIds
+              AND s.status IN :statuses
+            """)
+    List<MaintenanceSchedule> findStaffActiveSchedules(@Param("workOrderIds") Collection<Long> workOrderIds,
+                                                       @Param("statuses") Collection<MaintenanceScheduleStatus> statuses);
+
+    // 작업지시별 최신 예약 한 건씩 조회
+    @Query("""
+            SELECT s
+            FROM MaintenanceSchedule s
+            WHERE s.workOrderId IN :workOrderIds
+              AND NOT EXISTS (
+                  SELECT newer.id
+                  FROM MaintenanceSchedule newer
+                  WHERE newer.workOrderId = s.workOrderId
+                    AND (
+                        newer.createdAt > s.createdAt
+                        OR (
+                            newer.createdAt = s.createdAt
+                            AND newer.id > s.id
+                        )
+                    )
+              )
+            """)
+    List<MaintenanceSchedule> findStaffLatestSchedules(@Param("workOrderIds") Collection<Long> workOrderIds);
 }

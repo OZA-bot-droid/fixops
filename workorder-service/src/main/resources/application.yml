@@ -26,6 +26,8 @@ fixops:
     url: ${MEMBER_SERVICE_URL:http://127.0.0.1:8081}
   internal:
     workorder-authz-key: ${WORKORDER_AUTHZ_KEY}
+  asset:
+    url: ${ASSET_SERVICE_URL:http://asset:8082}
 
 
 # 예약 정책

@@ -6,20 +6,40 @@ import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "../components/QueryState";
 import { ActionModal } from "../components/ActionModal";
 import { Info } from "../components/Info";
+import { memberName } from "../utils/displayNames";
 
-export function RequestForm({ target, onOpen }) {
+export function RequestForm({ ctx, target, onOpen }) {
   const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
-    [duration, setDuration] = useState("60"),
     [selected, setSelected] = useState(null),
     [reason, setReason] = useState(""),
     [confirm, setConfirm] = useState(false);
+
+  // 작업지시에 등록된 예상 소요시간
+  const duration = target.estimatedDurationMinutes;
+
+  const validDuration =
+    Number.isInteger(duration) &&
+    duration >= 30 &&
+    duration <= 480 &&
+    duration % 30 === 0;
+
   const key = `${target.id}:${date}:${duration}`;
-  const q = useQuery(key, (s) =>
-    bookings.available(
-      { workOrderId: target.id, date, durationMinutes: Number(duration) },
+
+  const q = useQuery(key, (s) => {
+    if (!validDuration) {
+      throw new Error("작업지시의 예상 소요시간이 올바르지 않습니다.");
+    }
+
+    return bookings.available(
+      {
+        workOrderId: target.id,
+        date,
+        durationMinutes: duration,
+      },
       s,
-    ),
-  );
+    );
+  });
+
   const chosen = (q.data?.slots ?? []).find((s) => s.slotId === selected);
   function reload() {
     setSelected(null);
@@ -31,7 +51,8 @@ export function RequestForm({ target, onOpen }) {
         <p className="text-xs text-fixops-muted">WO-{target.id}</p>
         <h2 className="text-xl font-bold">{target.title}</h2>
         <p className="mt-2 text-sm text-fixops-muted">
-          담당 기술자 #{target.assignedTo}
+          담당 기술자{" "}
+          {target.assignedToName || memberName(ctx, target.assignedTo)}
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -50,20 +71,16 @@ export function RequestForm({ target, onOpen }) {
           }}
         />
         <Field
-          label="방문 소요 시간"
-          as="select"
-          value={duration}
-          onChange={(e) => {
-            setDuration(e.target.value);
-            setSelected(null);
-          }}
-        >
-          {Array.from({ length: 16 }, (_, i) => (i + 1) * 30).map((n) => (
-            <option key={n} value={n}>
-              {n}분
-            </option>
-          ))}
-        </Field>
+          label="예상 방문 소요시간"
+          value={
+            duration < 60
+              ? `${duration}분`
+              : duration % 60 === 0
+                ? `${duration / 60}시간`
+                : `${Math.floor(duration / 60)}시간 ${duration % 60}분`
+          }
+          disabled
+        />
       </div>
       <div className="flex items-center justify-between">
         <h3 className="font-bold">예약 가능 시간 (KST)</h3>
@@ -107,21 +124,21 @@ export function RequestForm({ target, onOpen }) {
         onChange={(e) => setReason(e.target.value)}
       />
       <Alert>
-        선택한 방문 시간은 기술자가 수락하기 전까지 확정되지 않습니다. 다른
-        예약이 먼저 확정될 경우 방문 시간 변경이 필요할 수 있습니다.
+        선택한 방문 시간으로 예약이 즉시 확정됩니다. 다른 예약이 먼저 등록된
+        경우 해당 시간을 다시 선택해야 합니다.
       </Alert>
       <div className="flex justify-end">
         <Button
-          disabled={!chosen || q.loading || !!q.error}
+          disabled={!validDuration || !chosen || q.loading || !!q.error}
           onClick={() => setConfirm(true)}
         >
-          예약 요청 확인
+          방문 예약
         </Button>
       </div>
       {confirm && chosen && (
         <ActionModal
           title="방문 예약 요청"
-          description="선택한 방문 시간으로 예약을 요청합니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
+          description="선택한 방문 시간으로 예약이 즉시 확정됩니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
           idempotent
           onClose={() => {
             setConfirm(false);
@@ -147,10 +164,6 @@ export function RequestForm({ target, onOpen }) {
               ["요청 사항", reason || "없음"],
             ]}
           />
-          <p className="text-sm">
-            예약 요청 후 기술자가 수락해야 방문 일정이 확정됩니다. 다른 예약이
-            먼저 확정될 경우 방문 시간이 변경될 수 있습니다.
-          </p>
         </ActionModal>
       )}
     </Card>

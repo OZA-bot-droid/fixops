@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import com.fixops.workorder.booking.domain.ReportBookingState;
 
 @Getter
 @Builder
@@ -43,6 +44,9 @@ public class ReportResponseDTO {
     // 신고 상태
     private ReportStatus status;
 
+    // 화면 표시용 방문 예약 상태
+    private ReportBookingState bookingState;
+
     // 연동된 작업지시 id
     private Long workOrderId;
 
@@ -67,15 +71,32 @@ public class ReportResponseDTO {
         return fromEntity(report, null);
     }
 
-
-    // 작업지시 제목을 포함한 DTO 생성
+    // 기존 작업지시 제목을 포함한 호출 방식 유지
     public static ReportResponseDTO fromEntity(Report report, String workOrderTitle) {
 
-        return ReportResponseDTO.builder().id(report.getId()).organizationId(report.getOrganizationId()).complexId(
-                report.getComplexId()).locationId(report.getLocationId()).title(report.getTitle()).description(
-                report.getDescription()).reportedBy(report.getReportedBy()).status(report.getStatus()).workOrderId(
-                report.getWorkOrderId()).workOrderTitle(workOrderTitle).reviewedBy(report.getReviewedBy()).reviewedAt(
-                report.getReviewedAt()).rejectionReason(report.getRejectionReason()).createdAt(
-                report.getCreatedAt()).updatedAt(report.getUpdatedAt()).build();
+        return fromEntity(report, workOrderTitle, null);
+    }
+
+    // 방문 예약 상태를 포함한 DTO 반환
+    public static ReportResponseDTO fromEntity(Report report, String workOrderTitle, ReportBookingState bookingState) {
+
+        return ReportResponseDTO.builder()
+                .id(report.getId())
+                .organizationId(report.getOrganizationId())
+                .complexId(report.getComplexId())
+                .locationId(report.getLocationId())
+                .title(report.getTitle())
+                .description(report.getDescription())
+                .reportedBy(report.getReportedBy())
+                .status(report.getStatus())
+                .bookingState(bookingState)
+                .workOrderId(report.getWorkOrderId())
+                .workOrderTitle(workOrderTitle)
+                .reviewedBy(report.getReviewedBy())
+                .reviewedAt(report.getReviewedAt())
+                .rejectionReason(report.getRejectionReason())
+                .createdAt(report.getCreatedAt())
+                .updatedAt(report.getUpdatedAt())
+                .build();
     }
 }

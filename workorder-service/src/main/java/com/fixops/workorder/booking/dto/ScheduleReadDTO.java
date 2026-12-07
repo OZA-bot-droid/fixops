@@ -28,6 +28,9 @@ public record ScheduleReadDTO(
 
         Long requestedBy,
 
+        // 방문 예약 요청 사항
+        String requestReason,
+
         Instant startAt,
 
         Instant endAt,

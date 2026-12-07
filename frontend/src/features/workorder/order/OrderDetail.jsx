@@ -16,6 +16,8 @@ import { locationName, memberName } from "../utils/displayNames";
 import { RecordForm } from "../components/RecordForm";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
 import { assetName } from "../utils/assets";
+import { canBookOrder } from "../utils/bookingPermissions";
+import { OrderBookingState } from "../components/OrderBookingState";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -84,6 +86,46 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       ["우선순위", <State value={w.priority} />],
 
+                      // 예상 소요시간
+                      [
+                        "예상 소요시간",
+                        w.estimatedDurationMinutes != null
+                          ? `${w.estimatedDurationMinutes}분`
+                          : "미설정",
+                      ],
+
+                      // 예약 주체
+                      [
+                        "예약 주체",
+                        {
+                          ADMIN: "관리자",
+                          USER: "신고자",
+                          TECHNICIAN: "담당 기술자",
+                        }[w.bookingOwnerRole] || "미설정",
+                      ],
+
+                      [
+                        "방문 예약 상태",
+                        <OrderBookingState summary={w.bookingSummary} />,
+                      ],
+
+                      [
+                        [
+                          "CANCELLED",
+                          "REJECTED",
+                          "EXPIRED",
+                          "COMPLETED",
+                        ].includes(w.bookingSummary?.state)
+                          ? "최근 방문 일정"
+                          : "방문 일정",
+
+                        w.bookingSummary?.startAt && w.bookingSummary?.endAt
+                          ? `${formatDate(w.bookingSummary.startAt)} ~ ${formatDate(
+                              w.bookingSummary.endAt,
+                            )}`
+                          : "미등록",
+                      ],
+
                       isAdmin
                         ? ["설비 이름", assetName(ctx, w.assetId)]
                         : ["설비 ID", w.assetId],
@@ -107,19 +149,44 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       ["수정일", formatDate(w.updatedAt)],
                     ]}
                   />
+
+                  {/* 신규 예약 종료 안내 */}
+                  {isAdmin &&
+                    w.status === "ASSIGNED" &&
+                    w.bookingSummary?.required === true &&
+                    ["CANCELLED", "REJECTED", "EXPIRED"].includes(
+                      w.bookingSummary?.state,
+                    ) && (
+                      <Alert>
+                        기존 방문 예약이 종료되었습니다. 새 방문 예약을 확정해야
+                        작업을 시작할 수 있습니다.
+                      </Alert>
+                    )}
+
                   <p className="whitespace-pre-wrap break-words text-sm">
                     {w.description || "내용 없음"}
                   </p>
                 </>
               ) : (
                 <OrderHistory
-                  key={tab}
+                  key={`${id}:${tab}`}
                   id={id}
                   tab={tab}
                   ctx={ctx}
                   goBooking={goBooking}
                 />
               )}
+
+              {/* 작업 시작 불가 사유 안내 */}
+              {ctx.role === "TECHNICIAN" &&
+                w.status === "ASSIGNED" &&
+                w.canStartWork !== true && (
+                  <Alert>
+                    {w.workStartUnavailableReason ||
+                      "현재 작업을 시작할 수 없습니다. 최신 정보를 확인해 주세요."}
+                  </Alert>
+                )}
+
               <div className="flex flex-wrap justify-end gap-2">
                 {isAdmin && ["REPORTED", "ASSIGNED"].includes(w.status) && (
                   <Button
@@ -131,16 +198,14 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
                   </Button>
                 )}
-                {isAdmin &&
-                  sameId(w.reportedBy, ctx.actor) &&
-                  ["ASSIGNED", "IN_PROGRESS"].includes(w.status) && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => goBooking({ workOrderId: w.id })}
-                    >
-                      방문 예약
-                    </Button>
-                  )}
+                {canBookOrder(ctx, w) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => goBooking({ workOrderId: w.id })}
+                  >
+                    방문 예약
+                  </Button>
+                )}
                 {isAdmin &&
                   ["REPORTED", "ASSIGNED", "IN_PROGRESS"].includes(
                     w.status,
@@ -161,7 +226,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </Button>
                 )}
                 {!isAdmin && w.status === "ASSIGNED" && (
-                  <Button onClick={() => setAction("IN_PROGRESS")}>
+                  <Button
+                    disabled={w.canStartWork !== true}
+                    onClick={() => setAction("IN_PROGRESS")}
+                  >
                     작업 시작
                   </Button>
                 )}
@@ -202,7 +270,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                         ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
                         : "작업을 수행할 담당 기술자를 지정합니다."
                       : action === "IN_PROGRESS"
-                        ? "배정된 작업을 시작하고 진행 중 상태로 변경합니다."
+                        ? "작업 시작 조건을 확인한 후 진행 중 상태로 변경합니다."
                         : action === "COMPLETED"
                           ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
                           : action === "CANCELLED"

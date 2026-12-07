@@ -17,6 +17,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import com.fixops.workorder.workorder.domain.BookingOwnerRole;
+import com.fixops.workorder.workorder.domain.WorkOrderStatus;
+
+import java.util.Objects;
+
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +34,9 @@ public class BookingLifecycleService {
 
     private final Clock clock;
 
+    // 작업 시작 가능 여부 및 불가 사유
+    public record WorkStartDecision(boolean allowed, String unavailableReason) {
+    }
 
     // 기술자 재배정에 따른 활성 예약 자동 취소
     public void cancelForReassignment(WorkOrder workOrder, Long userId) {
@@ -43,6 +51,108 @@ public class BookingLifecycleService {
         cancelActiveSchedule(workOrder, userId, "작업지시 취소로 인한 자동 취소");
     }
 
+
+    // 작업지시 상세 조회용 작업 시작 가능 여부 확인
+    public WorkStartDecision getWorkStartDecision(WorkOrder workOrder) {
+
+        MaintenanceSchedule activeSchedule = scheduleRepository.findByWorkOrderIdAndStatusIn(workOrder.getId(),
+                                                                                             MaintenanceScheduleStatus.activeStatuses()).orElse(
+                null);
+
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+
+
+        return evaluateWorkStart(workOrder, activeSchedule, now);
+    }
+
+    // 실제 작업 시작 전 방문 예약 검증
+    public void validateScheduleForWorkStart(WorkOrder workOrder) {
+
+        // 호출자가 WorkOrder 행을 먼저 잠근 상태여야 함
+        MaintenanceSchedule activeSchedule = scheduleRepository.findActiveScheduleForUpdate(workOrder.getId(),
+                                                                                            MaintenanceScheduleStatus.activeStatuses()).orElse(null);
+
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+
+
+        WorkStartDecision decision = evaluateWorkStart(workOrder, activeSchedule, now);
+
+
+        if (!decision.allowed()) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
+    }
+
+    // 작업 시작 가능 여부 공통 판단
+    private WorkStartDecision evaluateWorkStart(WorkOrder workOrder, MaintenanceSchedule activeSchedule,
+                                                Instant now) {
+
+        // 1. 작업 시작 가능 상태 검증
+        if (workOrder.getStatus() != WorkOrderStatus.ASSIGNED) {
+
+            return new WorkStartDecision(false, "배정 완료 상태의 작업만 시작할 수 있습니다.");
+        }
+
+
+        // 2. 담당 기술자 존재 여부
+        if (workOrder.getAssignedTo() == null) {
+
+            return new WorkStartDecision(false, "담당 기술자가 배정되지 않았습니다.");
+        }
+
+
+        // 3. 예약 주체 설정 여부
+        if (workOrder.getBookingOwnerRole() == null) {
+
+            return new WorkStartDecision(false, "예약 주체가 설정되지 않은 작업지시입니다.");
+        }
+
+        // 4. 관리자 직접 등록 및 개인 세대 신고 기반 작업은 예약 필수
+        boolean bookingRequired = workOrder.getBookingOwnerRole().requiresBooking();
+
+        // 5. 활성 예약이 없는 경우
+        if (activeSchedule == null) {
+
+            // 예약이 필수인 작업
+            if (bookingRequired) {
+
+                String reason = workOrder.getBookingOwnerRole() == BookingOwnerRole.ADMIN ? "관리자가 방문 예약을 확정한 후 작업을 시작할 수 있습니다." : "방문 예약이 확정된 후 작업을 시작할 수 있습니다.";
+
+                return new WorkStartDecision(false, reason);
+            }
+
+            // 예약이 필수가 아닌 작업
+            return new WorkStartDecision(true, null);
+        }
+
+
+        // 6. 예약 담당 기술자와 현재 담당 기술자 일치 여부
+        if (!Objects.equals(activeSchedule.getTechnicianId(), workOrder.getAssignedTo())) {
+
+            return new WorkStartDecision(false, "방문 예약의 담당 기술자가 현재 배정 정보와 일치하지 않습니다.");
+        }
+
+
+        // 7. 예약 확정 여부
+        if (activeSchedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED) {
+
+            return new WorkStartDecision(false, "방문 예약이 아직 확정되지 않았습니다.");
+        }
+
+
+        // 8. 방문 시작 예정 시각 도달 여부
+        if (now.isBefore(activeSchedule.getStartAt())) {
+
+            return new WorkStartDecision(false, "방문 예정 시각 이후에 작업을 시작할 수 있습니다.");
+        }
+
+
+        // 9. 모든 작업 시작 조건 충족
+        return new WorkStartDecision(true, null);
+    }
 
     // 작업지시 완료 전 활성 예약 존재 여부 검증
     public void validateNoActiveScheduleForCompletion(WorkOrder workOrder) {
@@ -79,8 +189,8 @@ public class BookingLifecycleService {
 
 
         // 3. 현재 Proposal 잠금 조회
-        ScheduleProposal proposal = bookingLockService.lockCurrentProposal(schedule, schedule.getCurrentProposalId());
-
+        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+                schedule, schedule.getCurrentProposalId());
 
         // 4. 현재 처리 기준 시각
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -91,7 +201,7 @@ public class BookingLifecycleService {
 
             // 협의 중인 예약은 현재 Proposal이
             // 반드시 PENDING 상태여야 함
-            if (!proposal.getStatus().isPending()) {
+            if (proposal == null || !proposal.getStatus().isPending()) {
 
                 throw new IllegalStateException("협의 중인 예약의 현재 Proposal 상태가 " + "올바르지 않습니다.");
             }
@@ -102,10 +212,10 @@ public class BookingLifecycleService {
 
         } else {
 
-            // 6. 확정 예약은 ACCEPTED Proposal 유지
-            if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED || proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+            // 6. 확정 예약 상태 및 기존 Proposal 정합성 검증
+            if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED || (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED)) {
 
-                throw new IllegalStateException("활성 예약과 현재 Proposal의 상태가 " + "일치하지 않습니다.");
+                throw new IllegalStateException("활성 예약 상태가 올바르지 않습니다.");
             }
         }
 

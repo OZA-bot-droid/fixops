@@ -15,16 +15,22 @@ export function ReportTarget({ ctx, reportId, children }) {
   return (
     <QueryState query={q}>
       {({ r, c }) =>
-        c.canRequestBooking ? (
+        c.canRequestBooking && c.bookingOwnerRole === "USER" ? (
           children({
             id: c.workOrderId,
+
             title: c.workOrderTitle || r.workOrderTitle || r.title,
+
             assignedTo: c.technicianId,
+
+            // 작업지시에 설정된 예상 소요시간
+            estimatedDurationMinutes: c.estimatedDurationMinutes,
+
+            // 예약 주체
+            bookingOwnerRole: c.bookingOwnerRole,
           })
         ) : (
-          <Alert>
-            {c.unavailableReason || "현재 예약을 요청할 수 없습니다."}
-          </Alert>
+          <Alert>{c.unavailableReason || "현재 예약할 수 없습니다."}</Alert>
         )
       }
     </QueryState>

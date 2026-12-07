@@ -59,6 +59,16 @@ public class WorkOrder extends BaseEntity {
     @Column(name = "priority", nullable = false, length = 20)
     private WorkOrderPriority priority;
 
+    // 예상 방문 소요시간 (분) - 기술자 지정
+    @Builder.Default
+    @Column(name = "estimated_duration_minutes", nullable = false)
+    private Integer estimatedDurationMinutes = 60;
+
+    // 방문 예약 주체
+    @Enumerated(EnumType.STRING)
+    @Column(name = "booking_owner_role", length = 20)
+    private BookingOwnerRole bookingOwnerRole;
+
     // 작업 상태
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)

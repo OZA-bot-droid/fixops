@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -50,6 +52,12 @@ public class WorkOrderSaveDTO {
 
     // 우선순위
     private WorkOrderPriority priority;
+
+    // 예상 방문 소요시간 (분)
+    @NotNull
+    @Min(30)
+    @Max(480)
+    private Integer estimatedDurationMinutes;
 
     // 연관 작업지시 ID
     @Positive

@@ -13,4 +13,8 @@ export const reports = {
   reject: (id, body) => patch(`${R}/${id}/reject`, body),
   context: (id, signal) =>
     get(`${R}/my/${id}/booking-context`, undefined, signal),
+
+  // 본인 신고의 예약 이력 페이지 조회
+  bookingHistory: (id, params, signal) =>
+    get(`${R}/my/${id}/booking-history`, params, signal),
 };

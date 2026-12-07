@@ -28,37 +28,48 @@ const cols = (ctx) => [
   ["기술자", (r) => r.technicianName || memberName(ctx, r.technicianId)],
   [
     "상태",
-    (r) => (
-      <div className="flex flex-col items-start gap-1">
-        <State value={r.status} />
+    (r) => {
+      // 확정 예약의 일정 경고 표시
+      if (r.status === "CONFIRMED") {
+        // 1. 예정 시간 초과
+        if (r.overdue) {
+          return (
+            <span className="inline-flex whitespace-nowrap rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
+              예정 시간 초과
+            </span>
+          );
+        }
 
-        {r.overdue && (
-          <span className="text-xs font-medium text-red-600">
-            예정 시간 초과
-          </span>
-        )}
+        // 2. 방문 지연 가능
+        if (r.delayRisk) {
+          return (
+            <span className="inline-flex whitespace-nowrap rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-800">
+              방문 지연 가능
+            </span>
+          );
+        }
+      }
 
-        {r.delayRisk && (
-          <span className="text-xs font-medium text-amber-700">
-            방문 지연 가능
-          </span>
-        )}
-      </div>
-    ),
+      // 3. 기존 예약 상태 표시
+      return <State value={r.status} />;
+    },
   ],
 ];
 export function BookingList({ ctx, onOpen, onCreate }) {
   const [status, setStatus] = useState(""),
     [draft, setDraft] = useState(""),
     [page, setPage] = useState(0),
-    [mode, setMode] = useState("list");
+    [mode, setMode] = useState("list"),
+    [sort, setSort] = useState("createdAt,desc");
+
   const params = {
     ...listScope(ctx),
     ...(status ? { status } : {}),
     page,
     size: 10,
-    sort: "startAt,asc",
+    sort,
   };
+
   const q = useQuery(JSON.stringify([ctx.role, params]), async (s) =>
     assertListScope(await bookings.list(ctx.role, params, s), params),
   );
@@ -90,7 +101,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 새로고침
               </Button>
 
-              {ctx.role === "ADMIN" && (
+              {["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
                 <Button onClick={onCreate} className="whitespace-nowrap">
                   + 방문 예약
                 </Button>
@@ -129,6 +140,24 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 </option>
               ))}
             </Field>
+            <Field
+              label="정렬"
+              as="select"
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="createdAt,desc">최신순</option>
+
+              <option value="createdAt,asc">오래된 순</option>
+
+              <option value="startAt,asc">방문 예정일 빠른 순</option>
+
+              <option value="startAt,desc">방문 예정일 늦은 순</option>
+            </Field>
+
             <Button type="submit">검색</Button>
           </form>
           <QueryState query={q}>

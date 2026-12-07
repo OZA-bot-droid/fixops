@@ -114,3 +114,42 @@ export function calendarDayEvents(day, rows) {
     ];
   });
 }
+
+// 날짜를 한국어 형식으로 변환
+// 2026-12-03 → 2026년 12월 3일
+export function formatCalendarDate(date, includeYear = true) {
+  const [year, month, day] = date.split("-").map(Number);
+
+  return includeYear ? `${year}년 ${month}월 ${day}일` : `${month}월 ${day}일`;
+}
+
+// 캘린더 제목 생성
+export function formatCalendarTitle(anchor, view) {
+  // 월간 캘린더
+  if (view === "month") {
+    const [year, month] = anchor.split("-").map(Number);
+
+    return `${year}년 ${month}월`;
+  }
+
+  // 주간 캘린더
+  if (view === "week") {
+    const range = calendarRange(anchor, view);
+
+    const start = range.start;
+
+    // 조회 종료일은 다음 주 월요일이므로 하루 빼기
+    const end = addDays(range.end, -1);
+
+    // 연도를 넘어가는 주간인지 확인
+    const sameYear = start.slice(0, 4) === end.slice(0, 4);
+
+    return (
+      `${formatCalendarDate(start)} ~ ` +
+      `${formatCalendarDate(end, !sameYear)}`
+    );
+  }
+
+  // 일간 캘린더
+  return formatCalendarDate(anchor);
+}

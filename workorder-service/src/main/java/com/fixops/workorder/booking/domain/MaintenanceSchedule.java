@@ -58,10 +58,16 @@ public class MaintenanceSchedule extends BaseEntity {
     @Column(name = "current_proposal_id")
     private Long currentProposalId;
 
-
-    // 전체 일정 협의 만료 시각
-    @Column(name = "negotiation_expires_at", nullable = false)
+    
+    // 이전 일정 협의 방식의 만료 시각
+    // 즉시 확정 예약에서는 null
+    @Column(name = "negotiation_expires_at")
     private Instant negotiationExpiresAt;
+
+
+    // 방문 예약 요청 사항
+    @Column(name = "request_reason", columnDefinition = "TEXT")
+    private String requestReason;
 
 
     // 예약 확정 시각
@@ -254,6 +260,15 @@ public class MaintenanceSchedule extends BaseEntity {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
+
+        // 협의 중이 아니거나 협의 만료 시각이 없는 경우
+        if (!status.isNegotiating() || negotiationExpiresAt == null) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
+
+
+        // 전체 협의 유효기간 경과 여부
         if (!now.isBefore(negotiationExpiresAt)) {
 
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);

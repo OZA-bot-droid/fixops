@@ -49,11 +49,15 @@ function BookingContent({ base }) {
   const onOpen = (i) => setParams({ scheduleId: String(i) });
   const back = () => setParams({});
   const creating = !!(wid || rid);
+
+  // 작업지시 기반 방문 예약 화면 접근 가능 역할
+  const isStaff = ["ADMIN", "TECHNICIAN"].includes(ctx.role);
+
   return (
     <>
       <PageHeader
-        title={id ? "예약 상세" : creating ? "방문 예약 요청" : "예약 일정"}
-        description="방문 예약 및 일정 협의를 관리합니다."
+        title={id ? "예약 상세" : creating ? "방문 예약" : "예약 일정"}
+        description="방문 예약 및 확정된 일정을 관리합니다."
       />
 
       {!id && !creating && needsResidentScope && (
@@ -78,13 +82,23 @@ function BookingContent({ base }) {
           {ctx.role === "USER" && rid ? (
             <ReportTarget ctx={ctx} reportId={rid}>
               {(target) => (
-                <RequestForm key={target.id} target={target} onOpen={onOpen} />
+                <RequestForm
+                  key={target.id}
+                  ctx={ctx}
+                  target={target}
+                  onOpen={onOpen}
+                />
               )}
             </ReportTarget>
-          ) : ctx.role === "ADMIN" && wid ? (
+          ) : isStaff && wid ? (
             <OrderTarget ctx={ctx} id={wid} onOpen={onOpen}>
               {(target) => (
-                <RequestForm key={target.id} target={target} onOpen={onOpen} />
+                <RequestForm
+                  key={target.id}
+                  ctx={ctx}
+                  target={target}
+                  onOpen={onOpen}
+                />
               )}
             </OrderTarget>
           ) : (
@@ -93,10 +107,14 @@ function BookingContent({ base }) {
             </Alert>
           )}
         </div>
-      ) : choosing && ctx.role === "ADMIN" ? (
+      ) : choosing && isStaff ? (
         <ChooseOrder
           ctx={ctx}
-          onChoose={(i) => setParams({ workOrderId: String(i) })}
+          onChoose={(i) =>
+            setParams({
+              workOrderId: String(i),
+            })
+          }
           onBack={back}
         />
       ) : (

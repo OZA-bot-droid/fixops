@@ -1,5 +1,5 @@
 import { ACTIVE } from "../utils/constants";
-import { formatTime } from "../utils/dateTime";
+import { formatTime, todayKST } from "../utils/dateTime";
 import { calendarDayEvents, placeEvents } from "../utils/calendarUtils";
 
 const HOUR_PX = 84;
@@ -14,6 +14,12 @@ const timeLabel = (minute) =>
 export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
   // 일간 캘린더 여부
   const isDayView = days.length === 1;
+
+  // 주간 캘린더 여부
+  const isWeekView = days.length === 7;
+
+  // 오늘 날짜 확인
+  const today = todayKST();
 
   const active = rows.filter((row) => ACTIVE.includes(row.status));
 
@@ -71,18 +77,50 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
 
           const holiday = closedDays.get(day);
 
+          const isHoliday = holiday?.reason === "HOLIDAY";
+
           const closed = Boolean(holiday) || weekday === 0 || weekday === 6;
+
+          // 오늘 날짜 여부 (주간 및 일간)
+          const isToday = day === today;
+
+          // 주간 캘린더에서만 테두리 및 배경색 강조
+          const highlightToday = isWeekView && isToday;
 
           return (
             <div
               key={day}
-              className={`border-b border-r border-fixops-border p-2 text-sm ${
-                closed ? "bg-fixops-background" : "bg-white"
+              aria-current={isToday ? "date" : undefined}
+              className={`relative border-b border-r border-fixops-border p-2 text-sm ${
+                isHoliday
+                  ? "bg-red-50"
+                  : closed
+                    ? "bg-fixops-background"
+                    : highlightToday
+                      ? "bg-blue-50"
+                      : "bg-white"
               }`}
+              style={
+                highlightToday
+                  ? {
+                      boxShadow:
+                        "inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6, inset 0 2px 0 #3b82f6",
+                    }
+                  : undefined
+              }
             >
-              <p className="font-semibold">
-                {day.slice(5).replace("-", "/")} ({WEEKDAYS[weekday]})
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold">
+                  {Number(day.slice(5, 7))}월 {Number(day.slice(8, 10))}일 (
+                  {WEEKDAYS[weekday]})
+                </p>
+
+                {isToday && (
+                  <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    오늘
+                  </span>
+                )}
+              </div>
 
               {closed && (
                 <p className="text-xs text-fixops-danger">
@@ -113,15 +151,35 @@ export function CalendarTimeView({ days, rows, closedDays, onOpen }) {
         {columns.map(({ day, events, laneCount }) => {
           const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
 
+          const isToday = isWeekView && day === today;
+
+          const isHoliday = closedDays.get(day)?.reason === "HOLIDAY";
+
           const closed = closedDays.has(day) || weekday === 0 || weekday === 6;
 
           return (
             <div
               key={day}
               className={`relative border-r border-fixops-border ${
-                closed ? "bg-fixops-background" : "bg-white"
+                isHoliday
+                  ? "bg-red-50"
+                  : closed
+                    ? "bg-fixops-background"
+                    : isToday
+                      ? "bg-blue-50/30"
+                      : "bg-white"
               }`}
-              style={{ height: height + 18 }}
+              style={{
+                height: height + 18,
+
+                // 왼쪽, 오른쪽, 하단 파란 테두리
+                ...(isToday
+                  ? {
+                      boxShadow:
+                        "inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6, inset 0 -2px 0 #3b82f6",
+                    }
+                  : {}),
+              }}
             >
               {/* 시간 구분선 */}
               {hours.map((minute) => (

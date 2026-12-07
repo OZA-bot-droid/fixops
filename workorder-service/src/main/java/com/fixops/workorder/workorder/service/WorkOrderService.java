@@ -14,7 +14,14 @@ import com.fixops.workorder.booking.service.BookingLifecycleService;
 import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
 import com.fixops.workorder.common.security.domain.MemberRole;
+import com.fixops.workorder.workorder.policy.BookingOwnerPolicy;
+
+import com.fixops.workorder.booking.service.WorkOrderBookingSummaryService;
+import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
+
+
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
+
 
 @Service
 @Transactional
@@ -36,6 +45,8 @@ public class WorkOrderService {
     private final WorkOrderAssignmentHistoryRepository workOrderAssignmentHistoryRepository;
     private final BookingLifecycleService bookingLifecycleService;
     private final WorkOrderAuthorization workOrderAuthorization;
+    private final BookingOwnerPolicy bookingOwnerPolicy;
+    private final WorkOrderBookingSummaryService bookingSummaryService;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -43,22 +54,23 @@ public class WorkOrderService {
         // 1. 입력값 검증
         validateSaveFields(dto);
 
+        // 예상 방문 소요시간 검증
+        validateEstimatedDuration(dto.getEstimatedDurationMinutes());
 
         // 2. 작업지시 생성 권한 검증
         AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
-                                                                              dto.getComplexId(), dto.getReportId());
-
+                                                                              dto.getComplexId());
 
         // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
 
 
-        // 기술자 직접 접수 여부
-        boolean technicianAccept = decision.role() == MemberRole.TECHNICIAN;
+        // 기술자가 생성한 작업지시 여부
+        boolean technicianCreated = decision.role() == MemberRole.TECHNICIAN;
 
 
-        // 기술자는 신고 기반 작업지시만 생성 가능
-        if (technicianAccept && (dto.getReportId() == null || dto.getRelatedWorkOrderId() != null)) {
+        // 기술자는 후속 작업지시 생성 불가
+        if (technicianCreated && dto.getRelatedWorkOrderId() != null) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
@@ -90,8 +102,10 @@ public class WorkOrderService {
                                  dto.getLocationId());
 
 
-        // TODO: Asset - 장소 및 설비 유효성 검증
-
+        // 실제 장소 유형을 기반으로 예약 주체 결정
+        BookingOwnerRole bookingOwnerRole = bookingOwnerPolicy.resolve(bearer, dto.getOrganizationId(),
+                                                                       dto.getComplexId(), dto.getLocationId(),
+                                                                       report != null, decision.role());
 
         // 6. 작업지시 생성
         WorkOrder workOrder = WorkOrder.builder()
@@ -113,6 +127,10 @@ public class WorkOrderService {
 
                 .priority(dto.getPriority() == null ? WorkOrderPriority.MEDIUM : dto.getPriority())
 
+                .estimatedDurationMinutes(dto.getEstimatedDurationMinutes())
+
+                .bookingOwnerRole(bookingOwnerRole)
+
                 .status(WorkOrderStatus.REPORTED)
 
                 .relatedWorkOrderId(dto.getRelatedWorkOrderId())
@@ -121,7 +139,7 @@ public class WorkOrderService {
 
 
         // 7. 기술자 직접 접수인 경우 본인 자동 배정
-        if (technicianAccept) {
+        if (technicianCreated) {
 
             workOrder.assign(userId);
         }
@@ -140,8 +158,8 @@ public class WorkOrderService {
             report.review(userId);
 
 
-            // 기술자 직접 접수라면 신고 상태도 ASSIGNED
-            if (technicianAccept) {
+            // 기술자 신고 접수라면 신고 상태도 ASSIGNED
+            if (technicianCreated) {
 
                 report.changeStatus(ReportStatus.ASSIGNED);
             }
@@ -153,16 +171,14 @@ public class WorkOrderService {
 
 
         // 11. 기술자 자동 배정 이력
-        if (technicianAccept) {
+        if (technicianCreated) {
 
             // 상태 변경 이력
-            workOrderHistoryRepository.save(
-                    new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
 
 
             // 담당 기술자 배정 이력
-            workOrderAssignmentHistoryRepository.save(
-                    new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
+            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
         }
 
 
@@ -171,7 +187,7 @@ public class WorkOrderService {
     }
 
     // 조직·단지별 목록 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<WorkOrderResponseDTO> getWorkOrders(String bearer, Long organizationId, Long complexId,
                                                     Long locationId, Long assetId, String title, WorkOrderStatus status,
                                                     WorkOrderPriority priority, Long assignedTo, int page, int size) {
@@ -200,32 +216,46 @@ public class WorkOrderService {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
-        return workOrderRepository.searchWorkOrders(organizationId,
-                                                    complexId,
-                                                    locationId,
-                                                    assetId,
-                                                    status,
-                                                    priority,
-                                                    assignedTo,
-                                                    keyword,
-                                                    pageable
-        ).map(WorkOrderResponseDTO::fromEntity);
+        return toBookingReadPage(
+                workOrderRepository.searchWorkOrders(
+                        organizationId,
+                        complexId,
+                        locationId,
+                        assetId,
+                        status,
+                        priority,
+                        assignedTo,
+                        keyword,
+                        pageable
+                )
+        );
     }
 
     // 작업지시 상세 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WorkOrderResponseDTO getWorkOrder(Long id, String bearer) {
 
+        // 1. 작업지시 조회
         WorkOrder workOrder = findWorkOrder(id);
 
-        // ADMIN 또는 해당 작업 담당 TECHNICIAN
+
+        // 2. ADMIN 또는 해당 작업 담당 TECHNICIAN
         workOrderAuthorization.requireRead(bearer, workOrder);
 
-        // 연관 작업지시 제목 조회
-        String relatedWorkOrderTitle =
-                findRelatedWorkOrderTitle(workOrder);
 
-        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle);
+        // 3. 연관 작업지시 제목 조회
+        String relatedWorkOrderTitle = findRelatedWorkOrderTitle(workOrder);
+
+
+        // 4. 작업 시작 가능 여부 확인
+        BookingLifecycleService.WorkStartDecision startDecision = bookingLifecycleService.getWorkStartDecision(
+                workOrder);
+
+
+        // 5. 작업지시 상세 응답 반환
+        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle, startDecision.allowed(),
+                startDecision.unavailableReason(),
+                bookingSummaryService.getSummaries(List.of(workOrder)).get(workOrder.getId()));
     }
 
     // 작업자 배정 또는 재배정
@@ -334,11 +364,15 @@ public class WorkOrderService {
         // 6. WorkOrder 상태 변경에 따른 Booking 정합성 처리
         switch (next) {
 
-            // 작업지시 취소 - 활성 예약이 존재하면 먼저 예약을 취소
+            // 작업 시작 - 예약 상태 및 방문 시작 시각 검증
+            case IN_PROGRESS -> bookingLifecycleService.validateScheduleForWorkStart(workOrder);
+
+
+            // 작업지시 취소 - 기존 활성 예약 자동 취소
             case CANCELLED -> bookingLifecycleService.cancelForWorkOrderCancellation(workOrder, userId);
 
 
-            // 작업지시 완료 - 활성 예약이 존재하면 BusinessException을 발생 - > Report와 WorkOrder의 상태 변경 및 이력 저장까지 진행 X
+            // 작업지시 완료 - 활성 예약이 없어야 함
             case COMPLETED -> bookingLifecycleService.validateNoActiveScheduleForCompletion(workOrder);
 
 
@@ -407,7 +441,7 @@ public class WorkOrderService {
     }
 
     // 작업자(TECHNICIAN) 본인에게 배정된 작업 조회
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<WorkOrderResponseDTO> getMyWorkOrders(String bearer, Long organizationId, Long complexId, Long locationId,
                                                       Long assetId, String title, WorkOrderStatus status, WorkOrderPriority priority, int page, int size) {
         // 페이지 검증
@@ -439,9 +473,19 @@ public class WorkOrderService {
         // 최신순 조회
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
-        // assignedTo에 작업자 ID 전달해서 작업자 본인의 작업 목록 조회
-        return workOrderRepository.searchWorkOrders(organizationId, complexId, locationId, assetId, status, priority, userId,
-                keyword, pageable).map(WorkOrderResponseDTO::fromEntity);
+        return toBookingReadPage(
+                workOrderRepository.searchWorkOrders(
+                        organizationId,
+                        complexId,
+                        locationId,
+                        assetId,
+                        status,
+                        priority,
+                        userId,
+                        keyword,
+                        pageable
+                )
+        );
     }
 
 
@@ -457,6 +501,15 @@ public class WorkOrderService {
 
         // WorkOrder 행에 비관적 쓰기 잠금 획득
         return workOrderRepository.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    // 작업지시 목록의 예약 상태 일괄 조회 및 DTO 변환
+    private Page<WorkOrderResponseDTO> toBookingReadPage(Page<WorkOrder> page) {
+
+        Map<Long, WorkOrderBookingSummary> summaries = bookingSummaryService.getSummaries(page.getContent());
+
+        return page.map(
+                order -> WorkOrderResponseDTO.fromEntity(order, null, null, null, summaries.get(order.getId())));
     }
 
 
@@ -621,6 +674,15 @@ public class WorkOrderService {
     // 조직·단지 검색 조건 기본 검증
     private void validateScope(Long organizationId, Long complexId) {
         if (organizationId == null || organizationId <= 0 || complexId == null || complexId <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+    }
+
+    // 예상 방문 소요시간 검증
+    private void validateEstimatedDuration(Integer minutes) {
+
+        if (minutes == null || minutes < 30 || minutes > 480 || minutes % 30 != 0) {
+
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
     }

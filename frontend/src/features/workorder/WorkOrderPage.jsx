@@ -55,13 +55,9 @@ function WorkOrderContent({ base }) {
   const kind =
     ctx.role === "USER"
       ? "report"
-      : ctx.role === "TECHNICIAN"
-        ? params.get("tab") === "report"
-          ? "report"
-          : "order"
-        : params.get("tab") === "order"
-          ? "order"
-          : "report";
+      : params.get("tab") === "order"
+        ? "order"
+        : "report";
   const id = params.get("id");
   const open = (k, id) => setParams({ tab: k, id: String(id) });
   const back = () => setParams({ tab: kind });
@@ -80,7 +76,7 @@ function WorkOrderContent({ base }) {
           ctx.role === "USER"
             ? "시설 고장 및 불편 사항을 신고하고 처리 현황을 확인합니다."
             : ctx.role === "TECHNICIAN"
-              ? "접수 가능한 신고를 확인하고 담당 작업을 관리합니다."
+              ? "신고 접수, 작업지시 직접 등록 및 담당 작업을 관리합니다."
               : "시설 신고, 작업지시 및 진행 상태를 관리합니다."
         }
       />
@@ -143,7 +139,7 @@ function WorkOrderContent({ base }) {
             onCreate={
               ctx.role === "USER"
                 ? () => setCreate("newReport")
-                : ctx.role === "ADMIN" && kind === "order"
+                : ["ADMIN", "TECHNICIAN"].includes(ctx.role) && kind === "order"
                   ? () => setCreate("newWork")
                   : undefined
             }
