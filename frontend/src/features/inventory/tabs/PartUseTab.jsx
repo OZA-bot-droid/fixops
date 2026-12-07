@@ -23,7 +23,7 @@ const CARDS_PER_PAGE = 10;
  *                 (보기 + [사용 중지]만, 2026-12-01). 중지하면 사용 중 목록에서 빠진다. [← 목록으로] 로 복귀
  *   보기 방식     카드로만 보여 준다 (카드/표 전환은 2026-12-02 에 없앴다). 한 쪽 10개(PC 5칸 × 2줄), 아래 쪽 번호
  *                 (사용 가능·부족 필터가 화면에서 거르는 방식이라 쪽도 화면에서 나눈다. 활성 부품 최대 100개)
- *   사용 내역     "사용 내역" 탭으로 옮김 (2026-12-07, UsageHistoryTab). 여기서는 "오늘 사용" 건수만 센다
+ *   사용 내역     "사용 내역" 탭으로 옮김 (2026-12-07, UsageHistoryTab). 여기서는 "오늘 사용" 작업지시 수만 센다
  *   요약 카드 4개를 누르면 그 값에 해당하는 목록으로 조회된다
  *     사용 가능 부품 → 부품 표 "사용 가능" / 부족 부품 → 부품 표 "부족"
  *     오늘 사용 → "사용 내역" 탭의 [오늘] 로 이동 / 비활성 부품 → 부품 목록 "비활성" (2026-12-02, 원래 "최근 사용")
@@ -41,7 +41,7 @@ export default function PartUseTab({ onNavigate }) {
   const [notice, setNotice] = useState("");
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
-  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: "오늘 사용" 카드 건수에만 씀
+  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: "오늘 사용" 카드에만 씀
   const everything = parts.data?.content || [];
   const all = everything.filter((p) => p.status !== "INACTIVE");          // 사용 중인 부품 (요약 카드·사용 등록은 이것만)
   const inactiveParts = everything.filter((p) => p.status === "INACTIVE"); // 사용 중지된 부품
@@ -54,7 +54,8 @@ export default function PartUseTab({ onNavigate }) {
   const pageItems = list.slice(shownPage * CARDS_PER_PAGE, (shownPage + 1) * CARDS_PER_PAGE);
   const today = new Date().toDateString();
   const isToday = (u) => new Date(u.occurredAt).toDateString() === today;
-  const todayCount = (usages.data || []).filter(isToday).length;
+  // "오늘 사용" = 오늘 부품을 쓴 작업지시 수 (2026-12-07, 원래는 사용 기록 건수). 사용 내역 탭이 작업지시별이라 맞춘다
+  const todayWorkOrders = new Set((usages.data || []).filter(isToday).map((u) => u.workOrderId)).size;
 
   // 카드를 누르면: 필터를 바꾸고 해당 표로 스크롤. 이미 선택된 카드를 다시 누르면 해제
   const scrollTo = (ref) => setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
@@ -93,7 +94,7 @@ export default function PartUseTab({ onNavigate }) {
           부품별 변동 이력을 볼 때는 요약 카드·등록 카드를 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
       {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
-        <StatCard label="오늘 사용" value={`${todayCount}건`}
+        <StatCard label="오늘 사용 작업" value={`${todayWorkOrders}건`}
           onClick={() => onNavigate("usages", { usageFilter: "TODAY" })} />
         <StatCard label="사용 가능 부품" value={`${all.filter((p) => p.quantity > 0).length}종`}
           onClick={() => pickParts("AVAILABLE")} active={filter === "AVAILABLE"} />
