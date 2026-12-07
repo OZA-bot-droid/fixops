@@ -127,7 +127,7 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold sm:text-xl">부품 사용 등록</h2>
-              <p className="mt-1 text-[12px] text-fixops-muted sm:text-sm">진행 중인 작업에만 사용할 수 있습니다. 여러 부품은 전부 함께 차감되며, 하나라도 안 되면 아무것도 차감되지 않습니다.</p>
+              <p className="mt-1 text-[12px] text-fixops-muted sm:text-sm">배정되었거나 진행 중인 작업에만 사용할 수 있습니다. 여러 부품은 전부 함께 차감되며, 하나라도 안 되면 아무것도 차감되지 않습니다.</p>
             </div>
             <button type="button" onClick={onClose} aria-label="닫기" className="-mr-1 grid h-9 w-9 shrink-0 place-items-center text-2xl text-fixops-muted">×</button>
           </div>

@@ -84,7 +84,7 @@ export async function adjustStock({ partId, quantityDelta, reason }, key) {
 /** 지금 로그인한 회원 번호 ("내가 기록한 사용"에만 [반납] 버튼을 보이려고). 서버도 본인인지 다시 확인한다 */
 export const currentMemberId = () => getSnapshot()?.user?.id ?? null;
 
-/** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 IN_PROGRESS 일 때만 */
+/** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 ASSIGNED·IN_PROGRESS 일 때만 (2026-12-07) */
 export async function recordUsage({ workOrderId, partId, quantity }, key) {
   return unwrap(await api.post("/inventory/usages", { workOrderId, partId, quantity, operationKey: key }, idem(key)));
 }
@@ -239,7 +239,7 @@ const MESSAGES = {
   PART_INACTIVE: "사용 중지된 부품입니다. 입고·사용·요청할 수 없습니다.",
   INSUFFICIENT_STOCK: "재고가 부족합니다.",
   IDEMPOTENCY_KEY_REUSE: "같은 요청 키가 다른 내용으로 사용되었습니다. 새로 시도해 주세요.",
-  WORK_ORDER_NOT_IN_PROGRESS: "진행 중인 작업에만 부품을 사용할 수 있습니다.",
+  WORK_ORDER_NOT_IN_PROGRESS: "배정되었거나 진행 중인 작업에만 부품을 사용할 수 있습니다.",
   DEPENDENCY_UNAVAILABLE: "작업 정보를 확인할 수 없어 처리하지 않았습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_INPUT: "입력값을 확인해 주세요.",
   INVALID_STATE_TRANSITION: "이미 처리된 요청입니다.",

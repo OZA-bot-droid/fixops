@@ -148,7 +148,7 @@ export default function PartUseTab({ onNavigate }) {
         )}
         {/* 카드 아래: 안내 + [부품 사용 등록] (2026-12-04, 따로 있던 등록 카드를 이 카드 안으로) */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border pt-4">
-          <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
+          <p className="text-[13px] text-fixops-muted">나에게 배정되었거나 진행 중인 작업에만 부품을 사용할 수 있습니다.</p>
           <Button onClick={() => setUseOpen(true)}>부품 사용 등록{cartItems.length > 0 && ` (${cartItems.length}종)`}</Button>
         </div>
       </Card>
