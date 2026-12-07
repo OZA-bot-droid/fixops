@@ -38,12 +38,12 @@ export default function AssetWorkHistory({ organizationId, complexId, assetId, r
   const totalPages = data?.totalPages ?? 0;
   const totalElements = data?.totalElements ?? workOrders.length;
 
-  return <div className="grid gap-4">
+  return <div className={`${compact ? "" : "min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto]"} grid gap-4`}>
     {loading ? <p role="status" className="py-6 text-sm text-fixops-muted">작업 이력을 불러오는 중…</p>
       : error ? <Alert tone="error">작업 이력을 불러오지 못했습니다. {error}</Alert>
         : <>
           {compact && <p className="text-sm text-fixops-muted">최신 {workOrders.length}건 · 전체 {totalElements}건</p>}
-          <AssetHistoryTimeline workOrders={workOrders} />
+          <AssetHistoryTimeline workOrders={workOrders} scrollable={!compact} />
           {!compact && totalPages > 1 && <div className="flex items-center justify-between border-t border-fixops-border pt-3 text-sm"><span className="text-fixops-muted">총 {totalElements}건 · {page + 1} / {totalPages}페이지</span><div className="flex gap-2"><Button variant="secondary" disabled={page === 0} onClick={() => setPage(value => value - 1)}>이전</Button><Button variant="secondary" disabled={page + 1 >= totalPages} onClick={() => setPage(value => value + 1)}>다음</Button></div></div>}
         </>}
   </div>;

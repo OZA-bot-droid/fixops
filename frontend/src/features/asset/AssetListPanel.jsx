@@ -58,13 +58,21 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
       {loading && <p role="status">설비 목록 조회 중…</p>}
       {error && <Alert tone="error">{error}</Alert>}
       {!loading && !error && assets.length === 0 && <p className="py-10 text-center text-sm text-fixops-muted">등록된 설비가 없습니다.</p>}
-      {!loading && !error && assets.length > 0 && <div className="overflow-x-auto rounded-lg border border-fixops-border"><table className="w-full min-w-[720px] text-left text-sm">
+      {!loading && !error && assets.length > 0 && <>
+        <div className="hidden overflow-x-auto rounded-lg border border-fixops-border sm:block"><table className="w-full min-w-[720px] text-left text-sm">
         <thead className="bg-fixops-background text-xs text-fixops-muted"><tr><th scope="col" className="px-4 py-3 font-semibold">설비코드</th><th scope="col" className="px-4 py-3 font-semibold">설비명</th><th scope="col" className="px-4 py-3 font-semibold">카테고리</th><th scope="col" className="px-4 py-3 font-semibold">설치 위치</th><th scope="col" className="px-4 py-3 font-semibold">상태</th>{writable && <th scope="col" className="px-4 py-3 font-semibold">작업</th>}</tr></thead>
         <tbody>{assets.map(asset => <tr key={asset.id} tabIndex={0} onClick={() => setSelectedAsset(asset)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedAsset(asset); } }} className="cursor-pointer border-t border-fixops-border align-middle hover:bg-fixops-background">
           <td className="px-4 py-3 font-medium">{asset.assetCode}</td><td className="px-4 py-3"><p className="font-semibold">{asset.name}</p>{asset.description && <p className="mt-1 text-xs text-fixops-muted">{asset.description}</p>}</td><td className="px-4 py-3">{asset.categoryName || "—"}</td><td className="px-4 py-3">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td><td className="whitespace-nowrap px-4 py-3"><StatusBadge status={asset.status} /></td>
           {writable && <td className="whitespace-nowrap px-4 py-3"><Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={event => { event.stopPropagation(); setNotice(""); setForm({ asset }); }}>수정</Button></td>}
         </tr>)}</tbody>
-      </table></div>}
+        </table></div>
+        {/* 모바일은 가로 표 대신 카드를 누르면 상세 팝업을 열고, 수정은 팝업 안에서만 제공한다. */}
+        <div className="grid gap-3 sm:hidden">{assets.map(asset => <button key={asset.id} type="button" onClick={() => setSelectedAsset(asset)} className="grid gap-3 rounded-xl border border-fixops-border bg-white p-4 text-left hover:border-fixops-primary">
+          <div className="flex items-start justify-between gap-3"><span className="break-words font-semibold">{asset.name}</span><StatusBadge status={asset.status} /></div>
+          {asset.description && <p className="line-clamp-2 text-xs text-fixops-muted">{asset.description}</p>}
+          <dl className="grid grid-cols-[76px_1fr] gap-2 text-sm"><dt className="text-fixops-muted">설비코드</dt><dd className="break-all">{asset.assetCode || "—"}</dd><dt className="text-fixops-muted">카테고리</dt><dd className="break-words">{asset.categoryName || "—"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd className="break-words">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</dd></dl>
+        </button>)}</div>
+      </>}
     </Card>
     <AssetDetailModal open={!!selectedAsset} asset={selectedAsset} locationPath={selectedAsset ? locationPaths.get(String(selectedAsset.locationId)) : ""} organizationId={organizationId} complexId={complexId} role={role} writable={writable} onClose={() => setSelectedAsset(null)} onEdit={() => { setForm({ asset: selectedAsset }); setSelectedAsset(null); }} />
     {form && writable && <AssetFormModal organizationId={organizationId} complexId={complexId} kind={kind} siteCode={complex?.kapt_code || ""} asset={form.asset} locations={locations} onClose={() => setForm(null)} onSave={save} />}
