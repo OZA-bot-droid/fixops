@@ -106,21 +106,25 @@ export async function listUsableWorkOrders({ mine }, signal) {
 }
 
 /**
- * 내 배정 작업 (WorkOrder, 2026-12-07) — 기술자 "사용 내역" 이 "작업 관리 › 내 배정 작업" 과 같은 목록을 보이도록
- *   GET /work-orders/my 를 100건씩 최대 5번 (상태 상관없이). 500건이 넘으면 truncated = true
+ * 작업지시 목록 (WorkOrder, 2026-12-07) — 사용 내역 화면이 "작업 관리" 화면과 같은 작업지시를 보이도록
+ *   mine=true(기술자) → GET /work-orders/my (내 배정 작업), false(관리자) → GET /work-orders (조직 전체 작업지시)
+ *   100건씩 최대 5번 (상태 상관없이). 500건이 넘으면 truncated = true
  */
-export async function listMyWorkOrders(signal) {
+export async function listWorkOrders({ mine }, signal) {
   const items = [];
   let truncated = false;
   for (let page = 0; page < 5; page += 1) {
-    const res = await orders.list(true, withScope({ page, size: 100 }), signal);
+    const res = await orders.list(mine, withScope({ page, size: 100 }), signal);
     const rows = res?.content ?? [];
-    items.push(...rows.map((w) => ({ id: w.id, title: w.title, status: w.status })));
+    items.push(...rows.map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo ?? null })));
     if (rows.length < 100) break;
     if (page === 4) truncated = true;
   }
   return { items, truncated };
 }
+
+/** 내 배정 작업 (기술자) */
+export const listMyWorkOrders = (signal) => listWorkOrders({ mine: true }, signal);
 
 /**
  * 여러 부품 한 번에 사용 (POST /inventory/usages/batch, 2026-12-07)
