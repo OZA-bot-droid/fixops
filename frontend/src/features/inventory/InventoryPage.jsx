@@ -10,12 +10,14 @@ import StockHistoryTab from "./tabs/StockHistoryTab";
 import PartUseTab from "./tabs/PartUseTab";
 import PartRequestTab from "./tabs/PartRequestTab";
 import PartRequestAdminTab from "./tabs/PartRequestAdminTab";
+import UsageHistoryTab from "./tabs/UsageHistoryTab";
 
 /**
  * 부품·재고 (/inventory) — 하위 메뉴 대신 한 페이지 안에서 탭으로 전환한다.
  *
  * ADMIN      : 부품·재고 목록 · 부품 등록·입고 · 작업별 부품 사용 · 재고 변동 이력 (Figma 24~27) · 부품 요청 관리
- * TECHNICIAN : 부품 사용 · 부품 요청                                           (Figma 36 + 부품 요청)
+ * TECHNICIAN : 부품 사용 · 부품 요청 · 사용 내역                               (Figma 36 + 부품 요청)
+ *              사용 내역은 2026-12-07 에 "부품 사용" 탭 안의 카드에서 따로 탭으로 뺐다
  *
  * 탭을 숨기는 것은 화면 편의일 뿐이고, 권한은 서버(inventory-service)가 최종 확인한다.
  */
@@ -30,6 +32,7 @@ const TABS = {
   TECHNICIAN: [
     { key: "use", label: "부품 사용", element: PartUseTab },
     { key: "request", label: "부품 요청", element: PartRequestTab },
+    { key: "usages", label: "사용 내역", element: UsageHistoryTab },
   ],
 };
 
