@@ -24,7 +24,8 @@ info:
       - Idempotency-Key 헤더와 본문 operationKey 는 같은 값이어야 한다. 다르면 400.
 
     D8 결정 사항 (2026-11-25)
-      - 부품 사용은 작업이 IN_PROGRESS 일 때만 가능: 그 밖은 409 WORK_ORDER_NOT_IN_PROGRESS (docs/04 추가 요청 필요).
+      - 부품 사용은 작업이 ASSIGNED·IN_PROGRESS 일 때만 가능 (2026-12-07 ASSIGNED 추가):
+        그 밖은 409 WORK_ORDER_NOT_IN_PROGRESS (docs/04 추가 요청 필요).
       - ADMIN 은 단지 안 모든 작업, TECHNICIAN 은 자기에게 배정된 작업만 (아니면 403).
       - 작업이 없거나 다른 단지 작업이면 404. 부품이 없거나 다른 단지 부품이어도 404.
       - 같은 operationKey 재시도는 WorkOrder 확인 없이 처음 결과를 200 으로 돌려준다.
@@ -95,6 +96,10 @@ info:
         사용 기록·원장에 남기므로 기존 UNIQUE(organization_id, operation_key) 제약을 그대로 쓴다 (DB 변경 없음).
       - 재고 부족(INSUFFICIENT_STOCK)·비활성(PART_INACTIVE) 오류의 details 에 문제 부품 partId 를 넣는다
         (한 개 사용 POST /inventory/usages 의 PART_INACTIVE 에도 같이 들어간다).
+      - 부품 사용 허용 상태에 ASSIGNED 추가 (D8 변경): 기사가 출발 전에 창고에서 미리 챙겨 가는 경우.
+        REPORTED 는 담당 기사가 없어 계속 금지. 오류 코드 이름 WORK_ORDER_NOT_IN_PROGRESS 는 유지하고 문구만 변경.
+        완료 후 쓰지 않은 부품은 기존 반납(POST /inventory/returns)으로 처리한다 (작업 상태와 무관하게 가능).
+        작업이 CANCELLED 되면 남은 수량 자동 반납은 별도 작업 예정 (방식 미정).
 
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
@@ -932,7 +937,7 @@ paths:
           description: |
             INSUFFICIENT_STOCK         : 재고 부족
             IDEMPOTENCY_KEY_REUSE      : 같은 operationKey 로 다른 내용
-            WORK_ORDER_NOT_IN_PROGRESS : 작업이 진행 중(IN_PROGRESS)이 아님
+            WORK_ORDER_NOT_IN_PROGRESS : 작업이 배정(ASSIGNED)·진행 중(IN_PROGRESS)이 아님
             PART_INACTIVE              : 사용 중지된 부품 (2026-12-01)
           content:
             application/json:
@@ -972,7 +977,7 @@ paths:
       summary: 작업에 여러 부품 한 번에 사용 (재고 차감, 2026-12-07)
       description: |
         한 작업에서 쓴 부품 여러 개를 한 번에 기록한다. 권한·작업 확인은 POST /inventory/usages 와 같다
-        (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 진행 중인 작업만). 작업 확인은 묶음 전체에 한 번.
+        (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 배정·진행 중인 작업만). 작업 확인은 묶음 전체에 한 번.
 
         처리 순서
         1. 입력 확인: items 1~20줄, 같은 partId 두 줄이면 400.
@@ -1033,7 +1038,7 @@ paths:
             INSUFFICIENT_STOCK         : 재고 부족 (details.partId = 모자란 부품)
             PART_INACTIVE              : 사용 중지된 부품 (details.partId)
             IDEMPOTENCY_KEY_REUSE      : 같은 operationKey 로 다른 내용
-            WORK_ORDER_NOT_IN_PROGRESS : 작업이 진행 중(IN_PROGRESS)이 아님
+            WORK_ORDER_NOT_IN_PROGRESS : 작업이 배정(ASSIGNED)·진행 중(IN_PROGRESS)이 아님
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
