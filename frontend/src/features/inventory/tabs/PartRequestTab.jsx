@@ -15,6 +15,8 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  *   "부품 사용" 탭의 [요청] 버튼으로 오면 부품·수량이 미리 채워진다 (prefill).
  *   사진은 요청할 때만 1장 첨부한다 (보내기 전에 화면에서 줄임). 보낸 뒤에는 바꿀 수 없다.
  *   ✅ POST·GET /inventory/part-requests (D12)
+ *   내 요청 내역: PC·태블릿(768px 이상)은 표. 좁은 화면에서는 아코디언 (2026-12-07)
+ *     접힌 줄 : 부품명 · 요청 시각 · 상태 배지 / 펼치면 수량 · 사유(사진) · 입고 완료 · 반려 사유
  */
 const NEW_PART = "__new__";
 
@@ -84,6 +86,7 @@ export default function PartRequestTab({ prefill }) {
     }
   }
 
+  const [openIds, setOpenIds] = useState(() => new Set());   // 좁은 화면에서 펼친 요청 (requestId)
   const columns = [
     { key: "requestedAt", label: "요청 시각", render: (r) => formatTime(r.requestedAt) },
     { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
@@ -150,7 +153,16 @@ export default function PartRequestTab({ prefill }) {
         <Card className="p-6">
           <h2 className="mb-4 text-[16px] font-bold">내 요청 내역</h2>
           {requests.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-            : <Table columns={columns} rows={requests.data?.items || []} rowKey={(r) => r.requestId} empty="요청 내역이 없습니다." />}
+            : (<>
+              {/* PC·태블릿: 표 */}
+              <div className="hidden md:block">
+                <Table columns={columns} rows={requests.data?.items || []} rowKey={(r) => r.requestId} empty="요청 내역이 없습니다." />
+              </div>
+              {/* 좁은 화면(768px 미만): 아코디언 */}
+              <div className="md:hidden">
+                <RequestAccordion items={requests.data?.items || []} openIds={openIds} setOpenIds={setOpenIds} />
+              </div>
+            </>)}
           {!requests.loading && requests.data && <Pagination page={page} size={PAGE_SIZE} total={requests.data.total} onChange={setPage} />}
           <p className="mt-3 text-[12px] text-fixops-muted">관리자가 승인하면 입고 후 [부품 사용]에서 사용할 수 있습니다.</p>
         </Card>
@@ -163,4 +175,64 @@ export default function PartRequestTab({ prefill }) {
 export function ReactivateTag({ request }) {
   if (request.requestType !== "REACTIVATE") return null;
   return <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[11px] font-normal text-blue-700">다시 사용 요청</span>;
+}
+
+/**
+ * 내 요청 내역 아코디언 (2026-12-07, 좁은 화면 전용 — 재고 변동 이력·작업별 부품 사용과 같은 방식)
+ *   접힌 줄 : [▸] 부품명(다시 사용 요청 표시) · 요청 시각 · 상태 배지
+ *   펼친 줄 : 수량 · 사유 · 사진 · 입고 완료 시각 · 반려 사유
+ *   여러 줄을 함께 펼칠 수 있다. [모두 펼치기] / [모두 접기]. 쪽을 넘겨도 펼친 줄은 기억 (요청 번호로)
+ */
+function RequestAccordion({ items, openIds, setOpenIds }) {
+  if (items.length === 0) return <p className="px-2 py-10 text-center text-[13px] text-fixops-muted">요청 내역이 없습니다.</p>;
+  const toggle = (id) => setOpenIds((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const allOpen = items.every((r) => openIds.has(r.requestId));
+  const setAll = (open) => setOpenIds((s) => {
+    const n = new Set(s);
+    items.forEach((r) => (open ? n.add(r.requestId) : n.delete(r.requestId)));
+    return n;
+  });
+
+  return (
+    <div>
+      <div className="flex items-center justify-between pb-2 text-[12px] text-fixops-muted">
+        <span>부품 · 상태 (눌러서 자세히)</span>
+        <button type="button" onClick={() => setAll(!allOpen)} className="font-semibold text-fixops-primary hover:underline">
+          {allOpen ? "모두 접기" : "모두 펼치기"}
+        </button>
+      </div>
+      <ul className="divide-y divide-fixops-border border-t border-fixops-border">
+        {items.map((r) => {
+          const open = openIds.has(r.requestId);
+          const detailId = `part-request-${r.requestId}`;
+          return (
+            <li key={r.requestId} className={open ? "bg-fixops-background/60" : ""}>
+              <button type="button" onClick={() => toggle(r.requestId)} aria-expanded={open} aria-controls={detailId}
+                className="flex w-full items-center gap-2 px-2 py-3 text-left">
+                <span className={`inline-block w-3 shrink-0 text-fixops-muted transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">▸</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold">{r.partName}<ReactivateTag request={r} /></span>
+                  <span className="block text-[12px] text-fixops-muted">{formatTime(r.requestedAt)}</span>
+                </span>
+                <RequestBadge status={r.status} />
+              </button>
+              {open && (
+                <div id={detailId} className="px-2 pb-4 pl-7">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+                    <dt className="text-fixops-muted">수량</dt>
+                    <dd>{r.requestType === "REACTIVATE" ? "—" : r.quantity === 0 ? "정보 변경" : r.quantity}</dd>
+                    <dt className="text-fixops-muted">사유</dt>
+                    <dd className="min-w-0 whitespace-pre-wrap break-words">{r.reason || "—"}</dd>
+                    {r.receivedAt && (<><dt className="text-fixops-muted">입고 완료</dt><dd className="font-semibold text-fixops-success">{formatTime(r.receivedAt)}</dd></>)}
+                    {r.rejectReason && (<><dt className="text-fixops-muted">반려 사유</dt><dd className="min-w-0 break-words">{r.rejectReason}</dd></>)}
+                  </dl>
+                  <RequestImageThumbs request={r} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
