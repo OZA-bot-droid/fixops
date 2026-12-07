@@ -8,7 +8,7 @@ import AssetSearchFilter from "./AssetSearchFilter";
 import AssetWorkHistory from "./AssetWorkHistory";
 
 // 선택한 업무 범위의 자산 요약, 검색과 최근 작업 이력을 구성한다.
-export default function AssetOverviewPanel({ organizationId, complexId, locations, locationsLoading, locationsError, onRefreshLocations, role }) {
+export default function AssetOverviewPanel({ organizationId, complexId, locations, locationsLoading, locationsError, onRefreshLocations, onOpenAssetHistory, role }) {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -35,6 +35,7 @@ export default function AssetOverviewPanel({ organizationId, complexId, location
 
   const locationPaths = useMemo(() => locationPathMap(locations), [locations]);
   const categories = useMemo(() => [...new Set(assets.map(asset => asset.categoryName || "미분류"))].sort((a, b) => a.localeCompare(b, "ko")), [assets]);
+  // 검색은 설비명·코드·카테고리·위치 경로에 적용하고, 상태/카테고리 선택도 함께 반영한다.
   const filteredAssets = useMemo(() => {
     const query = keyword.trim().toLocaleLowerCase("ko-KR");
     return assets.filter(asset => {
@@ -60,7 +61,7 @@ export default function AssetOverviewPanel({ organizationId, complexId, location
         : <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">{filteredAssets.map(asset => <button key={asset.id} type="button" onClick={() => setSelectedId(asset.id)} className={`grid gap-3 rounded-xl border p-4 text-left transition hover:border-fixops-primary ${String(selectedId) === String(asset.id) ? "border-fixops-primary bg-blue-50" : "border-fixops-border"}`}><div className="flex items-start justify-between gap-3"><span className="font-bold">{asset.name}</span><StatusBadge status={asset.status} /></div><dl className="grid grid-cols-[76px_1fr] gap-2 text-sm"><dt className="text-fixops-muted">설비코드</dt><dd>{asset.assetCode || "—"}</dd><dt className="text-fixops-muted">카테고리</dt><dd>{asset.categoryName || "미분류"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd>{locationName(asset)}</dd></dl></button>)}</div>}
     </Card>}
     {selectedAsset && <div className="grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"><Card className="grid content-start gap-4 p-5"><div><p className="text-xs font-semibold text-fixops-muted">선택 설비</p><h3 className="mt-1 text-lg font-bold">{selectedAsset.name}</h3></div><dl className="grid grid-cols-[96px_1fr] gap-3 text-sm"><dt className="text-fixops-muted">설비코드</dt><dd className="break-all font-medium">{selectedAsset.assetCode || "—"}</dd><dt className="text-fixops-muted">카테고리</dt><dd>{selectedAsset.categoryName || "미분류"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd>{locationName(selectedAsset)}</dd><dt className="text-fixops-muted">상태</dt><dd><StatusBadge status={selectedAsset.status} /></dd><dt className="text-fixops-muted">설명</dt><dd className="whitespace-pre-wrap">{selectedAsset.description || "등록된 설명이 없습니다."}</dd></dl></Card>
-      <Card className="grid content-start gap-4 p-5"><div><h3 className="font-bold">최근 작업 이력</h3><p className="mt-1 text-sm text-fixops-muted">최신 작업 이력 최대 3건을 표시합니다.</p></div><AssetWorkHistory key={selectedAsset.id} organizationId={organizationId} complexId={complexId} assetId={selectedAsset.id} role={role} compact /></Card>
+      <Card className="grid content-start gap-4 p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">최근 작업 이력</h3><p className="mt-1 text-sm text-fixops-muted">최신 작업 이력 최대 3건을 표시합니다.</p></div>{(role === "ADMIN" || role === "TECHNICIAN") && <Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={() => onOpenAssetHistory?.(selectedAsset.id)}>전체 이력 보기</Button>}</div><AssetWorkHistory key={selectedAsset.id} organizationId={organizationId} complexId={complexId} assetId={selectedAsset.id} role={role} compact /></Card>
     </div>}
   </div>;
 }

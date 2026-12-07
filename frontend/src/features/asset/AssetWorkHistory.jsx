@@ -4,6 +4,7 @@ import { explainError } from "../../api/errors";
 import { orders as workOrderApi } from "../workorder/api/workOrderApi";
 import AssetHistoryTimeline from "./AssetHistoryTimeline";
 
+// 권한에 따라 전체 작업 또는 내 작업을 조회하고, 요약 화면에서는 최신 3건만 요청한다.
 export default function AssetWorkHistory({ organizationId, complexId, assetId, role, compact = false }) {
   const [page, setPage] = useState(0);
   const [data, setData] = useState(null);
@@ -18,6 +19,7 @@ export default function AssetWorkHistory({ organizationId, complexId, assetId, r
     }
     const controller = new AbortController();
     setLoading(true); setError("");
+    // 요청 전환/컴포넌트 종료 뒤 늦게 도착한 응답이 화면 상태를 덮지 않게 취소한다.
     workOrderApi.list(role === "TECHNICIAN", {
       organizationId,
       ...(complexId != null ? { complexId } : {}),

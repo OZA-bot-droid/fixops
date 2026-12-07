@@ -1,5 +1,6 @@
 import { Button, Card, Field } from "../../components/ui";
 
+// 필터 값은 부모 화면에서 관리하고, 이 컴포넌트는 검색·보기 전환 UI만 담당한다.
 function ViewButton({ active, children, onClick, label }) {
   return <button type="button" aria-label={label} aria-pressed={active} onClick={onClick} className={`rounded-lg border px-3 py-2 text-sm font-medium ${active ? "border-fixops-primary bg-blue-50 text-fixops-primary" : "border-fixops-border text-fixops-muted hover:bg-fixops-background"}`}>{children}</button>;
 }

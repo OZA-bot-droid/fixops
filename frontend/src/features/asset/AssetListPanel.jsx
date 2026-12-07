@@ -6,7 +6,7 @@ import { locationPathMap } from "./locationRules";
 import AssetFormModal from "./AssetFormModal";
 import AssetDetailModal from "./AssetDetailModal";
 
-export default function AssetListPanel({ organizationId, complexId, kind, complex, locations, locationsLoading, locationsError, writable, role }) {
+export default function AssetListPanel({ organizationId, complexId, kind, complex, locations, locationsLoading, locationsError, writable, role, openAssetId = null, onAssetDetailOpened }) {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -25,6 +25,13 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [organizationId, complexId, revision]);
+
+  useEffect(() => {
+    if (loading || openAssetId == null) return;
+    const requestedAsset = assets.find(asset => String(asset.id) === String(openAssetId));
+    if (requestedAsset) setSelectedAsset(requestedAsset);
+    onAssetDetailOpened?.();
+  }, [assets, loading, onAssetDetailOpened, openAssetId]);
 
   async function save(values) {
     if (!writable || !form) throw new Error("ACCESS_DENIED");

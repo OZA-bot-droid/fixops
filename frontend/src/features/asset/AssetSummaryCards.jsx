@@ -1,10 +1,12 @@
 import { Card } from "../../components/ui";
 
+// 이미 조회된 위치·설비 목록에서 화면에 보여줄 전체/활성/비활성 개수를 계산한다.
 function SummaryCard({ label, value, detail }) {
   return <Card className="grid gap-2 p-5"><p className="text-sm font-medium text-fixops-muted">{label}</p><p className="text-3xl font-bold text-fixops-text">{value}</p><p className="text-xs text-fixops-muted">{detail}</p></Card>;
 }
 
 export default function AssetSummaryCards({ locations, locationsLoading, locationsError, assets, assetsLoading, assetsError }) {
+  // 조회 중이거나 실패한 경우 실제 개수처럼 오해하지 않도록 대시로 표시한다.
   const locationCount = locationsLoading || locationsError ? "—" : locations.length;
   const activeLocationCount = locationsLoading || locationsError ? "—" : locations.filter(item => item.status === "ACTIVE").length;
   const assetCount = assetsLoading || assetsError ? "—" : assets.length;

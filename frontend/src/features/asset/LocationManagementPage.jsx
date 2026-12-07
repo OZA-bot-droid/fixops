@@ -20,6 +20,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, complex })
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
+  const [assetToOpen, setAssetToOpen] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
@@ -35,6 +36,11 @@ function Workspace({ organizationId, complexId, kind, role, writable, complex })
   }, [organizationId, complexId, revision]);
   const selected = items.find(x => String(x.id) === String(selectedId));
   const parent = selected && items.find(x => x.id === selected.parentId);
+  function openAssetHistory(assetId) {
+    // 요약에서 요청한 설비를 설비 관리 탭이 열린 뒤 상세 팝업으로 전달한다.
+    setAssetToOpen(assetId);
+    setActiveTab("assets");
+  }
   async function save(values) {
     if (!writable || !form) throw new Error("ACCESS_DENIED");
     const saved = form.item
@@ -75,6 +81,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, complex })
           locationsLoading={loading}
           locationsError={error}
           onRefreshLocations={() => setRevision(v => v + 1)}
+          onOpenAssetHistory={openAssetHistory}
           role={role}
         />
       </div>
@@ -90,6 +97,8 @@ function Workspace({ organizationId, complexId, kind, role, writable, complex })
           locationsError={error}
           writable={writable}
           role={role}
+          openAssetId={assetToOpen}
+          onAssetDetailOpened={() => setAssetToOpen(null)}
         />
       </div>
     ) : (
