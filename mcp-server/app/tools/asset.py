@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any, Callable
+import uuid
 
+from mcp.server.mcpserver import Context
 from pydantic import BaseModel, ConfigDict, Field
 from app.clients.asset_client import (
     AssetClientAuthorizationError,
@@ -134,6 +136,74 @@ class AssetRestAdapter:
             raise AssetToolError(str(error)) from error
 
 
+def _tool_error(tool_name: str, code: str, retryable: bool = False) -> dict[str, Any]:
+    """안전한 오류 봉투. 토큰이나 상류 서비스 오류 본문은 반환하지 않는다."""
+    return {
+        "ok": False,
+        "error": {"code": code, "retryable": retryable},
+        "toolName": tool_name,
+        "traceId": str(uuid.uuid4()),
+    }
+
+
+def register(
+    mcp: Any,
+    delegated_context: Callable[[Context], DelegatedAssetContext | None],
+) -> None:
+    """Asset 읽기 전용 MCP 도구 두 개를 서버에 등록한다.
+
+    인증 헤더 해석은 공용 MCP 인증 담당자가 제공하는 위임 컨텍스트 함수에
+    맡긴다. Asset 도구가 자체적으로 사용자·조직 신뢰 여부를 판단하지 않는다.
+    """
+    adapter = AssetRestAdapter()
+
+    @mcp.tool()
+    async def get_asset_info(
+        assetId: Annotated[int, Field(ge=1, description="조회할 설비 번호")],
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """현재 선택한 업무 조직·단지에서 설비 한 건의 정보를 조회한다."""
+        context = delegated_context(ctx)
+        if context is None:
+            return _tool_error("get_asset_info", "UNAUTHENTICATED")
+        try:
+            return await adapter.get_asset_info(GetAssetInfoArguments(assetId=assetId), context)
+        except AssetToolAuthorizationError:
+            return _tool_error("get_asset_info", "ORG_ACCESS_DENIED")
+        except AssetToolError as error:
+            code = str(error)
+            return _tool_error(
+                "get_asset_info",
+                code,
+                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+            )
+
+    @mcp.tool()
+    async def search_assets(
+        query: Annotated[str, Field(min_length=1, max_length=100, description="설비명, 코드, 카테고리 또는 설명 검색어")],
+        complexId: Annotated[int | None, Field(ge=1, description="검색할 단지 번호. 생략하면 현재 선택 단지 사용")] = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_SEARCH_LIMIT, description="최대 결과 수 (1~50)")] = DEFAULT_SEARCH_LIMIT,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """허용된 업무 조직·단지 안에서 설비명, 코드, 카테고리, 설명을 검색한다."""
+        context = delegated_context(ctx)
+        if context is None:
+            return _tool_error("search_assets", "UNAUTHENTICATED")
+        try:
+            arguments = SearchAssetsArguments(query=query, complexId=complexId, limit=limit)
+            return await adapter.search_assets(arguments, context)
+        except AssetToolAuthorizationError:
+            return _tool_error("search_assets", "ORG_ACCESS_DENIED")
+        except AssetToolError as error:
+            code = str(error)
+            return _tool_error(
+                "search_assets",
+                code,
+                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+            )
+
+
 def _asset_fields(asset: dict[str, Any]) -> dict[str, Any]:
     """현재 Asset REST가 반환하는 필드 중 허용한 항목만 MCP 결과에 담는다."""
     allowed_fields = (
@@ -141,7 +211,13 @@ def _asset_fields(asset: dict[str, Any]) -> dict[str, Any]:
         "categoryName", "assetCode", "name", "description", "status",
         "createdAt", "updatedAt",
     )
-    return {field: asset.get(field) for field in allowed_fields if field in asset}
+    result = {field: asset.get(field) for field in allowed_fields if field in asset}
+    # 설명은 자연어 AI 응답에 들어갈 수 있으므로 길이를 제한한다.
+    description = result.get("description")
+    if isinstance(description, str) and len(description) > 200:
+        result["description"] = description[:200]
+        result["descriptionTruncated"] = True
+    return result
 
 
 def _visibility(complex_id: int | None) -> str:
