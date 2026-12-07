@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!fixops/schedule/v1/schedule.proto\x12\x12\x66ixops.schedule.v1\"O\n\x13\x41vailabilityRequest\x12\x10\n\x08\x61sset_id\x18\x01 \x01(\x03\x12\x0c\n\x04\x64\x61te\x18\x02 \x01(\t\x12\x18\n\x10\x64uration_minutes\x18\x03 \x01(\x05\"\\\n\x14\x41vailabilityResponse\x12\x30\n\x05slots\x18\x01 \x03(\x0b\x32!.fixops.schedule.v1.AvailableSlot\x12\x12\n\nchecked_at\x18\x02 \x01(\t\"B\n\rAvailableSlot\x12\x0f\n\x07slot_id\x18\x01 \x01(\t\x12\x10\n\x08start_at\x18\x02 \x01(\t\x12\x0e\n\x06\x65nd_at\x18\x03 \x01(\t2~\n\x14ScheduleQueryService\x12\x66\n\x11GetAvailableSlots\x12\'.fixops.schedule.v1.AvailabilityRequest\x1a(.fixops.schedule.v1.AvailabilityResponseB \n\x1c\x63om.fixops.workorder.grpc.v1P\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!fixops/schedule/v1/schedule.proto\x12\x12\x66ixops.schedule.v1\"b\n\x13\x41vailabilityRequest\x12\x0c\n\x04\x64\x61te\x18\x02 \x01(\t\x12\x15\n\rwork_order_id\x18\x04 \x01(\x03J\x04\x08\x01\x10\x02J\x04\x08\x03\x10\x04R\x08\x61sset_idR\x10\x64uration_minutes\"\xfe\x01\n\x14\x41vailabilityResponse\x12\x30\n\x05slots\x18\x01 \x03(\x0b\x32!.fixops.schedule.v1.AvailableSlot\x12\x12\n\nchecked_at\x18\x02 \x01(\t\x12\x15\n\rwork_order_id\x18\x03 \x01(\x03\x12\x0c\n\x04\x64\x61te\x18\x05 \x01(\t\x12\x11\n\ttime_zone\x18\x06 \x01(\t\x12\x18\n\x10\x64uration_minutes\x18\x07 \x01(\x05\x12\x1d\n\x15slot_interval_minutes\x18\x08 \x01(\x05\x12\x1a\n\x12unavailable_reason\x18\t \x01(\tJ\x04\x08\x04\x10\x05R\rtechnician_id\"B\n\rAvailableSlot\x12\x0f\n\x07slot_id\x18\x01 \x01(\t\x12\x10\n\x08start_at\x18\x02 \x01(\t\x12\x0e\n\x06\x65nd_at\x18\x03 \x01(\t2~\n\x14ScheduleQueryService\x12\x66\n\x11GetAvailableSlots\x12\'.fixops.schedule.v1.AvailabilityRequest\x1a(.fixops.schedule.v1.AvailabilityResponseB \n\x1c\x63om.fixops.workorder.grpc.v1P\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,11 +33,11 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'\n\034com.fixops.workorder.grpc.v1P\001'
   _globals['_AVAILABILITYREQUEST']._serialized_start=57
-  _globals['_AVAILABILITYREQUEST']._serialized_end=136
-  _globals['_AVAILABILITYRESPONSE']._serialized_start=138
-  _globals['_AVAILABILITYRESPONSE']._serialized_end=230
-  _globals['_AVAILABLESLOT']._serialized_start=232
-  _globals['_AVAILABLESLOT']._serialized_end=298
-  _globals['_SCHEDULEQUERYSERVICE']._serialized_start=300
-  _globals['_SCHEDULEQUERYSERVICE']._serialized_end=426
+  _globals['_AVAILABILITYREQUEST']._serialized_end=155
+  _globals['_AVAILABILITYRESPONSE']._serialized_start=158
+  _globals['_AVAILABILITYRESPONSE']._serialized_end=412
+  _globals['_AVAILABLESLOT']._serialized_start=414
+  _globals['_AVAILABLESLOT']._serialized_end=480
+  _globals['_SCHEDULEQUERYSERVICE']._serialized_start=482
+  _globals['_SCHEDULEQUERYSERVICE']._serialized_end=608
 # @@protoc_insertion_point(module_scope)

@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class ScheduleQueryServiceStub:
-    """Authenticated user scope must be obtained from validated transport metadata, NEVER this request DTO.
+    """예약 가능 시간 조회 RPC
     """
 
     def __init__(self, channel):
@@ -43,7 +43,7 @@ class ScheduleQueryServiceStub:
 
 
 class ScheduleQueryServiceServicer:
-    """Authenticated user scope must be obtained from validated transport metadata, NEVER this request DTO.
+    """예약 가능 시간 조회 RPC
     """
 
     def GetAvailableSlots(self, request, context):
@@ -69,7 +69,7 @@ def add_ScheduleQueryServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class ScheduleQueryService:
-    """Authenticated user scope must be obtained from validated transport metadata, NEVER this request DTO.
+    """예약 가능 시간 조회 RPC
     """
 
     @staticmethod

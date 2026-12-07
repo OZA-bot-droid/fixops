@@ -71,9 +71,31 @@ public class AvailabilityService {
     // =====================================
 
     // REPEATABLE_READ - WorkOrder 정보, 활성 예약 여부, 공휴일 여부, 기술자 점유 시간 등을 동일한 DB 스냅샷을 기준으로 확인하기 위해 적용
+    // 기존 REST API 예약 가능 시간 조회
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AvailabilityResponseDTO getAvailableSlots(Long workOrderId, LocalDate date, int durationMinutes,
                                                      String bearer) {
+        return queryAvailableSlots(workOrderId, date, durationMinutes, bearer, null, null, false);
+    }
+
+
+    // gRPC 예약 가능 시간 조회
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AvailabilityResponseDTO getAvailableSlotsForScope(Long workOrderId, LocalDate date, String bearer,
+                                                             Long organizationId, Long complexId) {
+        if (organizationId == null || organizationId <= 0 || (complexId != null && complexId <= 0)) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        return queryAvailableSlots(workOrderId, date, 0, bearer, organizationId, complexId, true);
+    }
+
+
+    // REST 및 gRPC 공통 예약 가능 시간 조회
+    private AvailabilityResponseDTO queryAvailableSlots(Long workOrderId, LocalDate date, int durationMinutes,
+                                                        String bearer, Long organizationId, Long complexId,
+                                                        boolean scoped) {
 
 
         // WorkOrder ID 검증
@@ -89,6 +111,14 @@ public class AvailabilityService {
 
         // 실제 예약 생성 권한 검증
         accessPolicy.requireCreateSchedule(bearer, workOrder);
+
+
+        // gRPC 요청의 조직 및 단지 범위 검증
+        if (scoped && (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
+                                                                                                         workOrder.getComplexId()))) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
 
 
         // 작업지시 상태 확인

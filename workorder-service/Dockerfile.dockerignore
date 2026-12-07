@@ -1,0 +1,9 @@
+**
+!workorder-service/
+!workorder-service/settings.gradle
+!workorder-service/build.gradle
+!workorder-service/src/
+!workorder-service/src/**
+!contracts/
+!contracts/proto/
+!contracts/proto/**
