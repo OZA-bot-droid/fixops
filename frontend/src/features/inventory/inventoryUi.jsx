@@ -145,6 +145,7 @@ const REQUEST_STATUS = {
   REQUESTED: ["요청됨", "bg-blue-50 text-fixops-primary"],
   APPROVED: ["승인", "bg-emerald-50 text-emerald-700"],
   REJECTED: ["반려", "bg-red-50 text-red-700"],
+  APPROVAL_CANCELED: ["승인 취소", "bg-amber-50 text-amber-700"],   // 승인했지만 들여올 수 없어 취소 (2026-12-07, 서버 상태는 REJECTED)
 };
 /**
  * 요청 수량과 실제 입고 수량 비교 문구 (2026-12-07)

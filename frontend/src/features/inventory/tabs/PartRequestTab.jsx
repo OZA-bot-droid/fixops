@@ -94,7 +94,7 @@ export default function PartRequestTab({ prefill }) {
     { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity === 0 ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.displayStatus} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
 
   return (
@@ -216,7 +216,7 @@ function RequestAccordion({ items, openIds, setOpenIds }) {
                   <span className="block truncate text-[13px] font-semibold">{r.partName}<ReactivateTag request={r} /></span>
                   <span className="block text-[12px] text-fixops-muted">{formatTime(r.requestedAt)}</span>
                 </span>
-                <RequestBadge status={r.status} />
+                <RequestBadge status={r.displayStatus} />
               </button>
               {open && (
                 <div id={detailId} className="px-2 pb-4 pl-7">
@@ -228,7 +228,7 @@ function RequestAccordion({ items, openIds, setOpenIds }) {
                     {r.receivedAt && (<><dt className="text-fixops-muted">입고 완료</dt><dd className="font-semibold text-fixops-success">
                       {receivedQuantityText(r) && <span className={r.receivedQuantity !== r.quantity ? "text-amber-700" : ""}>{receivedQuantityText(r)} · </span>}
                       {formatTime(r.receivedAt)}</dd></>)}
-                    {r.rejectReason && (<><dt className="text-fixops-muted">반려 사유</dt><dd className="min-w-0 break-words">{r.rejectReason}</dd></>)}
+                    {r.rejectReason && (<><dt className="text-fixops-muted">{r.approvalCanceled ? "취소 사유" : "반려 사유"}</dt><dd className="min-w-0 break-words">{r.rejectReason}</dd></>)}
                   </dl>
                   <RequestImageThumbs request={r} />
                 </div>

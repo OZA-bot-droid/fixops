@@ -103,6 +103,8 @@ info:
       - 부품 요청 입고 수량: 승인된 요청으로 입고할 때 수량은 요청과 달라도 된다 (실제 들어온 수량을 원장에 남긴다).
         요청 응답에 receivedQuantity(실제 입고 수량) 추가. 화면은 "입고 완료 · 8개 (요청 10개)" 로 보여 준다.
         한 요청에는 입고 한 번만 연결한다 (나눠서 들어오는 경우는 지원하지 않음, 두 번째 연결은 409).
+      - 승인 취소: 승인했지만 입고 전인 일반 부품 요청은 반려 API 로 취소할 수 있다 (DB 변경 없음).
+        상태 REJECTED + 사유 앞 "승인 취소: ". 입고와 승인 취소가 동시에 오면 행 잠금으로 둘 중 하나만 된다.
 
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
@@ -770,7 +772,13 @@ paths:
       - { $ref: '#/components/parameters/ComplexId' }
     post:
       tags: [requests]
-      summary: 부품 요청 반려 (사유 필수)
+      summary: 부품 요청 반려 · 승인 취소 (사유 필수)
+      description: |
+        요청됨(REQUESTED) 요청을 반려한다.
+        승인 취소 (2026-12-07): 승인(APPROVED)했지만 아직 입고하지 않은 일반 부품 요청(STOCK, 수량 1 이상)도
+        이 API 로 반려할 수 있다 (거래처 품절·단종 등). 상태는 REJECTED 가 되고, 서버가 사유 앞에
+        "승인 취소: " 를 붙여 저장한다 (500자를 넘으면 자른다). 화면은 이 글자로 "승인 취소" 를 구분한다.
+        다시 사용 요청·정보 변경 요청(수량 0)은 승인할 때 이미 반영돼서, 이미 입고한 요청은 재고가 들어와서 취소할 수 없다 (409).
       operationId: rejectPartRequest
       parameters:
         - { $ref: '#/components/parameters/RequestId' }

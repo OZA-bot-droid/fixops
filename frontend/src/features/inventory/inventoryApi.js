@@ -208,13 +208,21 @@ export async function listAllMovements({ type = "ALL", q = "", partId } = {}, { 
 // ---------------------------------------------------------------------------
 
 // 서버 응답 → 화면 이름 (요청자 이름은 Member 소유라 아직 번호만)
+// 승인 취소 (2026-12-07): 서버가 승인한 요청을 반려하면 사유 앞에 이 글자를 붙인다 (PartRequestService.APPROVAL_CANCEL_PREFIX)
+const APPROVAL_CANCEL_PREFIX = "승인 취소: ";
+const isApprovalCanceled = (r) => r.status === "REJECTED" && (r.rejectReason || "").startsWith(APPROVAL_CANCEL_PREFIX);
+
 const toRequestView = (r) => ({
   requestId: r.requestId, requestType: r.requestType || "STOCK", partId: r.partId,   // REACTIVATE: 다시 사용 요청 (2026-12-02)
   partName: r.partId ? `${r.sku} · ${r.partName}` : r.partName,
   sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
   workOrderId: r.workOrderId,
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
-  status: r.status, rejectReason: r.rejectReason, requester: `회원 #${r.requestedBy}`,
+  status: r.status, requester: `회원 #${r.requestedBy}`,
+  // 승인 취소면 배지를 "승인 취소" 로, 사유는 앞 글자를 떼고 보여 준다
+  approvalCanceled: isApprovalCanceled(r),
+  displayStatus: isApprovalCanceled(r) ? "APPROVAL_CANCELED" : r.status,
+  rejectReason: isApprovalCanceled(r) ? r.rejectReason.slice(APPROVAL_CANCEL_PREFIX.length) : r.rejectReason,
   requestedAt: r.requestedAt, decidedAt: r.decidedAt, receivedAt: r.receivedAt || null,   // receivedAt: 이 요청으로 입고한 시각
   receivedQuantity: r.receivedQuantity ?? null,   // 실제 입고 수량 (요청 수량과 다를 수 있다, 2026-12-07)
   images: r.images || [],   // 첨부 사진 정보 (내용은 fetchPartRequestImage 로 따로)
