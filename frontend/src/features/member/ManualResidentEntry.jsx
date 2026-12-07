@@ -1,3 +1,4 @@
+import { validateResidentInput } from "./residentInput.mjs";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, Card, CustomSelect, Field, Modal } from "../../components/ui";
 import LinkButton from "../../components/ui/LinkButton";
@@ -30,17 +31,18 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
   },[open,organizationId,complexId,revision]);
   const building=catalog?.buildings.find(b=>b.value===buildingId);
   const unit=building?.units.find(u=>u.value===unitId);
-  const canSubmit=!!building&&!!unit&&!loading&&!loadError&&!busy&&!!data.name.trim()&&!!data.contact.trim();
+  const input=validateResidentInput(data.name,data.contact);
+  const canSubmit=!!building&&!!unit&&!loading&&!loadError&&!busy&&input.valid;
   function close(){if(!pending.current){setOpen(false);setData(empty);setError("");setCatalog(null);setBuildingId("");setUnitId("");}}
   function refresh(){if(pending.current)return;setCatalog(null);setBuildingId("");setUnitId("");setLoadError("");setLoading(true);setRevision(v=>v+1);}
   async function submit(e){
     e.preventDefault();if(pending.current||!canSubmit)return;
     pending.current=true;setBusy(true);setError("");
     try {
-      const result=unwrap(await api.post(`/complexes/${complexId}/roster-entries`,{buildingNo:building.code,unitNo:unit.code,name:data.name.trim(),contact:data.contact.trim()}));
+      const result=unwrap(await api.post(`/complexes/${complexId}/roster-entries`,{buildingNo:building.code,unitNo:unit.code,name:input.name,contact:input.contact}));
       if(result?.id==null)throw new Error("INVALID_RESPONSE");
       if(mounted.current){setSaved(true);setOpen(false);setData(empty);setCatalog(null);setBuildingId("");setUnitId("");}
-    }catch(e){if(mounted.current){const code=errorCode(e);setError(code==="ROSTER_IMPORT_CONFLICT"?"이미 등록된 정보이거나 명부 상태가 변경되었습니다. 기존 정보를 확인해 주세요.":code==="ROSTER_VALIDATION_FAILED"?"선택한 세대의 상태가 변경되었습니다. 동·호수를 다시 조회해 주세요.":explainError(e));if(code==="ROSTER_VALIDATION_FAILED"){setCatalog(null);setBuildingId("");setUnitId("");setRevision(v=>v+1);}}}
+    }catch(e){if(mounted.current){const code=errorCode(e);setError(code==="ROSTER_IMPORT_CONFLICT"?"이미 등록된 정보이거나 명부 상태가 변경되었습니다. 기존 정보를 확인해 주세요.":code==="ROSTER_VALIDATION_FAILED"?"입력값 또는 선택한 세대 정보를 확인해 주세요. 동·호수 목록을 다시 조회합니다.":explainError(e));if(code==="ROSTER_VALIDATION_FAILED"){setCatalog(null);setBuildingId("");setUnitId("");setRevision(v=>v+1);}}}
     finally{pending.current=false;if(mounted.current)setBusy(false);}
   }
   return <Card className="mb-6 grid gap-3 p-6">
@@ -55,11 +57,11 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
         {catalog?.ambiguous>0&&<Alert>동·호수 코드가 중복되어 식별할 수 없는 세대 {catalog.ambiguous}개는 제외했습니다. 설비 관리에서 확인해 주세요.</Alert>}
         {catalog&&!catalog.buildings.length&&<Alert>등록 가능한 활성 세대가 없습니다. 설비 관리에서 동·호수를 먼저 등록해 주세요.</Alert>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid min-w-0 gap-2"><span id={buildingLabel} className="text-[13px] font-semibold">동</span><CustomSelect label="동" aria-labelledby={buildingLabel} searchable required options={catalog?.buildings||[]} value={buildingId} placeholder="동 선택" disabled={busy||loading||!catalog?.buildings.length} onValueChange={v=>{setBuildingId(v);setUnitId("");setError("");}} /></div>
-          <div className="grid min-w-0 gap-2"><span id={unitLabel} className="text-[13px] font-semibold">호수</span><CustomSelect label="호수" aria-labelledby={unitLabel} searchable required options={building?.units||[]} value={unitId} placeholder={building?"호수 선택":"동을 먼저 선택"} disabled={busy||loading||!building} onValueChange={v=>{setUnitId(v);setError("");}} /></div>
+          <div className="grid min-w-0 gap-2"><span id={buildingLabel} className="text-[13px] font-semibold">동 (필수)</span><CustomSelect label="동" aria-labelledby={buildingLabel} searchable required options={catalog?.buildings||[]} value={buildingId} placeholder="동 선택" disabled={busy||loading||!catalog?.buildings.length} onValueChange={v=>{setBuildingId(v);setUnitId("");setError("");}} /></div>
+          <div className="grid min-w-0 gap-2"><span id={unitLabel} className="text-[13px] font-semibold">호수 (필수)</span><CustomSelect label="호수" aria-labelledby={unitLabel} searchable required options={building?.units||[]} value={unitId} placeholder={building?"호수 선택":"동을 먼저 선택"} disabled={busy||loading||!building} onValueChange={v=>{setUnitId(v);setError("");}} /></div>
         </div>
-        <Field label="이름" required maxLength={100} disabled={busy} value={data.name} onChange={e=>setData(old=>({...old,name:e.target.value}))}/>
-        <Field label="휴대전화 번호" type="tel" required maxLength={30} disabled={busy} value={data.contact} onChange={e=>setData(old=>({...old,contact:e.target.value}))}/>
+        <Field label="성명 (필수)" autoComplete="off" error={data.name.length?input.nameError:undefined} required maxLength={100} disabled={busy} value={data.name} onChange={e=>setData(old=>({...old,name:e.target.value}))}/>
+        <Field label="휴대전화 번호 (필수)" type="tel" inputMode="tel" autoComplete="off" hint="예: 010-1234-5678 또는 +82 10 1234 5678" error={data.contact.length?input.contactError:undefined} required maxLength={30} disabled={busy} value={data.contact} onChange={e=>setData(old=>({...old,contact:e.target.value}))}/>
         <Alert>기존 입주민 정보는 덮어쓰지 않습니다. 세대 연결은 본인 확인 후 진행합니다.</Alert>
         {error&&<Alert tone="error">{error}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={close}>취소</Button><Button type="submit" disabled={!canSubmit}>{busy?"등록 중…":"등록"}</Button></div>
