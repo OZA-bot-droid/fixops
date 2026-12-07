@@ -139,10 +139,9 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
           <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={workOrderId}
             onChange={(e) => setWorkOrderId(e.target.value)} />
 
-          <div className="grid gap-3">
+          <div className="grid gap-2">
             <div className="flex items-center justify-between">
               <p className="text-[13px] font-semibold">사용할 부품 <span className="font-normal text-fixops-muted">({chosenIds.length}종)</span></p>
-              <span className="text-[12px] text-fixops-muted">최대 {MAX_ROWS}종</span>
             </div>
 
             {rows.map((row, index) => (
@@ -171,62 +170,69 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
 }
 
 /**
- * 부품 한 줄: 부품을 고르기 전엔 선택 칸, 고른 뒤엔 사진·이름·재고 요약 + [변경].
- * 아래에 수량 [-] [입력] [+], 오른쪽 위에 줄 삭제(✕).
+ * 부품 한 줄 (2026-12-07 작게 정리)
+ *   고른 뒤 : [사진] [SKU·이름·재고] [− 수량 +] [✕]  — 한 줄에 다 들어간다
+ *             SKU·이름을 누르면 부품을 바꾸는 선택 칸으로 바뀐다 (따로 있던 [변경] 버튼 대신)
+ *   고르기 전: [부품 선택 칸] [✕]  (바꾸는 중이면 ✕ 자리에 [취소])
  * 다른 줄에서 이미 고른 부품은 선택 칸에서 고를 수 없다 (서버도 같은 부품 두 줄이면 400).
  */
 function UsageRow({ row, index, parts, part, takenIds, invalid, onPick, onChange, onStep, onRemove, canRemove }) {
   const max = part?.quantity ?? 0;
   const qty = Number(row.quantity);
-  const qtyId = `use-qty-${row.rowId}`;
+  // min-w-0: 줄이 화면 폭보다 넓어지지 않게 (부모가 grid 라서 기본값이면 글자 길이만큼 버틴다 → 좁은 폰에서 ✕ 가 화면 밖으로)
+  const box = `min-w-0 rounded-xl border p-2 ${invalid ? "border-fixops-danger bg-red-50" : "border-fixops-border bg-fixops-background"}`;
+  const removeButton = canRemove && (
+    <button type="button" onClick={onRemove} aria-label={`부품 ${index + 1} 줄 삭제`}
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-base text-fixops-muted hover:bg-white">✕</button>
+  );
+
+  if (!part || row.choosing) {
+    return (
+      <div className={`${box} flex items-center gap-2`}>
+        <div className="min-w-0 flex-1">
+          <Field label={`부품 ${index + 1}`} as="select" searchable value={row.partId} onChange={(e) => onPick(e.target.value)}>
+            <option value="">부품을 선택하세요</option>
+            {parts.map((p) => {
+              const taken = takenIds.includes(String(p.id));
+              return (
+                <option key={p.id} value={p.id} disabled={p.quantity === 0 || taken}>
+                  {p.sku} · {p.name} (재고 {p.quantity}){taken ? " · 이미 추가됨" : ""}
+                </option>
+              );
+            })}
+          </Field>
+        </div>
+        {part
+          ? <Button type="button" size="sm" variant="secondary" className="mt-6 shrink-0" onClick={() => onChange({ choosing: false })}>취소</Button>
+          : <div className="mt-6">{removeButton}</div>}
+      </div>
+    );
+  }
+
   return (
-    <div className={`grid gap-3 rounded-xl border p-3 ${invalid ? "border-fixops-danger bg-red-50" : "border-fixops-border bg-fixops-background"}`}>
-      <div className="flex items-center justify-between">
-        <span className="text-[12px] font-semibold text-fixops-muted">부품 {index + 1}</span>
-        {canRemove && (
-          <button type="button" onClick={onRemove} aria-label={`부품 ${index + 1} 줄 삭제`}
-            className="grid h-8 w-8 place-items-center rounded-full text-lg text-fixops-muted hover:bg-white">✕</button>
-        )}
+    <div className={`${box} flex items-center gap-2`}>
+      {/* 사진이 없으면 같은 크기의 빈 칸 (줄마다 이름 위치가 같게) */}
+      {/* 아주 좁은 폰(360px 미만)에서는 사진 칸을 숨겨 이름 자리를 남긴다 */}
+      <div className="h-10 w-10 shrink-0 overflow-hidden max-[359px]:hidden rounded-lg border border-fixops-border bg-white">
+        <PartImage part={part} className="h-10 w-10 !border-0 !rounded-none" />
       </div>
-
-      {part && !row.choosing ? (
-        <div className="flex items-center gap-3 rounded-lg bg-white p-2">
-          <PartImage part={part} className="h-11 w-11" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[12px] text-fixops-muted">{part.sku}</p>
-            <p className="truncate text-[14px] font-semibold">{part.name}</p>
-            <p className="text-[12px] text-fixops-muted">재고 <b className="text-fixops-text">{part.quantity}</b> {part.unit || "EA"}</p>
-          </div>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onChange({ choosing: true })}>변경</Button>
-        </div>
-      ) : (
-        <Field label="부품" as="select" searchable value={row.partId} onChange={(e) => onPick(e.target.value)}>
-          <option value="">부품을 선택하세요</option>
-          {parts.map((p) => {
-            const taken = takenIds.includes(String(p.id));
-            return (
-              <option key={p.id} value={p.id} disabled={p.quantity === 0 || taken}>
-                {p.sku} · {p.name} (재고 {p.quantity}){taken ? " · 이미 추가됨" : ""}
-              </option>
-            );
-          })}
-        </Field>
-      )}
-
-      {/* 수량: 휴대폰에서 숫자 입력이 불편해서 [-] [+] 버튼을 함께 둔다 */}
-      <div className="grid gap-1.5">
-        <label htmlFor={qtyId} className="text-[13px] font-semibold">사용 수량</label>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onStep(-1)} disabled={!part || qty <= 1} aria-label="1개 줄이기"
-            className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-[9px] border border-fixops-border bg-white text-xl disabled:opacity-40">−</button>
-          <input id={qtyId} type="number" inputMode="numeric" min="1" max={max || undefined} value={row.quantity} disabled={!part}
-            onChange={(e) => onChange({ quantity: e.target.value })}
-            className="h-[44px] w-full min-w-0 rounded-[9px] border border-fixops-border bg-white px-4 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-[15px] font-semibold outline-none focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50" />
-          <button type="button" onClick={() => onStep(1)} disabled={!part || qty >= max} aria-label="1개 늘리기"
-            className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-[9px] border border-fixops-border bg-white text-xl disabled:opacity-40">+</button>
-        </div>
-        {part && <p className="text-xs text-fixops-muted">최대 {part.quantity} {part.unit || "EA"}</p>}
+      {/* SKU·이름을 누르면 부품 바꾸기 */}
+      <button type="button" onClick={() => onChange({ choosing: true })} title="눌러서 다른 부품으로 변경"
+        className="min-w-0 flex-1 rounded-md px-1 py-0.5 text-left hover:bg-white">
+        <p className="truncate text-[11px] text-fixops-muted">{part.sku} · 재고 {part.quantity}</p>
+        <p className="truncate text-[13px] font-semibold underline decoration-dotted decoration-fixops-muted underline-offset-2">{part.name}</p>
+      </button>
+      {/* 수량: [-] 입력 [+] */}
+      <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`${part.name} 사용 수량`}>
+        <button type="button" onClick={() => onStep(-1)} disabled={qty <= 1} aria-label="1개 줄이기"
+          className="grid h-9 w-9 place-items-center rounded-lg border border-fixops-border bg-white text-lg disabled:opacity-40">−</button>
+        <input type="number" inputMode="numeric" min="1" max={max || undefined} value={row.quantity} aria-label="사용 수량"
+          onChange={(e) => onChange({ quantity: e.target.value })}
+          className="h-9 w-12 rounded-lg border border-fixops-border bg-white text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-[14px] font-semibold outline-none focus:border-fixops-primary focus:ring-2 focus:ring-blue-100" />
+        <button type="button" onClick={() => onStep(1)} disabled={qty >= max} aria-label="1개 늘리기"
+          className="grid h-9 w-9 place-items-center rounded-lg border border-fixops-border bg-white text-lg disabled:opacity-40">+</button>
       </div>
+      {removeButton}
     </div>
   );
 }
