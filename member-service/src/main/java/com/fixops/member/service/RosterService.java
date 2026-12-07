@@ -142,6 +142,13 @@ public class RosterService {
                   and not exists(select 1 from roster_staging_rows s where s.import_job_id=? and s.validation_status='VALID'
                   and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac))
                 """,Boolean.class,rid,job)))throw conflict();
+        // Do not silently replace the identity of an actively linked resident.
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from roster_staging_rows s join roster_entries e
+                on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac
+                join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE'
+                where s.import_job_id=? and s.validation_status='VALID' and e.name is distinct from s.resident_name)
+            """,Boolean.class,rid,job)))throw conflict();
         // Missing rows never imply move-out, including FULL imports.
         // Explicit MOVED_OUT rows alone revoke existing resident relationships.
         var affected=db.queryForList("select distinct om.member_id from roster_staging_rows s join roster_entries e on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE' join organization_members om on om.id=u.organization_member_id where s.import_job_id=? and s.occupancy_status='MOVED_OUT' order by om.member_id",rid,job);
