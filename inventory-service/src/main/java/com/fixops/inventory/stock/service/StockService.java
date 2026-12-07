@@ -189,12 +189,12 @@ public class StockService {
      * 순서
      *   1) 입력 확인
      *   2) 같은 키로 이미 처리됐나?  → 그렇다면 WorkOrder 를 부르지 않고 처음 결과를 돌려준다 (200)
-     *   3) WorkOrder 에 작업 확인    → 없거나 남의 단지 404, 배정 안 된 기사 403, 진행 중 아님 409, 장애 503
+     *   3) WorkOrder 에 작업 확인    → 없거나 남의 단지 404, 배정 안 된 기사 403, 배정·진행 중이 아님 409, 장애 503
      *   4) 잠그고 차감               → deductWithLock (트랜잭션)
      *
      * 2)를 3)보다 먼저 하는 이유
      *   처음 요청이 차감까지 성공했는데 응답만 못 받아 재시도하는 경우, 그 사이 작업이 COMPLETED 가 될 수 있다.
-     *   3)을 먼저 하면 이미 정상 처리된 요청을 "진행 중 아님"으로 거부하게 된다.
+     *   3)을 먼저 하면 이미 정상 처리된 요청을 "쓸 수 없는 상태"로 거부하게 된다.
      *
      * 3)을 트랜잭션(4) 밖에서 하는 이유
      *   WorkOrder 호출은 네트워크라 느릴 수 있다. 재고 행을 잠근 채로 기다리면 같은 부품의 다른 요청이 모두 멈춘다.
@@ -227,7 +227,7 @@ public class StockService {
     /**
      * 부품을 쓸 수 있는 작업인지 확인한다 (한 개 사용·묶음 사용 공용, 2026-12-07 에 use() 에서 뺌).
      *   authorization: 사용자가 보낸 JWT 를 WorkOrder 에 그대로 전달한다 (D11, "누가 묻는지")
-     *   없거나 남의 단지 작업 → 404 / 기술자인데 자기 작업이 아님 → 403 / 진행 중이 아님 → 409
+     *   없거나 남의 단지 작업 → 404 / 기술자인데 자기 작업이 아님 → 403 / 배정(ASSIGNED)·진행 중(IN_PROGRESS)이 아님 → 409 (2026-12-07 ASSIGNED 추가)
      */
     private void checkWorkOrder(CurrentMember member, long workOrderId, String authorization) {
         long organizationId = member.organizationId();
@@ -239,7 +239,7 @@ public class StockService {
         if (!member.isAdmin() && !Long.valueOf(member.memberId()).equals(workOrder.assignedTechnicianId())) {
             throw new OrgAccessDeniedException();                // TECHNICIAN 은 자기 작업만 (ADMIN 은 단지 안 전체)
         }
-        if (!workOrder.isInProgress()) {
+        if (!workOrder.canUseParts()) {
             throw new WorkOrderNotInProgressException(workOrderId, workOrder.status());
         }
     }

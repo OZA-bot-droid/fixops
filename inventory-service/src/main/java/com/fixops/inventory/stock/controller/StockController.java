@@ -78,7 +78,7 @@ public class StockController {
      *   새로 처리하면 201, 같은 키로 다시 오면(재시도) 처음 결과를 200 으로 돌려준다 (입고와 같음).
      *
      * 여기서는 역할(ADMIN/TECHNICIAN)과 헤더 키만 확인한다.
-     * "배정된 기사인가, 작업이 진행 중인가"는 WorkOrder 정보가 있어야 알 수 있어서 StockService.use() 가 확인한다.
+     * "배정된 기사인가, 작업이 배정·진행 중인가"는 WorkOrder 정보가 있어야 알 수 있어서 StockService.use() 가 확인한다.
      */
     @PostMapping("/usages")
     public ResponseEntity<ApiResponse<UsageResult>> use(
@@ -103,7 +103,7 @@ public class StockController {
     /**
      * 묶음 부품 사용 (2026-12-07). 한 작업에서 쓴 부품 여러 개(최대 20개)를 한 번에 차감한다.
      *   전부 성공하면 201, 같은 키로 다시 오면 처음 결과를 200. 하나라도 안 되면 아무것도 차감하지 않는다.
-     *   권한·작업 확인은 한 개 사용과 같다 (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 진행 중인 작업만).
+     *   권한·작업 확인은 한 개 사용과 같다 (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 배정·진행 중인 작업만).
      */
     @PostMapping("/usages/batch")
     public ResponseEntity<ApiResponse<UsageBatchResult>> useBatch(
