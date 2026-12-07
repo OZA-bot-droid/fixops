@@ -23,6 +23,7 @@ import {
   LoginPage,
   SignupPage,
   PasswordResetPage,
+  EmailFindPage,
   MemberHome,
   OrganizationApply,
   PlatformOrganizations,
@@ -135,6 +136,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/forgot-password" element={<PasswordResetPage />} />
+            <Route path="/forgot-email" element={<EmailFindPage />} />
             <Route
               element={
                 <Protected>

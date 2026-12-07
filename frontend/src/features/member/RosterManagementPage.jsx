@@ -1,3 +1,4 @@
+import ManualResidentEntry from "./ManualResidentEntry";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -485,8 +486,11 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <LinkButton to="/residents/registration-codes" variant="secondary">입주자 등록 코드 관리</LinkButton>
+            <LinkButton to="/residents/registration-codes" variant="secondary">
+              입주자 등록 코드 관리
+            </LinkButton>
           </div>
+          <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}

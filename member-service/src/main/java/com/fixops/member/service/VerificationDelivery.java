@@ -53,11 +53,12 @@ public class VerificationDelivery {
             throw new IllegalStateException("Mock verification requires demo-only profile");
     }
     private String provider(String purpose){
-        return switch(purpose){case "EMAIL"->emailProvider;case "RESIDENT"->smsProvider;default->throw unavailable();};
+        return switch(purpose){case "EMAIL"->emailProvider;case "PASSWORD_RESET"->passwordResetEnabled()?"smtp":"disabled";case "RESIDENT", "MEMBER_PHONE", "MEMBER_PHONE_DEMO", "EMAIL_FIND", "EMAIL_FIND_DEMO"->smsProvider;default->throw unavailable();};
     }
     public boolean residentSmsEnabled(){return !"disabled".equals(smsProvider);}
     public boolean mock(String purpose){return "mock".equals(provider(purpose));}
     public void send(String purpose,String destination,String code){
+        if ("PASSWORD_RESET".equals(purpose)) { sendPasswordReset(destination, code); return; }
         String provider=provider(purpose);
         if(mock(purpose)){
             String allowed="EMAIL".equals(purpose)?demoEmails:demoPhones;
@@ -101,6 +102,29 @@ public class VerificationDelivery {
             if(response.statusCode()<200||response.statusCode()>=300)throw unavailable();
         }catch(InterruptedException ex){Thread.currentThread().interrupt();throw unavailable();}
         catch(java.io.IOException|IllegalArgumentException ex){throw unavailable();}
+    }
+    // Reset tokens are never returned by a public API, even in demo mode.
+    public boolean passwordResetEnabled() { return "smtp".equals(emailProvider); }
+    public void sendPasswordReset(String destination, String code) {
+        if (!passwordResetEnabled() || !code.matches("[0-9]{6}")) throw unavailable();
+        try {
+            var sender = mailSender.getObject();
+            var message = sender.createMimeMessage();
+            var helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
+            helper.setFrom(mailFrom, "FixOps");
+            helper.setTo(destination);
+            helper.setSubject("[FixOps] 비밀번호 재설정 인증번호");
+            String plain = "비밀번호 재설정 인증번호: " + code + "\n유효시간: 5분\n본인이 요청하지 않았다면 무시해 주세요.";
+            String html;
+            try (var input = new ClassPathResource("templates/email/email-verification.html").getInputStream()) {
+                html = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            helper.setText(plain, html.replace("이메일 인증 안내", "비밀번호 재설정 안내")
+                .replace("이메일 인증번호", "비밀번호 재설정 인증번호")
+                .replace("안전한 서비스 이용을 위해 아래 인증번호를 인증 화면에 입력해 주세요.", "비밀번호 재설정 화면에 아래 인증번호를 입력해 주세요.")
+                .replace("{{CODE}}", code));
+            sender.send(message);
+        } catch (MailException | MessagingException | IOException ex) { throw unavailable(); }
     }
     public boolean notifyOrganizationInvitation(String destination){
         if(!"smtp".equals(emailProvider)) return false;
