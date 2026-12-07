@@ -115,6 +115,7 @@ def require_verified_user(
             isinstance(membership_id, bool)
             or not isinstance(membership_id, int)
             or membership_id <=0
+            or not isinstance(role, str)
             or role not in ALLOWED_ROLES
         ):
             raise HTTPException(

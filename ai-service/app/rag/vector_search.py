@@ -161,3 +161,13 @@ def search_similar_chunks(
 
     # 슬라이싱 문법, 지정한 상위 top_k개 반환
     return results[:top_k]
+
+
+def filter_relevant_results(
+    results: list[SearchResult], *, min_score: float,
+) -> list[SearchResult]:
+    """Exclude weak or invalid cosine scores before exposing document text."""
+    if not math.isfinite(min_score) or not -1.0 <= min_score <= 1.0:
+        raise ValueError("Invalid minimum similarity")
+    return [result for result in results
+            if math.isfinite(result.score) and result.score >= min_score]

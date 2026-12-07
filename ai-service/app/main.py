@@ -1,6 +1,10 @@
 from contextlib import asynccontextmanager
 
+import logging
+import psycopg
+
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
@@ -14,10 +18,11 @@ from app.api.exception_handlers import (
     unexpected_exception_handler,
     validation_exception_handler,
 )
+from app.api.dependencies.authorization import member_authorization_lifespan
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
-from app.db.connection import close_database_pool, open_database_pool
+from app.db.connection import close_database_pool, open_database_pool, get_database_pool
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
 
 
@@ -29,7 +34,8 @@ async def lifespan(app: FastAPI):
     await run_in_threadpool(open_database_pool)
 
     try:
-        yield
+        async with member_authorization_lifespan():
+            yield
     finally:
         try:
             # 종료: PostgreSQL Connection Pool 정리
@@ -37,6 +43,10 @@ async def lifespan(app: FastAPI):
         finally:
             await run_in_threadpool(shutdown_telemetry)
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+)
 
 # FastAPI란? API와 비즈니스 로직을 구현한 비동기 웹 프레임워크
 # FastAPI : 웹 API 애플리케이션을 생성하는 클래스
@@ -67,5 +77,20 @@ app.add_exception_handler(Exception, unexpected_exception_handler)
 
 # @app.get : GET 요청을 함수에 연결하는 데코레이터
 @app.get("/health")
+@app.get("/health/live")
 def health():
     return {"status": "UP", "service": "ai-service"}
+
+
+@app.get("/health/ready")
+def readiness():
+    try:
+        with get_database_pool().connection(timeout=2) as connection:
+            connection.execute("SET LOCAL statement_timeout = '2s'")
+            connection.execute("SELECT 1").fetchone()
+    except (psycopg.Error, PoolTimeout, RuntimeError):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "DOWN", "service": "ai-service", "database": "DOWN"},
+        )
+    return {"status": "UP", "service": "ai-service", "database": "UP"}

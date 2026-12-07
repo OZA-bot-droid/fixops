@@ -145,3 +145,22 @@ def test_nonexistent_public_key_file_is_rejected(monkeypatch, tmp_path):
         match="JWT public key file could not be loaded",
     ):
         verify_access_token("invalid-token")
+
+
+def test_public_key_cache_reuses_bytes_and_detects_replacement(tmp_path):
+    path = tmp_path / "public.pem"
+    path.write_bytes(b"first")
+    def load():
+        stat = path.stat()
+        return jwt_verifier._read_public_key(
+            str(path),
+            (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns),
+        )
+    assert load() == b"first"
+    hits = jwt_verifier._read_public_key.cache_info().hits
+    assert load() == b"first"
+    assert jwt_verifier._read_public_key.cache_info().hits == hits + 1
+    replacement = tmp_path / "replacement.pem"
+    replacement.write_bytes(b"second")
+    replacement.replace(path)
+    assert load() == b"second"

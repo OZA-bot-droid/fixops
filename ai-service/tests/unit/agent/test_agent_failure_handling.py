@@ -30,6 +30,8 @@ def setup_agent(monkeypatch, side_effect=None, result=None):
     settings = SimpleNamespace(
         agent_timeout_seconds=60,
         agent_recursion_limit=16,
+        openai_model="gpt-4o",
+        agent_input_token_budget=24000,
         mcp_tools_enabled=False,
         mcp_allowed_tools="",
     )

@@ -1,3 +1,4 @@
+from functools import lru_cache
 from pathlib import Path
 
 import jwt
@@ -7,6 +8,11 @@ from app.core.config import get_settings
 
 class JWTConfigurationError(Exception):
     """JWT verification configuration is missing."""
+
+
+@lru_cache(maxsize=4)
+def _read_public_key(path: str, fingerprint: tuple[int, ...]) -> bytes:
+    return Path(path).read_bytes()
 
 
 def verify_access_token(token: str) -> dict:
@@ -22,9 +28,12 @@ def verify_access_token(token: str) -> dict:
         raise JWTConfigurationError("JWT verification configuration is incomplete")
 
     try:
-        public_key = Path(
-            settings.jwt_public_key_path
-        ).read_bytes()
+        path = Path(settings.jwt_public_key_path)
+        stat = path.stat()
+        public_key = _read_public_key(
+            str(path),
+            (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns),
+        )
     except OSError as exc:
         raise JWTConfigurationError(
             "JWT public key file could not be loaded"

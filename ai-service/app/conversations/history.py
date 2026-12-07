@@ -12,7 +12,8 @@ def build_conversation_history(
 
     for item in messages:
         content = item["content"]
-        sources = item.get("sources") or []
+        sources = [source for source in (item.get("sources") or [])
+                   if source.get("kind") != "document_listing"]
 
         if item["role"] == "assistant" and sources:
             references = []
@@ -57,7 +58,7 @@ def _count_turn_tokens(
     encoding,
 ) -> int:
     """메시지 내용과 역할 구분용 토큰을 추정"""
-    return len(encoding.encode(turn.content)) + 8
+    return len(encoding.encode(turn.content, disallowed_special=())) + 8
 
 
 def trim_history_by_tokens(
@@ -127,3 +128,37 @@ def count_history_tokens(
         _count_turn_tokens(turn, encoding)
         for turn in history
     )
+
+
+def history_search_terms(query: str) -> list[str]:
+    """Extract bounded literal terms, including Korean words."""
+    import re
+
+    return list(dict.fromkeys(
+        term for term in re.findall(r"[^\W_]+", query.lower())
+        if len(term) >= 2
+    ))[:8]
+
+
+def allocate_history_budget(total: int, has_older: bool) -> tuple[int, int, int]:
+    """Reserve bounded space for long-term context without starving recent turns."""
+    if total <= 0:
+        raise ValueError("Token budget must be positive")
+    if not has_older:
+        return total, 0, 0
+
+    summary = min(1000, total // 5)
+    search = min(1500, total // 4)
+    return total - summary - search, search, summary
+
+
+def selected_history_sources(messages: list[dict], history: list[ChatTurn]) -> list[dict]:
+    """History trimming retains a suffix of complete ACL-filtered pairs."""
+    sources = []
+    for message in (messages[-len(history):] if history else []):
+        if message["role"] == "assistant":
+            for source in message.get("sources") or []:
+                if source not in sources:
+                    sources.append(source)
+
+    return sources

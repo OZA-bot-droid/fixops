@@ -529,9 +529,13 @@ def get_recent_chat_messages(
     *,
     conversation_id: UUID,
     limit: int = 20,
+    before_sequence: int | None = None,
 ) -> list[dict]:
     if not 1 <= limit <= 20:
         raise ValueError("Invalid history limit")
+
+    if before_sequence is not None and before_sequence <= 0:
+        raise ValueError("Invalid history sequence boundary")
 
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
@@ -541,12 +545,96 @@ def get_recent_chat_messages(
                 SELECT sequence_number, role, content, sources
                 FROM ai_messages
                 WHERE conversation_id = %s
+                  AND (%s::bigint IS NULL OR sequence_number < %s)
                 ORDER BY sequence_number DESC
                 LIMIT %s
             ) AS recent
             ORDER BY sequence_number ASC
             """,
-            (conversation_id, limit),
+            (conversation_id, before_sequence, before_sequence, limit),
         )
 
+        return cursor.fetchall()
+
+
+def search_older_chat_messages(
+    connection: psycopg.Connection,
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    before_sequence: int,
+    terms: list[str],
+    after_sequence: int = 0,
+    limit: int = 3,
+) -> list[dict]:
+    """Return complete older pairs matching literal keywords in the owned conversation."""
+    if not 1 <= limit <= 10:
+        raise ValueError("Invalid history search limit")
+    if not terms:
+        return []
+
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            WITH matched AS (
+                SELECT u.sequence_number
+                FROM ai_messages AS u
+                JOIN ai_messages AS a
+                  ON a.conversation_id = u.conversation_id
+                 AND a.sequence_number = u.sequence_number + 1
+                 AND a.role = 'assistant'
+                JOIN ai_conversations AS c ON c.id = u.conversation_id
+                WHERE c.id = %s AND c.member_id = %s
+                  AND c.organization_id = %s
+                  AND u.role = 'user'
+                  AND a.sequence_number < %s
+                  AND u.sequence_number > %s
+                  AND EXISTS (
+                      SELECT 1 FROM unnest(%s::text[]) AS term(value)
+                      WHERE strpos(lower(u.content), term.value) > 0
+                         OR strpos(lower(a.content), term.value) > 0
+                  )
+                ORDER BY u.sequence_number DESC
+                LIMIT %s
+            )
+            SELECT m.role, m.content, m.sources, m.sequence_number
+            FROM ai_messages AS m
+            JOIN matched AS hit
+              ON m.sequence_number IN (hit.sequence_number, hit.sequence_number + 1)
+            WHERE m.conversation_id = %s
+            ORDER BY m.sequence_number ASC
+            """,
+            (conversation_id, member_id, organization_id, before_sequence,
+             after_sequence, terms, limit, conversation_id),
+        )
+        return cursor.fetchall()
+
+
+def get_older_summary_messages(
+    connection: psycopg.Connection,
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    before_sequence: int,
+) -> list[dict]:
+    """Load a bounded window of complete older turns for summarization."""
+    with connection.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT role, content, sources, sequence_number
+            FROM (
+                SELECT m.role, m.content, m.sources, m.sequence_number
+                FROM ai_messages AS m
+                JOIN ai_conversations AS c ON c.id = m.conversation_id
+                WHERE c.id = %s AND c.member_id = %s
+                  AND c.organization_id = %s AND m.sequence_number < %s
+                ORDER BY m.sequence_number DESC
+                LIMIT 40
+            ) AS older
+            ORDER BY sequence_number ASC
+            """,
+            (conversation_id, member_id, organization_id, before_sequence),
+        )
         return cursor.fetchall()

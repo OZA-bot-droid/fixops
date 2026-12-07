@@ -77,21 +77,31 @@ async def test_admin_listing_tool_checks_scope(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_search_tool_denied_scope_never_queries_documents(monkeypatch):
-    """A denied member/complex scope cannot start embedding or DB search."""
+    """권한 검증 실패 시 RAG 검색을 실행하지 않는다."""
     from app.agent.tools import document_tools
 
     async def deny_scope(**kwargs):
-        raise HTTPException(status_code=403, detail="Access denied")
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied",
+        )
 
-    def forbidden_embedding():
-        raise AssertionError("Embedding must not run before authorization")
+    def forbidden_retrieval(**kwargs):
+        raise AssertionError(
+            "RAG retrieval must not run before authorization"
+        )
 
-    def forbidden_connection():
-        raise AssertionError("DB must not open before authorization")
+    monkeypatch.setattr(
+        document_tools,
+        "authorize_document_access",
+        deny_scope,
+    )
 
-    monkeypatch.setattr(document_tools, "authorize_document_access", deny_scope)
-    monkeypatch.setattr(document_tools, "get_embedding_model", forbidden_embedding)
-    monkeypatch.setattr(document_tools, "connect_database", forbidden_connection)
+    monkeypatch.setattr(
+        document_tools,
+        "retrieve_member_evidence",
+        forbidden_retrieval,
+    )
 
     search_tool = next(
         tool for tool in make_tools("TECHNICIAN")
@@ -178,8 +188,11 @@ async def test_admin_listing_records_successful_execution(
 
     assert executed_tools == {"list_facility_documents"}
 
-    # 목록 조회는 페이지별 PDF 검색 출처가 아니다.
-    assert sources == []
+    # 목록 조회는 페이지 출처 대신 ADMIN 접근 의존성을 기록한다.
+    assert sources == [{
+        "kind": "document_listing",
+        "document_ids": [document["document_id"] for document in documents],
+    }]
 
 
 @pytest.mark.asyncio

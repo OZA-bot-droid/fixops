@@ -2,6 +2,9 @@
 
 import psycopg
 
+# Internal capability marker; real document IDs are strictly positive.
+_DOCUMENT_LISTING_ADMIN = -1
+
 REVOKED_MESSAGE = (
     "이 답변에 사용된 문서의 접근권한이 "
     "변경되어 내용을 표시할 수 없습니다."
@@ -24,6 +27,13 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
 
             # 잘못된 출처 항목을 수집 대상에서 제외
             if not isinstance(source, dict):
+                continue
+
+            if source.get("kind") == "document_listing":
+                ids.add(_DOCUMENT_LISTING_ADMIN)
+                dependencies = source.get("document_ids")
+                if isinstance(dependencies, list):
+                    ids.update(i for i in dependencies if type(i) is int and i > 0)
                 continue
 
             document_id = source.get("document_id")
@@ -49,6 +59,13 @@ def get_allowed_document_ids(
 
     if role == "USER" or not document_ids:
         return set()
+
+    capabilities = ({_DOCUMENT_LISTING_ADMIN}
+                    if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
+                    else set())
+    document_ids = {i for i in document_ids if i > 0}
+    if not document_ids:
+        return capabilities
 
     rows = connection.execute(
         """
@@ -81,7 +98,7 @@ def get_allowed_document_ids(
         ),
     ).fetchall()
 
-    return {row[0] for row in rows}
+    return {row[0] for row in rows} | capabilities
 
 
 def message_is_accessible(
@@ -106,6 +123,17 @@ def message_is_accessible(
     for source in sources:
         if not isinstance(source, dict):
             return False
+
+        if source.get("kind") == "document_listing":
+            dependencies = source.get("document_ids")
+            if (
+                _DOCUMENT_LISTING_ADMIN not in allowed_ids
+                or not isinstance(dependencies, list)
+                or any(type(i) is not int or i <= 0 or i not in allowed_ids
+                       for i in dependencies)
+            ):
+                return False
+            continue
 
         document_id = source.get("document_id")
         filename = source.get("filename")
@@ -171,6 +199,11 @@ def mask_inaccessible_messages(
         if not message_is_accessible(item, allowed_ids):
             item["content"] = REVOKED_MESSAGE
             item["sources"] = []
+
+        else:
+            # Internal access metadata must not reach the public RagSource schema.
+            item["sources"] = [source for source in item.get("sources", [])
+                               if source.get("kind") != "document_listing"]
 
         result.append(item)
 

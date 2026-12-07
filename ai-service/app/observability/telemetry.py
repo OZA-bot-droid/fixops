@@ -51,7 +51,7 @@ def configure_telemetry(app: FastAPI) -> None:
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=provider,
-        excluded_urls=r".*/health(?:\?.*)?$",
+        excluded_urls=r".*/health(?:/live|/ready)?(?:\?.*)?$",
     )
 
 

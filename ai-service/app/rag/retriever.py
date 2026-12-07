@@ -1,8 +1,54 @@
+from app.db.connection import connect_database
+from app.rag.openai_embedding import get_embedding_model
 from app.rag.pgvector_store import PgVectorStore
 from app.rag.vector_search import (
     EmbeddingModel,
     SearchResult,
+    filter_relevant_results,
 )
+
+
+def retrieve_member_evidence(
+    *,
+    query: str,
+    member_id: int,
+    organization_id: int,
+    complex_id: int | None,
+    role: str,
+    top_k: int = 3,
+    min_score: float,
+) -> list[SearchResult]:
+    """Search authorized evidence without holding a DB connection during embedding."""
+    if role not in ("ADMIN", "TECHNICIAN"):
+        raise ValueError("Invalid document search role")
+
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("Query must not be empty")
+
+    for value in (member_id, organization_id, top_k):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("Invalid search scope")
+
+    if complex_id is not None and (
+        isinstance(complex_id, bool)
+        or not isinstance(complex_id, int)
+        or complex_id <= 0
+    ):
+        raise ValueError("Invalid complex scope")
+
+    embedding = get_embedding_model().embed_query(query)
+
+    with connect_database() as connection:
+        results = PgVectorStore(connection).search_for_member(
+            query_embedding=embedding,
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            role=role,
+            top_k=top_k,
+        )
+
+    return filter_relevant_results(results, min_score=min_score)
 
 
 class RagRetriever:
