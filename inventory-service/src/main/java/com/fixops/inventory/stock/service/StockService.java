@@ -2,6 +2,9 @@ package com.fixops.inventory.stock.service;
 
 import com.fixops.inventory.stock.dto.ReceiptRequest;
 import com.fixops.inventory.stock.dto.StockChangeResult;
+import com.fixops.inventory.stock.dto.UsageBatchItem;
+import com.fixops.inventory.stock.dto.UsageBatchRequest;
+import com.fixops.inventory.stock.dto.UsageBatchResult;
 import com.fixops.inventory.stock.dto.UsageRequest;
 import com.fixops.inventory.stock.dto.UsageResult;
 import com.fixops.inventory.request.exception.PartRequestReceiptConflictException;
@@ -19,7 +22,12 @@ import com.fixops.inventory.part.exception.PartNotFoundException;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -210,22 +218,30 @@ public class StockService {
         }
 
         // 3) 작업 확인
-        //    authorization: 사용자가 보낸 JWT 를 WorkOrder 에 그대로 전달한다 (D11, "누가 묻는지")
-        WorkOrderCaller caller = new WorkOrderCaller(authorization);
-        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, r.workOrderId(), caller)
-                .orElseThrow(() -> new WorkOrderNotFoundException(r.workOrderId()));
-        if (workOrder.organizationId() != organizationId) {
-            throw new WorkOrderNotFoundException(r.workOrderId());   // 남의 단지 작업도 "없음"
-        }
-        if (!member.isAdmin() && !Long.valueOf(member.memberId()).equals(workOrder.assignedTechnicianId())) {
-            throw new OrgAccessDeniedException();                    // TECHNICIAN 은 자기 작업만 (ADMIN 은 단지 안 전체)
-        }
-        if (!workOrder.isInProgress()) {
-            throw new WorkOrderNotInProgressException(r.workOrderId(), workOrder.status());
-        }
+        checkWorkOrder(member, r.workOrderId(), authorization);
 
         // 4) 차감
         return deductWithLock(organizationId, member.memberId(), r);
+    }
+
+    /**
+     * 부품을 쓸 수 있는 작업인지 확인한다 (한 개 사용·묶음 사용 공용, 2026-12-07 에 use() 에서 뺌).
+     *   authorization: 사용자가 보낸 JWT 를 WorkOrder 에 그대로 전달한다 (D11, "누가 묻는지")
+     *   없거나 남의 단지 작업 → 404 / 기술자인데 자기 작업이 아님 → 403 / 진행 중이 아님 → 409
+     */
+    private void checkWorkOrder(CurrentMember member, long workOrderId, String authorization) {
+        long organizationId = member.organizationId();
+        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, workOrderId, new WorkOrderCaller(authorization))
+                .orElseThrow(() -> new WorkOrderNotFoundException(workOrderId));
+        if (workOrder.organizationId() != organizationId) {
+            throw new WorkOrderNotFoundException(workOrderId);   // 남의 단지 작업도 "없음"
+        }
+        if (!member.isAdmin() && !Long.valueOf(member.memberId()).equals(workOrder.assignedTechnicianId())) {
+            throw new OrgAccessDeniedException();                // TECHNICIAN 은 자기 작업만 (ADMIN 은 단지 안 전체)
+        }
+        if (!workOrder.isInProgress()) {
+            throw new WorkOrderNotInProgressException(workOrderId, workOrder.status());
+        }
     }
 
     /**
@@ -320,4 +336,144 @@ public class StockService {
                         + "work_order_id, operation_key, created_by) VALUES (?, ?, 'USAGE', ?, ?, ?, ?)",
                 organizationId, r.partId(), -r.quantity(), r.workOrderId(), r.operationKey(), actorId);
     }
+
+    // ======================================================================
+    // 묶음 부품 사용 (POST /inventory/usages/batch, 2026-12-07)
+    // ======================================================================
+
+    /**
+     * 한 작업에서 쓴 부품 여러 개를 <b>한 트랜잭션</b>으로 차감한다. 전부 성공하거나 전부 실패한다.
+     *   예) 펌프 2개는 되고 패킹 4개는 재고 부족 → 펌프도 차감하지 않고 409 (details.partId = 패킹)
+     *
+     * 순서: 입력 확인 → 재시도 확인(잠그기 전) → 작업 확인(한 번) → 부품 번호 오름차순으로 잠금
+     *       → 재시도 다시 확인(잠근 뒤) → 줄마다 상태·재고 확인 → 줄마다 차감·사용 기록·원장
+     *
+     * 교착(deadlock) 방지 (D5 설계): 여러 행을 잠글 때 모든 요청이 <b>같은 순서(부품 번호 오름차순)</b>로 잠근다.
+     *   A 가 (1→2), B 가 (2→1) 순서로 잠그면 서로를 기다리며 멈출 수 있지만, 둘 다 1→2 로 잠그면
+     *   늦게 온 쪽이 1번에서 기다렸다가 차례로 진행한다. 한 개 사용(use)은 한 행만 잠가서 이 규칙과 충돌하지 않는다.
+     *
+     * 멱등: 묶음 키 하나로 판단한다. 줄마다 "키:부품번호" 로 사용 기록·원장을 남기므로 기존 UNIQUE 제약이 그대로 지켜 준다.
+     */
+    public UsageBatchResult useBatch(CurrentMember member, UsageBatchRequest r, String authorization) {
+        long organizationId = member.organizationId();
+        List<UsageBatchItem> items = r.items();
+        // 1) 입력 확인 (Controller 의 @Valid 가 이미 했지만, 다른 곳에서 불려도 안전하게)
+        if (items == null || items.isEmpty() || items.size() > 20) {
+            throw new IllegalArgumentException("부품은 1개 이상 20개 이하로 보내 주세요.");
+        }
+        Set<Long> seen = new HashSet<>();
+        for (UsageBatchItem it : items) {
+            if (it == null || it.partId() == null || it.quantity() == null || it.quantity() <= 0) {
+                throw new IllegalArgumentException("부품과 수량(1 이상)을 확인해 주세요.");
+            }
+            if (!seen.add(it.partId())) {
+                throw new IllegalArgumentException("같은 부품이 두 줄에 있습니다. 한 줄로 합쳐 주세요: partId=" + it.partId());
+            }
+        }
+
+        // 2) 이미 처리된 묶음인지 (잠그지 않고 먼저. 진짜 확인은 잠근 뒤에 다시)
+        UsageBatchResult replay = replayBatchIfExists(organizationId, r);
+        if (replay != null) {
+            return replay;
+        }
+
+        // 3) 작업 확인 (묶음 전체가 같은 작업이라 한 번만)
+        checkWorkOrder(member, r.workOrderId(), authorization);
+
+        // 4) 잠금 순서: 부품 번호 오름차순
+        List<UsageBatchItem> ordered = items.stream().sorted(Comparator.comparing(UsageBatchItem::partId)).toList();
+
+        return tx.execute(status -> {
+            Map<Long, LockedStock> locked = new HashMap<>();
+            for (UsageBatchItem it : ordered) {
+                List<LockedStock> row = jdbc.query(
+                        "SELECT b.quantity, p.status FROM stock_balance b JOIN part p ON p.id = b.part_id "
+                                + "WHERE b.part_id = ? AND p.organization_id = ? FOR UPDATE OF b",
+                        (rs, i) -> new LockedStock(rs.getInt("quantity"), rs.getString("status")),
+                        it.partId(), organizationId);
+                if (row.isEmpty()) {
+                    throw new PartNotFoundException(it.partId());   // 없는 부품이거나 남의 조직 부품 (404) → 전부 취소
+                }
+                locked.put(it.partId(), row.get(0));
+            }
+
+            // 5) 잠근 뒤 다시 재시도 확인 (같은 키 동시 요청도 한 번만 차감)
+            UsageBatchResult again = replayBatchIfExists(organizationId, r);
+            if (again != null) {
+                return again;
+            }
+
+            // 6) 줄마다 확인. 하나라도 안 되면 아무것도 바꾸지 않고 409 (어느 부품인지 details.partId)
+            for (UsageBatchItem it : ordered) {
+                LockedStock stock = locked.get(it.partId());
+                if (!"ACTIVE".equals(stock.status())) {
+                    throw new PartInactiveException(it.partId());
+                }
+                if (stock.quantity() < it.quantity()) {
+                    throw new InsufficientStockException(
+                            "insufficient stock: partId=" + it.partId() + ", requested=" + it.quantity(), it.partId());
+                }
+            }
+
+            // 7) 줄마다 차감 + 사용 기록(part_usage) + 원장(stock_movement). 한 개 사용과 같은 함수를 쓴다
+            Map<Long, UsageResult> saved = new HashMap<>();
+            try {
+                for (UsageBatchItem it : ordered) {
+                    UsageRequest one = new UsageRequest(r.workOrderId(), it.partId(), it.quantity(),
+                            itemKey(r.operationKey(), it.partId()));
+                    jdbc.update("UPDATE stock_balance SET quantity = quantity - ?, version = version + 1, "
+                            + "updated_at = now() WHERE part_id = ?", it.quantity(), it.partId());
+                    saved.put(it.partId(), insertUsage(organizationId, one, locked.get(it.partId()).quantity() - it.quantity()));
+                    insertMovement(organizationId, member.memberId(), one);
+                }
+            } catch (DuplicateKeyException e) {
+                // 줄 키가 이미 다른 요청에 쓰였다 (예: 같은 키로 한 개 사용을 보낸 적이 있음) → 409, 전부 취소
+                throw new IdempotencyKeyReuseException("operationKey already used: " + r.operationKey());
+            }
+            // 결과는 요청한 줄 순서대로
+            return new UsageBatchResult(r.workOrderId(), r.operationKey(),
+                    items.stream().map(it -> saved.get(it.partId())).toList(), false);
+        });
+    }
+
+    /** 묶음의 한 줄을 기록할 때 쓰는 키: "묶음키:부품번호" (DB 의 UNIQUE(organization_id, operation_key) 가 그대로 지켜 줌) */
+    private static String itemKey(String batchKey, long partId) {
+        return batchKey + ":" + partId;
+    }
+
+    /**
+     * 같은 묶음 키로 이미 처리됐으면 그 결과를 돌려준다 (replayed = true → 200).
+     * "묶음키:" 로 시작하는 사용 기록을 모두 찾아, 요청한 줄(부품·수량·작업)과 하나라도 다르면 409.
+     *   (요청에 없는 부품이 그 키로 기록돼 있어도 "다른 내용"으로 알아챈다)
+     */
+    private UsageBatchResult replayBatchIfExists(long organizationId, UsageBatchRequest r) {
+        String prefix = r.operationKey().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + ":%";
+        List<FoundUsage> found = jdbc.query(
+                "SELECT u.id, u.part_id, u.quantity, u.work_order_id, u.created_at, "
+                        + "(SELECT quantity FROM stock_balance WHERE part_id = u.part_id) AS remaining "
+                        + "FROM part_usage u WHERE u.organization_id = ? AND u.operation_key LIKE ? ESCAPE '\\'",
+                (rs, i) -> new FoundUsage(rs.getLong("id"), rs.getLong("part_id"), rs.getInt("quantity"),
+                        rs.getLong("work_order_id"), toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+                        rs.getInt("remaining")),
+                organizationId, prefix);
+        if (found.isEmpty()) {
+            return null;
+        }
+        Map<Long, FoundUsage> byPart = new HashMap<>();
+        found.forEach(f -> byPart.put(f.partId(), f));
+        boolean same = found.size() == r.items().size() && r.items().stream().allMatch(it -> {
+            FoundUsage f = byPart.get(it.partId());
+            return f != null && f.quantity() == it.quantity() && f.workOrderId() == r.workOrderId();
+        });
+        if (!same) {
+            throw new IdempotencyKeyReuseException("operationKey already used with different content: " + r.operationKey());
+        }
+        List<UsageResult> usages = r.items().stream().map(it -> {
+            FoundUsage f = byPart.get(it.partId());
+            return new UsageResult(f.id(), r.workOrderId(), it.partId(), it.quantity(), f.remaining(), f.occurredAt(), true);
+        }).toList();
+        return new UsageBatchResult(r.workOrderId(), r.operationKey(), usages, true);
+    }
+
+    private record FoundUsage(long id, long partId, int quantity, long workOrderId, Instant occurredAt, int remaining) {}
 }

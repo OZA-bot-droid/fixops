@@ -9,6 +9,8 @@ import com.fixops.inventory.stock.dto.ReturnResult;
 import com.fixops.inventory.stock.service.CompensationService;
 import com.fixops.inventory.stock.dto.ReceiptRequest;
 import com.fixops.inventory.stock.dto.StockChangeResult;
+import com.fixops.inventory.stock.dto.UsageBatchRequest;
+import com.fixops.inventory.stock.dto.UsageBatchResult;
 import com.fixops.inventory.stock.dto.UsageRequest;
 import com.fixops.inventory.stock.dto.UsageResult;
 import com.fixops.inventory.stock.service.StockService;
@@ -93,6 +95,31 @@ public class StockController {
         }
 
         UsageResult result = stockService.use(member, request, bearerToken);
+
+        HttpStatus status = result.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(ApiResponse.ok(result));
+    }
+
+    /**
+     * 묶음 부품 사용 (2026-12-07). 한 작업에서 쓴 부품 여러 개(최대 20개)를 한 번에 차감한다.
+     *   전부 성공하면 201, 같은 키로 다시 오면 처음 결과를 200. 하나라도 안 되면 아무것도 차감하지 않는다.
+     *   권한·작업 확인은 한 개 사용과 같다 (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 진행 중인 작업만).
+     */
+    @PostMapping("/usages/batch")
+    public ResponseEntity<ApiResponse<UsageBatchResult>> useBatch(
+            @RequestHeader(value = "Authorization", required = false) String bearerToken,
+            @RequestParam(required = false) @Positive Long organizationId,
+            @RequestParam(required = false) @Positive Long complexId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody UsageBatchRequest request) {
+
+        CurrentMember member = authorization.requireUsage(bearerToken, organizationId, complexId);
+
+        if (!idempotencyKey.equals(request.operationKey())) {
+            throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");
+        }
+
+        UsageBatchResult result = stockService.useBatch(member, request, bearerToken);
 
         HttpStatus status = result.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status).body(ApiResponse.ok(result));

@@ -88,7 +88,7 @@ public class GlobalExceptionHandler {
     // 409: 재고 부족
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<ErrorResponse> handleInsufficientStock(InsufficientStockException e) {
-        return respond(ErrorCode.INSUFFICIENT_STOCK, null, e);
+        return respond(ErrorCode.INSUFFICIENT_STOCK, e.getPartId() == null ? null : Map.of("partId", e.getPartId()), e);
     }
 
     // 409: 같은 멱등 키로 다른 내용
@@ -114,7 +114,7 @@ public class GlobalExceptionHandler {
     // 409: 비활성 부품에 입고 (D7)
     @ExceptionHandler(PartInactiveException.class)
     public ResponseEntity<ErrorResponse> handlePartInactive(PartInactiveException e) {
-        return respond(ErrorCode.PART_INACTIVE, null, e);
+        return respond(ErrorCode.PART_INACTIVE, Map.of("partId", e.getPartId()), e);
     }
 
     // 409: 이미 승인·반려된 부품 요청을 다시 처리
