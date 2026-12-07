@@ -94,7 +94,7 @@ function groupByWorkOrder(usages) {
  *          기술자: ✅ GET /work-orders/my (내 배정 작업) — 작업지시(제목) · 상태 · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록
  *                  [전체] [작업 중] [배정 완료] [완료] [오늘 사용]
  *          관리자: ✅ GET /work-orders (조직 전체) — 위에 배정 기사 칸 추가. 한 쪽 10개 (기술자 5개)
- *                  좁은 화면(768px 미만)에서는 아코디언: 작업지시·상태만 보이고 눌러서 나머지 (GroupAccordion)
+ *          좁은 화면(768px 미만)에서는 관리자·기술자 모두 아코디언: 작업지시·상태만 보이고 눌러서 나머지 (GroupAccordion)
  *                  [전체] [접수] [작업 중] [배정 완료] [완료] + 부품 쓴 작업만 + 날짜 칸(부품 등록일) + 배정 기사 고르기 + CSV
  *          기간·기사로 거를 때는 "그 조건의 사용이 한 번이라도 있는 작업지시"를 남기고, 수량은 그 작업지시 전체 합계
  *   상세 : 작업지시를 누르면 그 작업지시에서 쓴 부품 전부
@@ -149,7 +149,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
   const perPage = admin ? ADMIN_PER_PAGE : TECH_PER_PAGE;
   const shownPage = Math.min(page, Math.max(0, Math.ceil(groups.length / perPage) - 1));
   const pageGroups = groups.slice(shownPage * perPage, (shownPage + 1) * perPage);
-  const [openIds, setOpenIds] = useState(() => new Set());   // 관리자 좁은 화면에서 펼친 작업지시
+  const [openIds, setOpenIds] = useState(() => new Set());   // 좁은 화면에서 펼친 작업지시
   // 기사 고르기 목록: 작업지시에 배정된 기사만
   const memberOptions = [...new Set((myOrders.data?.items || []).map((w) => w.assignedTo).filter((id) => id != null))]
     .map((id) => ({ id: String(id), name: nameOf(id) }))
@@ -258,18 +258,17 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
           {loadError && <Alert tone="error">{loadError}</Alert>}
           {admin && members.error && <p className="mb-2 text-[12px] text-fixops-muted">기사 이름을 불러오지 못해 번호로 보여 줍니다.</p>}
           {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-            : admin ? (<>
-              {/* 관리자 PC·태블릿: 표 */}
+            : (<>
+              {/* PC·태블릿: 표 */}
               <div className="hidden md:block">
                 <Table columns={groupColumns} rows={pageGroups} rowKey={(g) => g.workOrderId} empty={emptyText} />
               </div>
-              {/* 관리자 좁은 화면(768px 미만): 아코디언 — 작업지시·상태만, 눌러서 나머지 */}
+              {/* 좁은 화면(768px 미만): 아코디언 — 작업지시·상태만, 눌러서 나머지 (관리자·기술자 공통) */}
               <div className="md:hidden">
                 <GroupAccordion groups={pageGroups} openIds={openIds} setOpenIds={setOpenIds} empty={emptyText}
-                  memberLabel={memberLabel} onOpen={setOpenWorkOrderId} />
+                  admin={admin} memberLabel={memberLabel} onOpen={setOpenWorkOrderId} />
               </div>
-            </>)
-            : <Table columns={groupColumns} rows={pageGroups} rowKey={(g) => g.workOrderId} empty={emptyText} />}
+            </>)}
           {!loading && <Pagination page={shownPage} size={perPage} total={groups.length} onChange={setPage} />}
           <p className="mt-4 border-t border-fixops-border pt-4 text-[12px] text-fixops-muted">
             {admin ? "작업지시를 누르면 그 작업에서 쓴 부품과 부품을 등록한 기사를 봅니다."
@@ -286,12 +285,12 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
 }
 
 /**
- * 관리자 좁은 화면용 아코디언 (2026-12-07, 재고 변동 이력과 같은 방식)
+ * 좁은 화면용 아코디언 (2026-12-07, 재고 변동 이력과 같은 방식) — 관리자 작업별 부품 사용 · 기술자 사용 내역 공통
  *   접힌 줄 : [▸] WO-번호 · 제목 · 상태 배지
- *   펼친 줄 : 배정 기사 · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록 + [부품 보기]
+ *   펼친 줄 : (관리자: 배정 기사) · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록 + [부품 보기] (기술자: 반납 가능 표시)
  *   여러 줄을 함께 펼칠 수 있다. [모두 펼치기] / [모두 접기]. 쪽을 넘겨도 펼친 줄은 기억 (작업지시 번호로)
  */
-function GroupAccordion({ groups, openIds, setOpenIds, empty, memberLabel, onOpen }) {
+function GroupAccordion({ groups, openIds, setOpenIds, empty, admin, memberLabel, onOpen }) {
   if (groups.length === 0) return <p className="px-2 py-10 text-center text-[13px] text-fixops-muted">{empty}</p>;
   const toggle = (id) => setOpenIds((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allOpen = groups.every((g) => openIds.has(g.workOrderId));
@@ -328,14 +327,16 @@ function GroupAccordion({ groups, openIds, setOpenIds, empty, memberLabel, onOpe
               {open && (
                 <div id={detailId} className="px-2 pb-4 pl-7">
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                    <dt className="text-fixops-muted">배정 기사</dt><dd>{memberLabel(g)}</dd>
+                    {admin && (<><dt className="text-fixops-muted">배정 기사</dt><dd>{memberLabel(g)}</dd></>)}
                     <dt className="text-fixops-muted">부품 종류</dt><dd>{g.partCount ? `${g.partCount}종` : dash}</dd>
                     <dt className="text-fixops-muted">가져간 수량</dt><dd>{g.used ? `${g.used}개` : dash}</dd>
                     <dt className="text-fixops-muted">반납 수량</dt><dd>{g.returned > 0 ? `${g.returned}개` : dash}</dd>
                     <dt className="text-fixops-muted">실사용 수량</dt><dd>{g.used ? <b>{g.used - g.returned}개</b> : dash}</dd>
                     <dt className="text-fixops-muted">마지막 등록</dt><dd>{g.lastAt ? formatTime(g.lastAt) : dash}</dd>
                   </dl>
-                  <Button variant="secondary" size="sm" className="mt-3" onClick={() => onOpen(g.workOrderId)}>부품 보기</Button>
+                  <Button variant="secondary" size="sm" className="mt-3" onClick={() => onOpen(g.workOrderId)}>
+                    부품 보기{!admin && g.canReturnAny ? " · 반납 가능" : ""}
+                  </Button>
                 </div>
               )}
             </li>
