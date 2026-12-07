@@ -87,11 +87,21 @@ info:
         관리자가 승인하면 같은 트랜잭션에서 부품에 반영한다 (재고 수량은 바뀌지 않음).
       - 관리자 기존 부품 입고 화면에서 분류도 수정 (PATCH /inventory/parts/{partId}).
 
+    2026-12-07 결정 사항 (팀장 승인 대기)
+      - 여러 부품 한 번에 사용: POST /inventory/usages/batch 추가. 한 작업지시에 최대 20종.
+        한 트랜잭션으로 처리한다: 하나라도 재고 부족·비활성·없는 부품이면 아무것도 차감하지 않는다.
+      - 교착 방지(D5): 여러 재고 행을 잠글 때 항상 부품 번호(part_id) 오름차순으로 잠근다.
+      - 멱등: 묶음 키(operationKey, 최대 80자) 하나로 판단한다. 줄마다 "operationKey:partId" 를 키로
+        사용 기록·원장에 남기므로 기존 UNIQUE(organization_id, operation_key) 제약을 그대로 쓴다 (DB 변경 없음).
+      - 재고 부족(INSUFFICIENT_STOCK)·비활성(PART_INACTIVE) 오류의 details 에 문제 부품 partId 를 넣는다
+        (한 개 사용 POST /inventory/usages 의 PART_INACTIVE 에도 같이 들어간다).
+
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
       2. docs/04 에 없는 오류 코드 추가 요청: DUPLICATE_SKU, PART_INACTIVE, WORK_ORDER_NOT_IN_PROGRESS,
          RETURN_QUANTITY_EXCEEDED (팀장 반영 대기). INTERNAL_ERROR 도 docs/04 에 없음 (팀장 확인 필요).
-      3. docs/04 필수 API 목록에 없는 API 의 목록 반영 요청: 반납·조정, 사진, 사용 중지·다시 사용, 다시 사용 요청 (팀장 반영 대기).
+      3. docs/04 필수 API 목록에 없는 API 의 목록 반영 요청: 반납·조정, 사진, 사용 중지·다시 사용, 다시 사용 요청,
+         여러 부품 한 번에 사용 (팀장 반영 대기).
 
     해결된 항목 (기록용)
       - 비활성 부품과 같은 SKU 등록: 409 DUPLICATE_SKU + details 에 기존 partId·partStatus (D6).
@@ -953,6 +963,93 @@ paths:
                     traceId: trace-id-example
                     timestamp: '2026-11-20T04:00:00Z'
 
+  /inventory/usages/batch:
+    parameters:
+      - { $ref: '#/components/parameters/OrganizationId' }
+      - { $ref: '#/components/parameters/ComplexId' }
+    post:
+      tags: [stock]
+      summary: 작업에 여러 부품 한 번에 사용 (재고 차감, 2026-12-07)
+      description: |
+        한 작업에서 쓴 부품 여러 개를 한 번에 기록한다. 권한·작업 확인은 POST /inventory/usages 와 같다
+        (ADMIN, 또는 그 작업에 배정된 TECHNICIAN / 진행 중인 작업만). 작업 확인은 묶음 전체에 한 번.
+
+        처리 순서
+        1. 입력 확인: items 1~20줄, 같은 partId 두 줄이면 400.
+        2. 같은 operationKey 로 이미 처리됐으면 추가 차감 없이 처음 결과를 200 으로 재전달한다.
+        3. WorkOrder 확인 (실패하면 503, 차감하지 않음).
+        4. 한 트랜잭션에서 부품 번호 오름차순으로 재고 행을 잠그고(교착 방지), 모든 줄의 상태·재고를 확인한 뒤
+           줄마다 잔액 차감, 사용 기록, 원장(USAGE)을 남긴다. 하나라도 안 되면 전부 취소.
+
+        줄마다 기록되는 키는 "operationKey:partId" 이다. 그래서 operationKey 는 최대 80자.
+      operationId: createUsageBatch
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UsageBatchRequest' }
+            examples:
+              basic:
+                value:
+                  workOrderId: 811
+                  operationKey: usage-batch-5f0c2a1e
+                  items:
+                    - { partId: 92, quantity: 2 }
+                    - { partId: 7, quantity: 1 }
+      responses:
+        '201':
+          description: 모든 줄 차감 성공
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/UsageBatchResult' }
+        '200':
+          description: 같은 operationKey 의 재시도. 추가 차감 없이 처음 결과를 재전달한다 (remainingQuantity 는 지금 수량).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/UsageBatchResult' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: TECHNICIAN 이 자기에게 배정되지 않은 작업에 사용하려 함, 또는 허용되지 않은 역할
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            아무 줄도 차감되지 않는다.
+            INSUFFICIENT_STOCK         : 재고 부족 (details.partId = 모자란 부품)
+            PART_INACTIVE              : 사용 중지된 부품 (details.partId)
+            IDEMPOTENCY_KEY_REUSE      : 같은 operationKey 로 다른 내용
+            WORK_ORDER_NOT_IN_PROGRESS : 작업이 진행 중(IN_PROGRESS)이 아님
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              examples:
+                insufficientStock:
+                  value:
+                    success: false
+                    error: { code: INSUFFICIENT_STOCK, message: "재고가 부족합니다.", details: { partId: 7 } }
+                    traceId: trace-id-example
+                    timestamp: '2026-12-07T04:00:00Z'
+        '503':
+          description: WorkOrder 상태 조회 실패. 차감하지 않는다.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1143,6 +1240,42 @@ components:
         quantity: { type: integer, minimum: 1 }
         remainingQuantity: { type: integer, minimum: 0 }
         occurredAt: { type: string, format: date-time }
+
+    UsageBatchRequest:
+      type: object
+      required: [workOrderId, items, operationKey]
+      properties:
+        workOrderId: { type: integer, format: int64, minimum: 1, examples: [811] }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: 같은 partId 를 두 줄에 넣으면 400 (화면이 한 줄로 합쳐 보낸다)
+          items: { $ref: '#/components/schemas/UsageBatchItem' }
+        operationKey:
+          type: string
+          minLength: 8
+          maxLength: 80
+          description: 묶음 전체의 멱등 키. Idempotency-Key 헤더와 같아야 한다. 내용이 바뀌면 새 키.
+          examples: [usage-batch-5f0c2a1e]
+
+    UsageBatchItem:
+      type: object
+      required: [partId, quantity]
+      properties:
+        partId: { type: integer, format: int64, minimum: 1, examples: [92] }
+        quantity: { type: integer, minimum: 1, maximum: 100000, examples: [2] }
+
+    UsageBatchResult:
+      type: object
+      required: [workOrderId, operationKey, usages]
+      properties:
+        workOrderId: { type: integer, format: int64 }
+        operationKey: { type: string }
+        usages:
+          type: array
+          description: 요청한 줄 순서 그대로, 줄마다 사용 기록 하나
+          items: { $ref: '#/components/schemas/UsageResult' }
 
     Movement:
       type: object
