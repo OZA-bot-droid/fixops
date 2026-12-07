@@ -5,11 +5,13 @@ import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 const base="/resident-enrollments/management", SIZE=20;
 export default function ResidentExitPanel({organizationId,complexId}){
   const [query,setQuery]=useState(""),[search,setSearch]=useState({q:"",page:0,revision:0});
-  const [result,setResult]=useState({items:[],loading:true,error:""});
+  const [rawResult,setResult]=useState({items:[],loading:true,error:""});
+  const currentResult=rawResult.request===search&&rawResult.organizationId===organizationId&&rawResult.complexId===complexId;
+  const result=currentResult?rawResult:{items:[],loading:true,error:""};
   const [selected,setSelected]=useState(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const pending=useRef(false),mounted=useRef(false);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  useEffect(()=>{const c=new AbortController();setResult({items:[],loading:true,error:""});api.get(base,{params:{organizationId,complexId,q:search.q,page:search.page,size:SIZE},signal:c.signal}).then(unwrap).then(items=>{if(!Array.isArray(items))throw new Error("INVALID_RESPONSE");if(!c.signal.aborted)setResult({items,loading:false,error:""});}).catch(e=>{if(!c.signal.aborted)setResult({items:[],loading:false,error:explainError(e)});});return()=>c.abort();},[organizationId,complexId,search]);
+  useEffect(()=>{const c=new AbortController();setResult({request:search,organizationId,complexId,items:[],loading:true,error:""});api.get(base,{params:{organizationId,complexId,q:search.q,page:search.page,size:SIZE},signal:c.signal}).then(unwrap).then(items=>{if(!Array.isArray(items))throw new Error("INVALID_RESPONSE");if(!c.signal.aborted)setResult({request:search,organizationId,complexId,items,loading:false,error:""});}).catch(e=>{if(!c.signal.aborted)setResult({request:search,organizationId,complexId,items:[],loading:false,error:explainError(e)});});return()=>c.abort();},[organizationId,complexId,search]);
   function open(item,action){if(pending.current||result.loading)return;setSelected({item,action});setConfirmed(false);setError("");setNotice("");}
   function close(){if(!pending.current){setSelected(null);setConfirmed(false);setError("");}}
   function refresh(){setSearch(s=>({...s,revision:s.revision+1}));}
@@ -17,9 +19,9 @@ export default function ResidentExitPanel({organizationId,complexId}){
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">개별 입주민 퇴거·연결 관리</h2>
     <Alert>퇴거는 명부를 퇴거 상태로 변경합니다. 연결 해제는 명부를 유지하며, 이후 기존 인증 절차로 다시 연결될 수 있습니다.</Alert>
-    <form className="fixops-search-row flex items-end gap-2" onSubmit={e=>{e.preventDefault();if(!busy)setSearch(s=>({q:query.trim(),page:0,revision:s.revision+1}));}}><div className="flex-1"><Field label="성명·동·호수 검색" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></div><Button type="submit" disabled={busy||result.loading}>검색</Button><Button type="button" variant="secondary" disabled={busy||result.loading} onClick={refresh}>새로고침</Button></form>
-    {notice&&<Alert tone="success">{notice}</Alert>}{result.error&&<Alert tone="error">{result.error}</Alert>}{result.loading&&<p role="status">조회 중…</p>}
-    {!result.loading&&!result.error&&!result.items.length&&<p>활성 명부가 없습니다.</p>}
+    <form className="fixops-search-row flex items-end gap-2" onSubmit={e=>{e.preventDefault();if(!pending.current){setNotice("");setSearch(s=>({q:query.trim(),page:0,revision:s.revision+1}));}}}><div className="flex-1"><Field label="성명·동·호수 검색" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></div><Button type="submit" disabled={busy}>검색</Button><Button type="button" variant="secondary" disabled={busy} onClick={()=>{if(pending.current)return;setQuery("");setNotice("");setSearch(s=>({q:"",page:0,revision:s.revision+1}));}}>초기화</Button><Button type="button" variant="secondary" disabled={busy||result.loading} onClick={refresh}>새로고침</Button></form>
+    {search.q&&<p className="break-words text-xs text-fixops-muted">적용된 검색어: {search.q}</p>}{notice&&<Alert tone="success">{notice}</Alert>}{result.error&&<Alert tone="error">{result.error}</Alert>}{result.loading&&<p role="status">조회 중…</p>}
+    {!result.loading&&!result.error&&!result.items.length&&<p>{search.q?"검색 조건에 맞는 활성 명부가 없습니다.":"활성 명부가 없습니다."}</p>}
     {result.items.map(item=><div key={item.id} className="grid gap-2 border-t border-fixops-border py-3"><p className="font-semibold">{item.name} · {item.building_no} / {item.unit_no}</p><p className="text-sm text-fixops-muted">명부 #{item.id} · {item.connection_id==null?"미연결":`연결됨 · 회원 #${item.member_id}`}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||item.connection_id==null} onClick={()=>open(item,"DISCONNECT")}>연결 해제</Button><Button variant="danger" disabled={busy} onClick={()=>open(item,"MOVE_OUT")}>퇴거 처리</Button></div></div>)}
     <div className="flex justify-between items-center"><Button variant="secondary" disabled={busy||result.loading||search.page===0} onClick={()=>setSearch(s=>({...s,page:s.page-1}))}>이전</Button><span>{search.page+1} 페이지</span><Button variant="secondary" disabled={busy||result.loading||result.items.length<SIZE} onClick={()=>setSearch(s=>({...s,page:s.page+1}))}>다음</Button></div>
     <Modal open={!!selected} title={selected?.action==="MOVE_OUT"?"개별 퇴거 확인":"세대 연결 해제 확인"} onClose={close} footer={<><Button variant="secondary" disabled={busy} onClick={close}>취소</Button><Button variant="danger" disabled={busy||!confirmed} onClick={decide}>{busy?"처리 중…":"확정"}</Button></>}>

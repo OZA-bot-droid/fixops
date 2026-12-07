@@ -18,7 +18,9 @@ export default function DirectResidentApplicationPanel(){
 function DirectForm(){
   const [query,setQuery]=useState("");
   const [search,setSearch]=useState(null);
-  const [result,setResult]=useState({items:[],loading:false,error:""});
+  const [rawResult,setResult]=useState({items:[],loading:false,error:""});
+  const currentResult=rawResult.request===search;
+  const result=currentResult?rawResult:{items:[],loading:!!search,error:""};
   const [complex,setComplex]=useState(null);
   const [revision,setRevision]=useState(0);
   const [directory,setDirectory]=useState({groups:[],loading:false,error:"",scope:null,revision:null});
@@ -36,10 +38,10 @@ function DirectForm(){
   useEffect(()=>{
     if(!search)return;
     const controller=new AbortController();
-    setResult({items:[],loading:true,error:""});
+    setResult({request:search,items:[],loading:true,error:""});
     api.get(base+"/complexes",{params:{q:search.q,page:search.page,size:SIZE},signal:controller.signal})
-      .then(r=>{const items=array(r);if(!controller.signal.aborted)setResult({items,loading:false,error:""});})
-      .catch(e=>{if(!controller.signal.aborted)setResult({items:[],loading:false,error:explainError(e)});});
+      .then(r=>{const items=array(r);if(!controller.signal.aborted)setResult({request:search,items,loading:false,error:""});})
+      .catch(e=>{if(!controller.signal.aborted)setResult({request:search,items:[],loading:false,error:explainError(e)});});
     return()=>controller.abort();
   },[search]);
   useEffect(()=>{
@@ -85,14 +87,16 @@ function DirectForm(){
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">명부 없이 직접 신청</h2>
     <Alert>등록 코드나 명부가 없는 경우 이용합니다. 이메일 인증은 신청 자격일 뿐이며, 관리사무소에서 거주 사실을 확인하고 승인하기 전에는 세대 이용 권한이 없습니다.</Alert>
-    <form className="fixops-search-row flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();if(!busy&&query.trim().length>=2){setComplex(null);setBuilding("");setUnit("");setSearch({q:query.trim(),page:0});}}}>
+    <form className="fixops-search-row flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();if(!pending.current&&query.trim().length>=2){setConfirm(false);setComplex(null);setBuilding("");setUnit("");setError("");setNotice("");setSearch({q:query.trim(),page:0});}}}>
       <div className="min-w-0 flex-1"><Field label="단지명 또는 주소 (2자 이상)" value={query} maxLength={200} disabled={busy} onChange={e=>setQuery(e.target.value)}/></div>
-      <Button type="submit" disabled={busy||result.loading||query.trim().length<2}>검색</Button>
+      <Button type="submit" disabled={busy||query.trim().length<2}>검색</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={()=>{if(pending.current)return;setQuery("");setSearch(null);setResult({items:[],loading:false,error:"",request:null});setConfirm(false);setComplex(null);setBuilding("");setUnit("");setError("");setNotice("");}}>초기화</Button>
     </form>
+    {search&&<p className="break-words text-xs text-fixops-muted">적용된 검색어: {search.q}</p>}
     {result.loading&&<p role="status">단지 조회 중…</p>}
-    {result.error&&<Alert tone="error">{result.error}</Alert>}
+    {result.error&&<><Alert tone="error">{result.error}</Alert><Button variant="secondary" disabled={busy} onClick={()=>setSearch(s=>s?{...s}:s)}>다시 조회</Button></>}
     {search&&!result.loading&&!result.error&&!result.items.length&&<p className="text-sm">신청 가능한 단지가 없습니다.</p>}
-    {result.items.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"><div><p className="font-semibold">{item.display_name}</p><p className="text-sm text-fixops-muted">{item.road_address}</p></div><Button variant="secondary" disabled={busy} onClick={()=>choose(item)}>{complex?.id===item.id?"선택됨":"선택"}</Button></div>)}
+    {result.items.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"><div><p className="font-semibold">{item.display_name}</p><p className="text-sm text-fixops-muted">{item.road_address}</p></div><Button variant="secondary" disabled={busy||result.loading} onClick={()=>choose(item)}>{complex?.id===item.id?"선택됨":"선택"}</Button></div>)}
     {search&&<div className="flex items-center justify-between gap-2"><Button variant="secondary" disabled={busy||result.loading||search.page===0} onClick={()=>setSearch(s=>({...s,page:s.page-1}))}>이전</Button><span>{search.page+1} 페이지</span><Button variant="secondary" disabled={busy||result.loading||result.items.length<SIZE||search.page>=500} onClick={()=>setSearch(s=>({...s,page:s.page+1}))}>다음</Button></div>}
     {complex&&<div className="grid gap-3 border-t border-fixops-border pt-4">
       <div className="flex flex-wrap justify-between items-center gap-2"><p className="font-semibold">{complex.display_name}</p><Button variant="secondary" disabled={busy||directory.loading} onClick={reloadUnits}>세대 다시 조회</Button></div>
