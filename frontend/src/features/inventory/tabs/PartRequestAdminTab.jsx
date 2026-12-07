@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../../components/ui";
 import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
-import { Pagination, Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
+import { Pagination, Pills, ReceivedNote, RequestBadge, Table, formatTime, receivedQuantityText } from "../inventoryUi";
 import { RequestImageThumbs } from "../inventoryImages";
 import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 import { ReactivateTag } from "./PartRequestTab";
@@ -67,7 +67,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
     ) },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : isInfoChange(r) ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
@@ -79,7 +79,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
           <Button size="sm" variant="secondary" disabled>반영 완료 ✓</Button>
         )}
         {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && r.receivedAt && (
-          <Button size="sm" variant="secondary" disabled title={`입고 완료 ${formatTime(r.receivedAt)}`}>입고 완료 ✓</Button>
+          <Button size="sm" variant="secondary" disabled title={`입고 완료 ${receivedQuantityText(r)} ${formatTime(r.receivedAt)}`.replace(/\s+/g, " ")}>입고 완료 ✓</Button>
         )}
         {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
           <Button size="sm" variant="secondary"

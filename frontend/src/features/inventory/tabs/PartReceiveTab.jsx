@@ -3,6 +3,7 @@ import { Alert, Button, Card, Field } from "../../../components/ui";
 import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, updatePart, uploadPartImage } from "../inventoryApi";
 import { ImagePicker, PartImage, usePrefillRequestImage } from "../inventoryImages";
 import useLoad from "./useLoad";
+import { receiveDiffHint } from "../inventoryUi";
 
 /**
  * ADMIN · 부품 등록·입고 (Figma 25)
@@ -98,7 +99,8 @@ function NewPartForm({ onDone, prefill }) {
         <Field label="분류" placeholder="예: 펌프" value={form.category} onChange={set("category")} />
         <Field label="단위" placeholder="EA" value={form.unit} onChange={set("unit")} />
         <Field label="안전 재고" type="number" min="0" value={form.safetyStock} onChange={set("safetyStock")} hint="이 수량보다 적으면 부족으로 표시" />
-        <Field label="최초 입고 수량" type="number" min="0" value={form.initialQuantity} onChange={set("initialQuantity")} hint="0이면 등록만 합니다" />
+        <Field label="최초 입고 수량" type="number" min="0" value={form.initialQuantity} onChange={set("initialQuantity")}
+          hint={(prefill && !prefill.partId && receiveDiffHint(prefill.quantity, form.initialQuantity)) || "0이면 등록만 합니다"} />
       </div>
       <ImagePicker files={images} onChange={setImages} onError={setError} disabled={saving}
         label="부품 사진 (선택, 1장)"
@@ -181,7 +183,9 @@ function ExistingReceiptForm({ onDone, prefill }) {
         <option value="">부품을 선택하세요</option>
         {parts.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (현재 {p.quantity})</option>)}
       </Field>
-      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")} hint="0이면 입고 없이 안전 재고·분류·사진만 저장합니다" />
+      {/* 요청으로 들어왔으면 요청 수량과 다를 때 안내 (실제 들어온 수량을 적는다, 2026-12-07) */}
+      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")}
+        hint={(partRequestId && receiveDiffHint(prefill.quantity, form.quantity)) || "0이면 입고 없이 안전 재고·분류·사진만 저장합니다"} />
       {/* 부품 기본 정보 수정 (안전 재고·분류). 바꾼 것만 입고와 함께 저장된다 */}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="안전 재고" type="number" min="0" value={safetyValue} onChange={set("safetyStock")} disabled={!form.partId}

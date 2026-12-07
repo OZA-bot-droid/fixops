@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
 import { createPartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
-import { Pagination, RequestBadge, Table, formatTime } from "../inventoryUi";
+import { Pagination, ReceivedNote, RequestBadge, Table, formatTime, receivedQuantityText } from "../inventoryUi";
 import { ImagePicker, RequestImageThumbs } from "../inventoryImages";
 import useLoad, { usePage } from "./useLoad";
 
@@ -94,7 +94,7 @@ export default function PartRequestTab({ prefill }) {
     { key: "partName", label: "부품", render: (r) => <div className="font-semibold">{r.partName}<ReactivateTag request={r} /></div> },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : r.quantity === 0 ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
 
   return (
@@ -225,7 +225,9 @@ function RequestAccordion({ items, openIds, setOpenIds }) {
                     <dd>{r.requestType === "REACTIVATE" ? "—" : r.quantity === 0 ? "정보 변경" : r.quantity}</dd>
                     <dt className="text-fixops-muted">사유</dt>
                     <dd className="min-w-0 whitespace-pre-wrap break-words">{r.reason || "—"}</dd>
-                    {r.receivedAt && (<><dt className="text-fixops-muted">입고 완료</dt><dd className="font-semibold text-fixops-success">{formatTime(r.receivedAt)}</dd></>)}
+                    {r.receivedAt && (<><dt className="text-fixops-muted">입고 완료</dt><dd className="font-semibold text-fixops-success">
+                      {receivedQuantityText(r) && <span className={r.receivedQuantity !== r.quantity ? "text-amber-700" : ""}>{receivedQuantityText(r)} · </span>}
+                      {formatTime(r.receivedAt)}</dd></>)}
                     {r.rejectReason && (<><dt className="text-fixops-muted">반려 사유</dt><dd className="min-w-0 break-words">{r.rejectReason}</dd></>)}
                   </dl>
                   <RequestImageThumbs request={r} />

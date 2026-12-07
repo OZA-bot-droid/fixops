@@ -216,6 +216,7 @@ const toRequestView = (r) => ({
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
   status: r.status, rejectReason: r.rejectReason, requester: `회원 #${r.requestedBy}`,
   requestedAt: r.requestedAt, decidedAt: r.decidedAt, receivedAt: r.receivedAt || null,   // receivedAt: 이 요청으로 입고한 시각
+  receivedQuantity: r.receivedQuantity ?? null,   // 실제 입고 수량 (요청 수량과 다를 수 있다, 2026-12-07)
   images: r.images || [],   // 첨부 사진 정보 (내용은 fetchPartRequestImage 로 따로)
 });
 

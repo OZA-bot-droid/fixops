@@ -100,6 +100,9 @@ info:
         REPORTED 는 담당 기사가 없어 계속 금지. 오류 코드 이름 WORK_ORDER_NOT_IN_PROGRESS 는 유지하고 문구만 변경.
         완료 후 쓰지 않은 부품은 기존 반납(POST /inventory/returns)으로 처리한다 (작업 상태와 무관하게 가능).
         작업이 CANCELLED 되면 남은 수량 자동 반납은 별도 작업 예정 (방식 미정).
+      - 부품 요청 입고 수량: 승인된 요청으로 입고할 때 수량은 요청과 달라도 된다 (실제 들어온 수량을 원장에 남긴다).
+        요청 응답에 receivedQuantity(실제 입고 수량) 추가. 화면은 "입고 완료 · 8개 (요청 10개)" 로 보여 준다.
+        한 요청에는 입고 한 번만 연결한다 (나눠서 들어오는 경우는 지원하지 않음, 두 번째 연결은 409).
 
     미결 항목 (확정되면 본 문서에 반영)
       1. 목록 응답 형식(content/page/size/totalElements) 통일 - Asset, WorkOrder 와 협의 중.
@@ -1400,6 +1403,12 @@ components:
         requestedAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         receivedAt: { type: [string, 'null'], format: date-time, description: '이 요청으로 입고를 등록한 시각. 없으면 아직 입고 전 (2026-12-03)' }
+        receivedQuantity:
+          type: [integer, 'null']
+          description: |
+            이 요청으로 실제 입고한 수량 (2026-12-07). 연결된 원장(received_movement_id)의 수량이다.
+            요청 수량(quantity)과 다를 수 있다 (거래처 일부 입고, 박스 단위 등). 입고 전이면 null.
+            목록 조회(GET /inventory/part-requests)에서 채운다. 등록·승인·반려 응답은 입고 전이라 null.
         images:
           type: array
           description: 첨부 사진 정보 (내용은 GET .../images/{imageId})

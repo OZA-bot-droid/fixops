@@ -202,8 +202,10 @@ public class PartRequestService {
 
         args.add(size);
         args.add((long) page * size);
+        // received_quantity: 이 요청으로 입고한 원장의 수량 (2026-12-07). 요청 수량과 다를 수 있어서 따로 보여 준다
         List<PartRequestResult> content = jdbc.query(
-                "SELECT *" + where + " ORDER BY requested_at DESC, id DESC LIMIT ? OFFSET ?", ROW, args.toArray());
+                "SELECT *, (SELECT m.quantity_delta FROM stock_movement m WHERE m.id = part_request.received_movement_id) "
+                        + "AS received_quantity" + where + " ORDER BY requested_at DESC, id DESC LIMIT ? OFFSET ?", ROW, args.toArray());
         return new PageResult<>(attachImages(content), page, size, total == null ? 0 : total);
     }
 
@@ -279,7 +281,8 @@ public class PartRequestService {
             rs.getString("reject_reason"), rs.getLong("requested_by"), nullableLong(rs, "decided_by"),
             toInstant(rs.getObject("requested_at", OffsetDateTime.class)),
             toInstant(rs.getObject("decided_at", OffsetDateTime.class)),
-            toInstant(rs.getObject("received_at", OffsetDateTime.class)), List.of());
+            toInstant(rs.getObject("received_at", OffsetDateTime.class)),
+            optionalInt(rs, "received_quantity"), List.of());
 
     private static String requireText(String value, String field) {
         if (value == null || value.isBlank()) {
@@ -295,6 +298,19 @@ public class PartRequestService {
     private static Long nullableLong(ResultSet rs, String column) throws SQLException {
         long v = rs.getLong(column);
         return rs.wasNull() ? null : v;
+    }
+
+    /**
+     * 결과에 없을 수도 있는 칸 (2026-12-07). 목록 조회만 received_quantity 를 함께 고르고,
+     * 등록·승인의 RETURNING * 에는 없다 (그때는 입고 전이라 어차피 null)
+     */
+    private static Integer optionalInt(ResultSet rs, String column) throws SQLException {
+        try {
+            rs.findColumn(column);
+        } catch (SQLException noSuchColumn) {
+            return null;
+        }
+        return nullableInt(rs, column);
     }
 
     private static Integer nullableInt(ResultSet rs, String column) throws SQLException {
