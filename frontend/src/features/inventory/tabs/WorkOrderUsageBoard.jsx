@@ -98,7 +98,7 @@ function groupByWorkOrder(usages) {
  *          기간·기사로 거를 때는 "그 조건의 사용이 한 번이라도 있는 작업지시"를 남기고, 수량은 그 작업지시 전체 합계
  *   상세 : 작업지시를 누르면 그 작업지시에서 쓴 부품 전부
  *          ✅ GET /inventory/usages?workOrderId= (그 작업지시 것만 서버가 걸러 준다 → 500건 제한과 상관없이 전부)
- *          기술자: 내가 기록한 것만 [반납] (D14) / 관리자: 반납하지 않는다 (2026-12-07 결정), 기사 이름을 보여 준다
+ *          기술자: 내가 기록한 것만 [반납] (D14) / 관리자: 반납하지 않는다 (2026-12-07 결정), 기사 이름 · [CSV 내려받기]
  *
  *   admin    : 관리자 화면이면 true
  *   prefill  : 처음 보기. { usageFilter: "TODAY" } (기술자 "오늘 사용 작업" 카드에서 넘어올 때)
@@ -356,6 +356,19 @@ function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, on
   const used = items.reduce((n, u) => n + u.quantity, 0);
   const returned = items.reduce((n, u) => n + u.returned, 0);
 
+  // 관리자 상세 CSV (2026-12-07): 이 작업지시에서 쓴 부품 줄 그대로. 맨 앞 칸에 작업지시·제목·상태를 반복해서
+  //   여러 파일을 엑셀에서 합쳐도 어느 작업 것인지 알 수 있게
+  function exportCsv() {
+    const headers = ["작업지시", "제목", "상태", "SKU", "부품명", "가져간 수량", "반납 수량", "실사용 수량", "등록 기사", "등록 시각"];
+    const rows = items.map((u) => {
+      const [sku, ...rest] = u.partName.split(" · ");
+      return [`WO-${workOrderId}`, title || "", WORK_ORDER_STATUS[status] || status || "", sku, rest.join(" · "),
+        u.quantity, u.returned, u.quantity - u.returned, u.usedById != null ? nameOf(u.usedById) : "", formatDateTime(u.occurredAt)];
+    });
+    const stamp = formatDateTime(new Date().toISOString()).replace(/[-: ]/g, "").slice(0, 12);
+    downloadCsv(`작업별부품사용_WO-${workOrderId}_${stamp}.csv`, headers, rows);
+  }
+
   const columns = [
     { key: "partName", label: "부품", className: "font-semibold" },
     { key: "taken", label: "가져간", render: (u) => `${u.quantity}개` },
@@ -379,10 +392,13 @@ function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, on
           {title && <p className="mt-1 truncate text-[13px] text-fixops-muted">{title}</p>}
         </div>
         {!usages.loading && items.length > 0 && (
-          <p className="text-[13px] text-fixops-muted">
-            부품 <b className="text-fixops-text">{new Set(items.map((u) => u.partId)).size}</b>종 · 가져간 <b className="text-fixops-text">{used}</b>개
-            {returned > 0 && <> · 반납 <b className="text-fixops-text">{returned}</b>개</>} · 실사용 <b className="text-fixops-text">{used - returned}</b>개
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[13px] text-fixops-muted">
+              부품 <b className="text-fixops-text">{new Set(items.map((u) => u.partId)).size}</b>종 · 가져간 <b className="text-fixops-text">{used}</b>개
+              {returned > 0 && <> · 반납 <b className="text-fixops-text">{returned}</b>개</>} · 실사용 <b className="text-fixops-text">{used - returned}</b>개
+            </p>
+            {admin && <Button variant="secondary" size="sm" onClick={exportCsv}>CSV 내려받기 ({items.length}건)</Button>}
+          </div>
         )}
       </div>
       {usages.error && <Alert tone="error">{usages.error}</Alert>}
