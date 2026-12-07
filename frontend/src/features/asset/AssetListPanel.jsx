@@ -15,6 +15,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
   const [form, setForm] = useState(null);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [keyword, setKeyword] = useState("");
+  const [keywordDraft, setKeywordDraft] = useState("");
   const [page, setPage] = useState(0);
   const locationPaths = useMemo(() => locationPathMap(locations), [locations]);
   const filteredAssets = useMemo(() => {
@@ -67,7 +68,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() ? `검색 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
         <div className="flex gap-2"><Button variant="secondary" disabled={loading} onClick={() => { setNotice(""); setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setNotice(""); setForm({ asset: null }); }}>설비 등록</Button>}</div>
       </div>
-      {assets.length > 0 && <div className="flex flex-col gap-2 sm:flex-row sm:items-end"><div className="min-w-0 flex-1"><Field label="설비 검색" placeholder="설비명, 코드, 카테고리, 설치 위치" value={keyword} onChange={event => { setKeyword(event.target.value); setPage(0); }} /></div>{keyword && <Button type="button" variant="secondary" className="sm:mb-0" onClick={() => { setKeyword(""); setPage(0); }}>검색 지우기</Button>}</div>}
+      {assets.length > 0 && <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); setKeyword(keywordDraft); setPage(0); }}><div className="min-w-0 flex-1"><Field label="설비 검색" placeholder="설비명, 코드, 카테고리, 설치 위치" value={keywordDraft} onChange={event => setKeywordDraft(event.target.value)} /></div><Button type="submit" disabled={loading}>검색</Button>{(keyword || keywordDraft) && <Button type="button" variant="secondary" className="sm:mb-0" onClick={() => { setKeyword(""); setKeywordDraft(""); setPage(0); }}>검색 지우기</Button>}</form>}
       {loading && <p role="status">설비 목록 조회 중…</p>}
       {error && <Alert tone="error">{error}</Alert>}
       {!loading && !error && assets.length === 0 && <p className="py-10 text-center text-sm text-fixops-muted">등록된 설비가 없습니다.</p>}
