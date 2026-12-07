@@ -51,7 +51,6 @@ export default function RoleGuard({
       </Card>
     );
 
-
   if (
     requireComplex &&
     !["BUILDING", "FACTORY"].includes(activeOrganizationKind)

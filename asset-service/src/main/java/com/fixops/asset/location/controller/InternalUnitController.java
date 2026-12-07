@@ -36,4 +36,45 @@ public class InternalUnitController {
         if(matches.size()!=1)throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
         return Map.of("locationId",matches.getFirst().getId(),"organizationId",req.organizationId(),"complexId",req.complexId(),"locationType","UNIT");
     }
+    // Only the existing Member-to-Asset credential may obtain this minimal directory.
+    // No roster, occupants, asset details or location display names are returned.
+    public record DirectUnit(Long locationId,String buildingNo,String unitNo){}
+    public record DirectUnits(Long organizationId,Long complexId,java.util.List<DirectUnit> units){}
+    @GetMapping("/direct-options")
+    @Transactional(readOnly=true)
+    public DirectUnits directOptions(@RequestHeader(value="Authorization",required=false) String authorization,
+            @RequestParam long organizationId,@RequestParam long complexId){
+        if(secret.length()<43||authorization==null||!MessageDigest.isEqual(("Bearer "+secret).getBytes(StandardCharsets.UTF_8),authorization.getBytes(StandardCharsets.UTF_8)))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
+        if(organizationId<=0||complexId<=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        var all=locations.findAllByOrganizationIdAndComplexIdOrderById(organizationId,complexId);
+        // Do not silently truncate a directory; oversized sites need paginated retrieval.
+        if(all.size()>15000)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        var buildingCounts=new java.util.HashMap<String,Integer>();
+        for(var b:all){
+            if(b.getLocationType()!=LocationType.BUILDING||b.getStatus()!=LocationStatus.ACTIVE||!validDirectCode(b.getCode()))continue;
+            var root=b.getParent();
+            if(root==null||root.getLocationType()!=LocationType.COMPLEX||root.getStatus()!=LocationStatus.ACTIVE||root.getParentId()!=null||!Long.valueOf(organizationId).equals(root.getOrganizationId())||!Long.valueOf(complexId).equals(root.getComplexId()))continue;
+            buildingCounts.merge(b.getCode(),1,Integer::sum);
+        }
+        record Pair(String building,String unit){}
+        var matches=new java.util.LinkedHashMap<Pair,DirectUnit>();
+        var duplicates=new java.util.HashSet<Pair>();
+        for(var u:all){
+            if(u.getLocationType()!=LocationType.UNIT||u.getStatus()!=LocationStatus.ACTIVE||!validDirectCode(u.getCode()))continue;
+            var b=u.getParent();
+            if(b==null||b.getLocationType()!=LocationType.BUILDING||b.getStatus()!=LocationStatus.ACTIVE||!Long.valueOf(organizationId).equals(b.getOrganizationId())||!Long.valueOf(complexId).equals(b.getComplexId())||buildingCounts.getOrDefault(b.getCode(),0)!=1)continue;
+            var root=b.getParent();
+            if(root==null||root.getLocationType()!=LocationType.COMPLEX||root.getStatus()!=LocationStatus.ACTIVE||root.getParentId()!=null||!Long.valueOf(organizationId).equals(root.getOrganizationId())||!Long.valueOf(complexId).equals(root.getComplexId()))continue;
+            var pair=new Pair(b.getCode(),u.getCode());
+            if(matches.putIfAbsent(pair,new DirectUnit(u.getId(),pair.building(),pair.unit()))!=null)duplicates.add(pair);
+        }
+        duplicates.forEach(matches::remove);
+        if(matches.size()>5000)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        return new DirectUnits(organizationId,complexId,java.util.List.copyOf(matches.values()));
+    }
+    private static boolean validDirectCode(String value){
+        return value!=null&&!value.isBlank()&&value.length()<=40&&value.equals(value.trim());
+    }
+
 }

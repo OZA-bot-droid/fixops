@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "first": {
+    "db_sessions": 56,
+    "redis_scanned_keys": 2,
+    "issues": []
+  },
+  "second": {
+    "db_sessions": 56,
+    "redis_scanned_keys": 2,
+    "issues": []
+  },
+  "persistent": [],
+  "uncertain": [],
+  "resolved": []
+}

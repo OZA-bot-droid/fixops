@@ -40,4 +40,24 @@ public class AssetUnitClient {
         }catch(org.springframework.web.client.RestClientException ex){throw unavailable();}
     }
     private ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
+    public record DirectUnit(Long locationId,String buildingNo,String unitNo){}
+    public record DirectUnitList(Long organizationId,Long complexId,java.util.List<DirectUnit> units){}
+    public java.util.List<DirectUnit> directUnits(long org,long complex){
+        if(key.length()<43)throw unavailable();
+        try {
+            var result=client.get().uri(builder->builder.path("/internal/member/units/direct-options")
+                .queryParam("organizationId",org).queryParam("complexId",complex).build())
+                .headers(h->h.setBearerAuth(key)).retrieve().body(DirectUnitList.class);
+            if(result==null||!Long.valueOf(org).equals(result.organizationId())||!Long.valueOf(complex).equals(result.complexId())||result.units()==null||result.units().size()>5000)throw unavailable();
+            var ids=new java.util.HashSet<Long>();
+            record Pair(String building,String unit){}
+            var pairs=new java.util.HashSet<Pair>();
+            for(var u:result.units()){
+                if(u==null||u.locationId()==null||u.locationId()<=0||!validDirectCode(u.buildingNo())||!validDirectCode(u.unitNo())||!ids.add(u.locationId())||!pairs.add(new Pair(u.buildingNo(),u.unitNo())))throw unavailable();
+            }
+            return java.util.List.copyOf(result.units());
+        } catch(org.springframework.web.client.RestClientException ex){throw unavailable();}
+    }
+    private static boolean validDirectCode(String code){return code!=null&&!code.isBlank()&&code.length()<=40&&code.equals(code.trim());}
+
 }
