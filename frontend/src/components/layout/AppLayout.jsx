@@ -72,15 +72,6 @@ function LayoutContent() {
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
-        className="fixed left-3 top-3 z-40 rounded-lg bg-fixops-sidebar px-3 py-2 text-white lg:hidden"
-        onClick={() => setOpen(!open)}
-        aria-label={open ? "메뉴 닫기" : "메뉴 열기"}
-        aria-expanded={open}
-        aria-controls="fixops-sidebar"
-      >
-        ☰
-      </button>
-      <button
         type="button"
         className={`fixed inset-0 z-20 bg-black/30 transition-[opacity,visibility] duration-250 ease-in-out motion-reduce:transition-none lg:hidden ${open ? "visible opacity-100" : "invisible pointer-events-none opacity-0"}`}
         onClick={() => setOpen(false)}
@@ -101,8 +92,19 @@ function LayoutContent() {
         signingOut={signingOut}
       />
       <div className="fixops-layout-content lg:pl-[244px]">
-        <header className="fixops-layout-header relative z-10 flex min-h-[87px] flex-col gap-3 border-b border-fixops-border bg-white px-5 py-3 lg:px-11 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 items-center justify-between gap-2 pl-11 lg:pl-0">
+        <header className="fixops-layout-header sticky top-0 z-10 flex min-h-[87px] flex-col gap-3 border-b border-fixops-border bg-white px-5 py-3 lg:px-11 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-fixops-sidebar text-white lg:hidden"
+              onClick={() => setOpen(true)}
+              aria-label="메뉴 열기"
+              aria-expanded={open}
+              aria-controls="fixops-sidebar"
+            >
+              ☰
+            </button>
+
             <p className="min-w-0 break-words text-sm text-fixops-muted">
               FixOps <span className="mx-2">/</span> {title}
             </p>
@@ -137,7 +139,9 @@ export function PageHeader({ title, description, action }) {
   return (
     <div className="fixops-page-heading mb-9 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="fixops-page-title text-[27px] font-bold leading-tight">{title}</h1>
+        <h1 className="fixops-page-title text-[27px] font-bold leading-tight">
+          {title}
+        </h1>
         {description && (
           <p className="mt-3 text-[13px] text-fixops-muted">{description}</p>
         )}

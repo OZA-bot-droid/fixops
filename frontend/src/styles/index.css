@@ -50,37 +50,120 @@ a {
 }
 
 /* FixOps v5.2 responsive */
-.fixops-layout-content, .fixops-page, .fixops-page-heading,
-.fixops-card, .fixops-field-control, .fixops-table-scroll,
-.fixops-context-selector { min-width: 0; }
-.fixops-card, .fixops-table-scroll, .fixops-context-selector { max-width: 100%; }
-.fixops-page-heading > div:first-child { min-width: 0; overflow-wrap: anywhere; }
-.fixops-table-scroll, .fixops-page .overflow-x-auto,
-.fixops-modal-dialog .overflow-x-auto { min-width: 0; max-width: 100%; overflow-x: auto; }
+.fixops-layout-content,
+.fixops-page,
+.fixops-page-heading,
+.fixops-card,
+.fixops-field-control,
+.fixops-table-scroll,
+.fixops-context-selector {
+  min-width: 0;
+}
+.fixops-card,
+.fixops-table-scroll,
+.fixops-context-selector {
+  max-width: 100%;
+}
+.fixops-page-heading > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fixops-table-scroll,
+.fixops-page .overflow-x-auto,
+.fixops-modal-dialog .overflow-x-auto {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
 /* Scroll the overlay, not the dialog: avoid clipping CustomSelect's fixed portal. */
-.fixops-modal-overlay { display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; overscroll-behavior: contain; }
-.fixops-modal-dialog { flex: 0 1 640px; min-width: 0; margin-block: auto; overflow-wrap: anywhere; }
-.fixops-modal-dialog > header > div { min-width: 0; }
-.fixops-modal-dialog > header > button { flex-shrink: 0; min-width: 44px; min-height: 44px; }
-.fixops-modal-footer { flex-wrap: wrap; }
-.fixops-responsive-sidebar { max-width: calc(100% - 48px); }
+.fixops-modal-overlay {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fixops-modal-dialog {
+  flex: 0 1 640px;
+  min-width: 0;
+  margin-block: auto;
+  overflow-wrap: anywhere;
+}
+.fixops-modal-dialog > header > div {
+  min-width: 0;
+}
+.fixops-modal-dialog > header > button {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+.fixops-modal-footer {
+  flex-wrap: wrap;
+}
+.fixops-responsive-sidebar {
+  max-width: calc(100% - 48px);
+}
 @media (max-width: 639px) {
-  .fixops-layout-header { padding-inline: 12px; }
-  .fixops-page { padding: 24px 12px; }
-  .fixops-page-heading { margin-bottom: 20px; }
-  .fixops-page-title { font-size: 23px; }
-  .fixops-card { overflow-wrap: anywhere; }
-  .fixops-context-selector { width: 100%; }
-  .fixops-search-row { flex-wrap: wrap; align-items: stretch; }
-  .fixops-search-row > div:first-child { flex: 1 1 100%; min-width: 0; }
-  .fixops-search-row > button { flex: 1 1 auto; min-height: 44px; }
-  .fixops-modal-overlay { padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-  .fixops-modal-dialog { padding: 16px; }
-  .fixops-modal-footer > button { flex: 1 1 auto; min-height: 44px; }
+  .fixops-layout-header {
+    padding-inline: 12px;
+  }
+  .fixops-page {
+    padding: 24px 12px;
+  }
+  .fixops-page-heading {
+    margin-bottom: 20px;
+  }
+  .fixops-page-title {
+    font-size: 23px;
+  }
+  .fixops-card {
+    overflow-wrap: anywhere;
+  }
+  .fixops-context-selector {
+    width: 100%;
+  }
+  .fixops-search-row {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  .fixops-search-row > div:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .fixops-search-row > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .fixops-modal-overlay {
+    padding: 12px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .fixops-modal-dialog {
+    padding: 16px;
+  }
+  .fixops-modal-footer > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
   /* Avoid automatic zoom on iOS while typing; do not change select portal. */
-  input.fixops-field-control, textarea.fixops-field-control, select.fixops-field-control { font-size: 16px; }
+  input.fixops-field-control,
+  textarea.fixops-field-control,
+  select.fixops-field-control {
+    font-size: 16px;
+  }
 }
 @media (max-height: 500px) and (max-width: 1023px) {
-  .fixops-responsive-sidebar { padding-block: 12px; }
-  .fixops-modal-overlay { padding-block: 8px; }
+  .fixops-responsive-sidebar {
+    padding-block: 12px;
+  }
+  .fixops-modal-overlay {
+    padding-block: 8px;
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 500px) {
+  .fixops-layout-header {
+    position: relative;
+    top: auto;
+  }
 }
