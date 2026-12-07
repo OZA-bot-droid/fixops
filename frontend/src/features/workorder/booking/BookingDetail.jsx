@@ -7,7 +7,6 @@ import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "../components/QueryState";
 import { State } from "../components/State";
 import { Info } from "../components/Info";
-import { ProposalHistory } from "./ProposalHistory";
 import { BookingActionModal } from "./BookingActionModal";
 import { memberName } from "../utils/displayNames";
 import { useNavigate } from "react-router-dom";
@@ -18,12 +17,11 @@ export function BookingDetail({ id, ctx, onBack }) {
   const q = useQuery(id, (s) => bookings.detail(id, s));
 
   const [action, setAction] = useState(null),
-    [notice, setNotice] = useState(""),
-    [rev, setRev] = useState(0);
+    [notice, setNotice] = useState("");
+
   function done() {
     setAction(null);
     setNotice("예약 변경사항을 반영했습니다.");
-    setRev((r) => r + 1);
     q.reload();
   }
   function close() {
@@ -176,10 +174,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                   )}
                 </div>
               </Card>
-              <Card className="grid gap-4 p-6">
-                <h3 className="font-bold">일정 협의 이력</h3>
-                <ProposalHistory key={rev} id={id} ctx={ctx} />
-              </Card>
+
               {action && (
                 <BookingActionModal
                   key={action}
