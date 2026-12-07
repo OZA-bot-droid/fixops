@@ -2,7 +2,7 @@ export const LOCATION_LABELS = Object.freeze({
   COMPLEX: "공동주택 단지", BUILDING: "동", UNIT: "세대", COMMON_AREA: "공용 공간",
   FACTORY: "공장", AREA: "작업 구역", LINE: "생산 라인", EQUIPMENT_LOCATION: "설비 설치 위치",
 });
-export const VIRTUAL_NO_DONG_CODE = "NO_DONG";
+export const VIRTUAL_NO_DONG_CODE = "0";
 export const VIRTUAL_NO_DONG_LABEL = "단일동";
 export const CHILD_TYPES = Object.freeze({
   COMPLEX: ["BUILDING", "COMMON_AREA"],

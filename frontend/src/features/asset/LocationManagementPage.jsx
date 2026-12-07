@@ -9,9 +9,10 @@ import LocationTree from "./LocationTree";
 import LocationFormModal from "./LocationFormModal";
 import BuildingUnitImport from "./BuildingUnitImport";
 import AssetListPanel from "./AssetListPanel";
+import AssetOverviewPanel from "./AssetOverviewPanel";
 
-function Workspace({ organizationId, complexId, kind, writable, complex }) {
-  const [activeTab, setActiveTab] = useState("locations");
+function Workspace({ organizationId, complexId, kind, role, writable, complex }) {
+  const [activeTab, setActiveTab] = useState("overview");
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -19,6 +20,7 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
+  const [assetToOpen, setAssetToOpen] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
@@ -34,6 +36,11 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
   }, [organizationId, complexId, revision]);
   const selected = items.find(x => String(x.id) === String(selectedId));
   const parent = selected && items.find(x => x.id === selected.parentId);
+  function openAssetHistory(assetId) {
+    // 요약에서 요청한 설비를 설비 관리 탭이 열린 뒤 상세 팝업으로 전달한다.
+    setAssetToOpen(assetId);
+    setActiveTab("assets");
+  }
   async function save(values) {
     if (!writable || !form) throw new Error("ACCESS_DENIED");
     const saved = form.item
@@ -44,8 +51,14 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
   return <>
     {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {activeTab === "locations" && error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
-    {/* 같은 조직·단지 범위에서 설비 목록과 위치 관리를 전환한다. */}
+    {/* 같은 조직·단지 범위에서 자산 요약, 위치, 설비 화면을 전환한다. */}
     <div role="group" aria-label="위치·설비 관리" className="mb-5 flex gap-2 border-b border-fixops-border">
+      <button
+        type="button"
+        aria-pressed={activeTab === "overview"}
+        className={`border-b-2 px-4 py-3 text-sm font-semibold ${activeTab === "overview" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
+        onClick={() => setActiveTab("overview")}
+      >자산 관리</button>
       <button
         type="button"
         aria-pressed={activeTab === "locations"}
@@ -59,7 +72,20 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
         onClick={() => setActiveTab("assets")}
       >설비 관리</button>
     </div>
-    {activeTab === "assets" ? (
+    {activeTab === "overview" ? (
+      <div id="asset-overview-panel" role="tabpanel">
+        <AssetOverviewPanel
+          organizationId={organizationId}
+          complexId={complexId}
+          locations={items}
+          locationsLoading={loading}
+          locationsError={error}
+          onRefreshLocations={() => setRevision(v => v + 1)}
+          onOpenAssetHistory={openAssetHistory}
+          role={role}
+        />
+      </div>
+    ) : activeTab === "assets" ? (
       <div id="asset-management-panel" role="tabpanel">
         <AssetListPanel
           organizationId={organizationId}
@@ -70,6 +96,9 @@ function Workspace({ organizationId, complexId, kind, writable, complex }) {
           locationsLoading={loading}
           locationsError={error}
           writable={writable}
+          role={role}
+          openAssetId={assetToOpen}
+          onAssetDetailOpened={() => setAssetToOpen(null)}
         />
       </div>
     ) : (
@@ -109,6 +138,6 @@ export default function LocationManagementPage() {
   const writable = activeRole === "ADMIN" && (!building || complex?.access_scope === "ADMIN");
   return <>
     <PageHeader title="위치·설비 관리" description="위치 계층을 구성하고, 각 위치에 설치된 설비를 등록·관리합니다." />
-    {!valid ? <Alert>접근 권한이 있는 업무 조직 및 단지를 선택해 주세요.</Alert> : <Workspace key={JSON.stringify([activeOrganizationId, building ? activeComplexId : null, activeRole, writable])} organizationId={activeOrganizationId} complexId={building ? activeComplexId : null} kind={activeOrganizationKind} writable={writable} complex={complex} />}
+    {!valid ? <Alert>접근 권한이 있는 업무 조직 및 단지를 선택해 주세요.</Alert> : <Workspace key={JSON.stringify([activeOrganizationId, building ? activeComplexId : null, activeRole, writable])} organizationId={activeOrganizationId} complexId={building ? activeComplexId : null} kind={activeOrganizationKind} role={activeRole} writable={writable} complex={complex} />}
   </>;
 }
