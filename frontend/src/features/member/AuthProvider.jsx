@@ -19,6 +19,8 @@ import {
   dismissNotice,
 } from "../../api/authSession";
 
+import api from "../../api/client";
+
 const Context = createContext(null);
 
 export function AuthProvider({ children }) {
@@ -32,6 +34,22 @@ export function AuthProvider({ children }) {
       // 오류 상태는 authSession에서 관리한다.
       // 여기서 다시 clearAuth를 호출하지 않는다.
     });
+  }, []);
+
+  // Remote revocation is detected on subsequent requests or when returning to the app.
+  useEffect(() => {
+    let running = false;
+    let last = 0;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || getSnapshot().status !== "authenticated" || running || Date.now()-last<30000) return;
+      running=true;last=Date.now();
+      try { await api.get("/members/me"); }
+      catch { /* client interceptor handles confirmed session invalidation; outages are not logout. */ }
+      finally { running=false; }
+    };
+    window.addEventListener("focus",check);
+    document.addEventListener("visibilitychange",check);
+    return () => {window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   }, []);
 
   const value = useMemo(

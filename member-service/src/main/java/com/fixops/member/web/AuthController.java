@@ -42,10 +42,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req) {
+    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent) {
         limiter.check("login-global", "all", 300, 60);
         limiter.check("login-email", req.email().trim().toLowerCase(Locale.ROOT), 10, 60);
-        return tokenResponse(auth.login(req.email(), req.password()));
+        return tokenResponse(auth.login(req.email(), req.password(), userAgent));
     }
 
     @PostMapping("/refresh")
