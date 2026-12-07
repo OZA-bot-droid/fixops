@@ -40,6 +40,8 @@ export function Field({
   const internalId = useId();
   const id = givenId || internalId;
   const classes = `fixops-field-control h-[46px] w-full rounded-[9px] border bg-white px-4 text-[13px] text-fixops-text outline-none transition placeholder:text-fixops-muted focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 ${error ? "border-fixops-danger" : "border-fixops-border"} ${className}`;
+  // fixops-v61: keep validation semantics consistent across native fields.
+  const invalid = !!error || props["aria-invalid"] === true || props["aria-invalid"] === "true";
   const describedBy =
     [props["aria-describedby"], hint && `${id}-hint`, error && `${id}-error`]
       .filter(Boolean)
@@ -69,6 +71,7 @@ export function Field({
           className={`${classes} min-h-28 py-3`}
           {...props}
           aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
         />
       ) : (
         <input
@@ -76,6 +79,7 @@ export function Field({
           className={classes}
           {...props}
           aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
         />
       )}
       {hint && (
@@ -111,6 +115,17 @@ const tones = {
   REJECTED: "bg-red-50 text-red-700",
   ACTIVE: "bg-emerald-50 text-emerald-700",
   INACTIVE: "bg-slate-100 text-slate-600",
+  REPORTED: "bg-blue-50 text-blue-700",
+  ASSIGNED: "bg-indigo-50 text-indigo-700",
+  IN_PROGRESS: "bg-amber-50 text-amber-700",
+  COMPLETED: "bg-emerald-50 text-emerald-800",
+  CANCELLED: "bg-slate-100 text-slate-600",
+  COUNTER_PROPOSED: "bg-amber-50 text-amber-700",
+  CONFIRMED: "bg-emerald-50 text-emerald-800",
+  EXPIRED: "bg-slate-100 text-slate-600",
+  ACCEPTED: "bg-emerald-50 text-emerald-800",
+  SUPERSEDED: "bg-slate-100 text-slate-600",
+  MOVED_OUT: "bg-slate-100 text-slate-600",
 };
 export function StatusBadge({ status }) {
   const names = {
@@ -131,12 +146,23 @@ export function StatusBadge({ status }) {
     REJECTED: "반려",
     ACTIVE: "활성",
     INACTIVE: "비활성",
+    REPORTED: "접수",
+    ASSIGNED: "배정 완료",
+    IN_PROGRESS: "작업 중",
+    COMPLETED: "완료",
+    CANCELLED: "취소",
+    COUNTER_PROPOSED: "대체 제안",
+    CONFIRMED: "확정",
+    EXPIRED: "만료",
+    ACCEPTED: "수락",
+    SUPERSEDED: "대체됨",
+    MOVED_OUT: "퇴거",
   };
   return (
     <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${tones[status] || "bg-slate-100 text-slate-700"}`}
+      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${Object.hasOwn(tones, status) ? tones[status] : "bg-slate-100 text-slate-700"}`}
     >
-      {names[status] || status || "—"}
+      {Object.hasOwn(names, status) ? names[status] : (typeof status === "string" && status ? status : "—")}
     </span>
   );
 }
@@ -145,11 +171,12 @@ export function Alert({ children, tone = "info" }) {
     info: "bg-blue-50 text-blue-800 border-blue-100",
     success: "bg-emerald-50 text-emerald-800 border-emerald-100",
     error: "bg-red-50 text-red-800 border-red-100",
+    warning: "bg-amber-50 text-amber-900 border-amber-200",
   };
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={`rounded-xl border px-4 py-3 text-[13px] ${style[tone]}`}
+      className={`rounded-xl border px-4 py-3 text-[13px] ${Object.hasOwn(style, tone) ? style[tone] : style.info}`}
     >
       {children}
     </div>
