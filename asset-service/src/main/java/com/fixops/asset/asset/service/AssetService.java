@@ -3,6 +3,7 @@ package com.fixops.asset.asset.service;
 import com.fixops.asset.asset.dto.AssetCategoryResponse;
 import com.fixops.asset.asset.dto.AssetCategoryCreateRequest;
 import com.fixops.asset.asset.dto.AssetCategoryUpdateRequest;
+import com.fixops.asset.asset.dto.AssetBulkCreateRequest;
 import com.fixops.asset.asset.dto.AssetCreateRequest;
 import com.fixops.asset.asset.dto.AssetResponse;
 import com.fixops.asset.asset.dto.AssetUpdateRequest;
@@ -19,6 +20,7 @@ import com.fixops.asset.location.entity.LocationType;
 import com.fixops.asset.location.repository.LocationRepository;
 import java.util.List;
 import java.util.Set;
+import java.util.HashSet;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -152,6 +154,19 @@ public class AssetService {
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ASSET_CODE_ALREADY_EXISTS");
         }
+    }
+
+    /** 모든 위치 검증과 생성이 하나의 트랜잭션에서 성공해야 일괄 등록을 완료한다. */
+    @Transactional
+    public List<AssetResponse> createBulk(AssetBulkCreateRequest request, IndustryType organizationIndustry) {
+        if (new HashSet<>(request.locationIds()).size() != request.locationIds().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "DUPLICATE_LOCATION_IDS");
+        }
+        return request.locationIds().stream()
+                .map(locationId -> create(new AssetCreateRequest(
+                        request.organizationId(), request.complexId(), locationId, request.categoryId(),
+                        request.siteCode(), request.name(), request.description()), organizationIndustry))
+                .toList();
     }
 
     @Transactional

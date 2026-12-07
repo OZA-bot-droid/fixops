@@ -3,6 +3,7 @@ package com.fixops.asset.asset.controller;
 import com.fixops.asset.asset.dto.AssetCategoryResponse;
 import com.fixops.asset.asset.dto.AssetCategoryCreateRequest;
 import com.fixops.asset.asset.dto.AssetCategoryUpdateRequest;
+import com.fixops.asset.asset.dto.AssetBulkCreateRequest;
 import com.fixops.asset.asset.dto.AssetCreateRequest;
 import com.fixops.asset.asset.dto.AssetResponse;
 import com.fixops.asset.asset.dto.AssetUpdateRequest;
@@ -136,6 +137,16 @@ public class AssetController {
         var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
         AssetResponse created = assets.create(request, authorization.organizationIndustry(decision));
         return ResponseEntity.created(URI.create("/api/assets/" + created.id())).body(created);
+    }
+
+    /** 하나의 카테고리·설비명을 여러 설치 위치에 같은 요청으로 등록한다. */
+    @PostMapping("/bulk")
+    public ResponseEntity<List<AssetResponse>> createBulk(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @Valid @RequestBody AssetBulkCreateRequest request) {
+        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        List<AssetResponse> created = assets.createBulk(request, authorization.organizationIndustry(decision));
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PatchMapping("/{id}")

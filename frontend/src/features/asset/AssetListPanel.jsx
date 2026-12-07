@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
-import { createAsset, listAssets, updateAsset } from "./assetApi";
+import { createAssets, listAssets, updateAsset } from "./assetApi";
 import { locationPathMap } from "./locationRules";
 import AssetFormModal from "./AssetFormModal";
 import AssetDetailModal from "./AssetDetailModal";
@@ -51,8 +51,8 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
       await updateAsset(organizationId, complexId, form.asset.id, values);
       setNotice("설비 정보를 수정했습니다.");
     } else {
-      await createAsset(organizationId, complexId, values);
-      setNotice("설비를 등록했습니다.");
+      const created = await createAssets(organizationId, complexId, values);
+      setNotice(`${created.length}개 설비를 등록했습니다.`);
     }
     setRevision(value => value + 1);
   }
