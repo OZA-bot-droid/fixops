@@ -11,6 +11,7 @@ import useLoad from "./useLoad";
 // 부품 카드는 한 쪽에 10개 = PC 에서 5칸 × 2줄 (2026-12-04). 다른 화면(관리자 목록 20개 = 5 × 4)과 따로 정한다
 const CARDS_PER_PAGE = 10;
 // 사용 내역 [전체] 는 한 쪽에 5건씩, 서버에서 쪽을 나눠 받는다 (2026-12-04)
+// [오늘] 도 5건씩. 이미 받은 최근 100건에서 화면이 나눈다 (2026-12-07)
 const USAGES_PER_PAGE = 5;
 
 /**
@@ -48,7 +49,7 @@ export default function PartUseTab({ onNavigate }) {
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
   const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: 요약 카드·[최근 4건]·[오늘]에 씀
-  const [usagePage, setUsagePage] = useState(0);          // [전체] 의 쪽 번호 (0부터)
+  const [usagePage, setUsagePage] = useState(0);          // [오늘]·[전체] 의 쪽 번호 (0부터)
   // [전체] 일 때만 서버에 그 쪽 5건을 묻는다 (100건이 넘어도 끝까지 볼 수 있게)
   const usagesAll = useLoad((signal) => (usageFilter === "ALL"
     ? listUsagesPage({ page: usagePage, size: USAGES_PER_PAGE }, signal)
@@ -66,8 +67,12 @@ export default function PartUseTab({ onNavigate }) {
   const today = new Date().toDateString();
   const isToday = (u) => new Date(u.occurredAt).toDateString() === today;
   const allUsages = usages.data || [];
-  const todayCount = allUsages.filter(isToday).length;
-  const shownUsages = usageFilter === "TODAY" ? allUsages.filter(isToday)
+  const todayUsages = allUsages.filter(isToday);
+  const todayCount = todayUsages.length;
+  // [오늘] 도 5건씩 (2026-12-07). 이미 받은 최근 100건에서 화면이 쪽을 나눈다.
+  // 반납 등으로 건수가 줄어 지금 쪽이 비면 마지막 쪽을 보여 준다
+  const todayPage = Math.min(usagePage, Math.max(0, Math.ceil(todayCount / USAGES_PER_PAGE) - 1));
+  const shownUsages = usageFilter === "TODAY" ? todayUsages.slice(todayPage * USAGES_PER_PAGE, (todayPage + 1) * USAGES_PER_PAGE)
     : usageFilter === "ALL" ? usagesAll.data?.items || []
     : allUsages.slice(0, 4);
 
@@ -142,7 +147,10 @@ export default function PartUseTab({ onNavigate }) {
         {usageFilter === "ALL" && usagesAll.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
           : <Table columns={recent} rows={shownUsages} rowKey={(u) => u.usageId}
               empty={usageFilter === "TODAY" ? "오늘 사용한 부품이 없습니다." : "아직 사용 내역이 없습니다."} />}
-        {/* [전체] 일 때만 아래 쪽 번호 (5건씩) */}
+        {/* [오늘]·[전체] 일 때 아래 쪽 번호 (5건씩). [최근 4건] 은 쪽이 없다 */}
+        {usageFilter === "TODAY" && (
+          <Pagination page={todayPage} size={USAGES_PER_PAGE} total={todayCount} onChange={setUsagePage} />
+        )}
         {usageFilter === "ALL" && usagesAll.data && (
           <Pagination page={usagePage} size={USAGES_PER_PAGE} total={usagesAll.data.total} onChange={setUsagePage} />
         )}
