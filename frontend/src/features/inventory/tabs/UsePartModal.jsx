@@ -1,33 +1,77 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Field } from "../../../components/ui";
-import { inventoryErrorMessage, newOperationKey, recordUsage } from "../inventoryApi";
+import { inventoryErrorMessage, newOperationKey, recordUsageBatch } from "../inventoryApi";
 import { PartImage } from "../inventoryImages";
 
 /**
  * 부품 사용 등록 창 (Figma 36 "부품 사용 등록"). ADMIN·TECHNICIAN 공통.
- * 멱등 키는 창을 열 때 한 번 만들고, 실패 후 다시 누르면 같은 키로 재시도한다 (중복 차감 방지).
- * 성공하면 다음 사용을 위해 새 키를 만든다.
+ *
+ * 여러 부품 한 번에 (2026-12-07, B안 + 서버 묶음 API)
+ *   작업지시 번호는 한 번만 적고, [+ 부품 추가] 로 줄을 늘려 부품·수량을 여러 개 고른다 (최대 20줄).
+ *   [사용 등록] 을 누르면 POST /inventory/usages/batch 로 한 번에 보낸다.
+ *   서버는 한 트랜잭션으로 처리한다 → 한 부품이라도 재고가 모자라면 아무것도 차감하지 않는다.
+ *   그때 서버가 알려 준 부품(details.partId)의 줄을 빨간 테두리로 표시한다.
+ *
+ * 멱등 키
+ *   보낼 내용(작업지시·부품·수량)이 바뀔 때마다 새 키를 만든다.
+ *   실패 후 내용을 안 바꾸고 다시 누르면 같은 키로 재시도한다 (응답만 못 받은 경우 중복 차감 방지).
+ *   내용을 바꾸고 누르면 새 키 → 서버가 "같은 키로 다른 내용"(409)이라고 거부하지 않는다.
  *
  * 화면 크기별 모양 (2026-12-02, 모바일 대응)
  *   휴대폰(sm 미만): 화면 아래에서 올라오는 시트. 높이는 화면의 90% 까지, 내용은 안에서 스크롤,
  *                   [취소]·[사용 등록] 은 맨 아래에 고정하고 반반 크게 (엄지로 누르기 쉽게)
- *   PC·태블릿     : 지금처럼 가운데 창
+ *   PC·태블릿     : 가운데 창
  *   공용 Modal(components/ui)은 다른 화면도 쓰므로 바꾸지 않고, 이 창만 따로 그린다.
  *
- * 카드의 [사용] 으로 열면(defaultPartId) 부품을 고르는 칸 대신 그 부품의 사진·이름·재고를 보여 준다.
- * 다른 부품으로 바꾸려면 [변경] 을 누른다.
+ * 장바구니와 함께 쓰기 (2026-12-07, C안 + 창 안 줄 추가)
+ *   items        : 처음 줄들 [{ partId, quantity }]. 부품 사용 화면의 장바구니(카드 [담기])에서 넘어온다.
+ *   onItemsChange: 창에서 줄을 고치면 고른 줄들을 부모에게 알려 준다 → 창을 닫아도 장바구니에 그대로 남는다.
+ *   items 가 없으면(작업별 부품 사용 화면) 빈 줄 하나로 시작한다.
+ *   defaultPartId: 줄 하나를 그 부품으로 채워서 연다 (items 가 없을 때만).
  */
-export default function UsePartModal({ open, onClose, parts, onDone, defaultPartId }) {
-  const [form, setForm] = useState({ workOrderId: "", partId: defaultPartId ?? "", quantity: 1 });
-  const [choosing, setChoosing] = useState(defaultPartId == null);   // 부품 고르는 칸을 보여 줄지
-  const [key, setKey] = useState(() => newOperationKey("usage"));
+const MAX_ROWS = 20;
+let rowSeq = 0;
+const newRow = (partId = "") => {
+  const empty = partId === "" || partId == null;
+  return { rowId: ++rowSeq, partId: empty ? "" : String(partId), quantity: 1, choosing: empty };
+};
+
+export default function UsePartModal({ open, onClose, parts, onDone, defaultPartId, items, onItemsChange }) {
+  const [workOrderId, setWorkOrderId] = useState("");
+  const [rows, setRows] = useState(() => (items?.length
+    ? items.map((it) => ({ ...newRow(it.partId), quantity: it.quantity ?? 1 }))
+    : [newRow(defaultPartId ?? "")]));
+  const [key, setKey] = useState(() => newOperationKey("usage-batch"));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const part = parts.find((p) => String(p.id) === String(form.partId));
-  const max = part?.quantity ?? 0;
-  const qty = Number(form.quantity);
-  const step = (d) => setForm((f) => ({ ...f, quantity: Math.min(Math.max(1, (Number(f.quantity) || 0) + d), Math.max(1, max)) }));
+  const [errorPartId, setErrorPartId] = useState(null);   // 서버·화면이 알려 준 문제 부품 (빨간 테두리)
+
+  const findPart = (id) => parts.find((p) => String(p.id) === String(id));
+  const chosenIds = rows.map((r) => r.partId).filter(Boolean);
+  const canAddRow = rows.length < MAX_ROWS && parts.some((p) => p.quantity > 0 && !chosenIds.includes(String(p.id)));
+
+  // 보낼 내용이 바뀌면 새 멱등 키 (같은 내용으로 다시 누르면 같은 키 = 안전한 재시도)
+  const signature = JSON.stringify([workOrderId, rows.map((r) => [r.partId, r.quantity])]);
+  useEffect(() => { setKey(newOperationKey("usage-batch")); }, [signature]);
+
+  // 줄이 바뀌면 장바구니도 같이 바꾼다 (고른 줄만, 수량은 숫자로)
+  const rowsSignature = JSON.stringify(rows.map((r) => [r.partId, r.quantity]));
+  useEffect(() => {
+    onItemsChange?.(rows.filter((r) => r.partId).map((r) => ({ partId: Number(r.partId), quantity: Number(r.quantity) || 1 })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsSignature]);
+
+  const updateRow = (rowId, patch) => {
+    setRows((rs) => rs.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
+    setErrorPartId(null);
+  };
+  // 마지막 한 줄을 지우면 빈 줄 하나를 남긴다
+  const removeRow = (rowId) => setRows((rs) => (rs.length === 1 ? [newRow()] : rs.filter((r) => r.rowId !== rowId)));
+  const addRow = () => setRows((rs) => [...rs, newRow()]);
+  const step = (row, d) => {
+    const max = findPart(row.partId)?.quantity ?? 0;
+    updateRow(row.rowId, { quantity: Math.min(Math.max(1, (Number(row.quantity) || 0) + d), Math.max(1, max)) });
+  };
 
   // 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게 막고, Esc 로 닫는다
   useEffect(() => {
@@ -43,17 +87,29 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
   async function submit(e) {
     e?.preventDefault();
     setError("");
-    const body = { workOrderId: Number(form.workOrderId), partId: Number(form.partId), quantity: qty };
-    if (!body.workOrderId || !body.partId || !Number.isInteger(qty) || qty < 1) return setError("작업지시 번호, 부품, 수량을 확인해 주세요.");
-    if (part && qty > part.quantity) return setError(`재고(${part.quantity})보다 많이 사용할 수 없습니다.`);
+    setErrorPartId(null);
+    const wo = Number(workOrderId);
+    if (!wo) return setError("작업지시 번호를 입력해 주세요.");
+    const filled = rows.filter((r) => r.partId);
+    if (filled.length === 0) return setError("사용할 부품을 1개 이상 골라 주세요.");
+    for (const r of filled) {
+      const p = findPart(r.partId);
+      const qty = Number(r.quantity);
+      if (!Number.isInteger(qty) || qty < 1) { setErrorPartId(r.partId); return setError(`${p?.name ?? "부품"}의 수량을 확인해 주세요.`); }
+      if (p && qty > p.quantity) { setErrorPartId(r.partId); return setError(`${p.name}: 재고(${p.quantity})보다 많이 사용할 수 없습니다.`); }
+    }
+    const payload = filled.map((r) => ({ partId: Number(r.partId), quantity: Number(r.quantity) }));
     setSaving(true);
     try {
-      const result = await recordUsage(body, key);
-      setKey(newOperationKey("usage"));
+      const result = await recordUsageBatch({ workOrderId: wo, items: payload }, key);
       onDone?.(result);
       onClose();
     } catch (err) {
-      setError(inventoryErrorMessage(err)); // 같은 key 유지 → 다시 누르면 재시도
+      // 같은 key 유지 → 내용을 안 바꾸고 다시 누르면 재시도
+      const badId = err?.response?.data?.error?.details?.partId;
+      const bad = badId != null ? findPart(badId) : null;
+      if (badId != null) setErrorPartId(String(badId));
+      setError(`${bad ? `${bad.name}: ` : ""}${inventoryErrorMessage(err)}${filled.length > 1 ? " (아무 부품도 차감되지 않았습니다)" : ""}`);
     } finally {
       setSaving(false);
     }
@@ -64,14 +120,14 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 sm:items-center sm:p-4">
       <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="부품 사용 등록"
-        className="flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-w-[520px] sm:rounded-2xl">
+        className="flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-w-[560px] sm:rounded-2xl">
         {/* 머리: 휴대폰에서는 위쪽 손잡이 모양 */}
         <header className="shrink-0 px-5 pt-3 sm:px-7 sm:pt-7">
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" aria-hidden="true" />
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold sm:text-xl">부품 사용 등록</h2>
-              <p className="mt-1 text-[12px] text-fixops-muted sm:text-sm">진행 중인 작업에만 사용할 수 있습니다. 사용하면 재고가 바로 차감됩니다.</p>
+              <p className="mt-1 text-[12px] text-fixops-muted sm:text-sm">진행 중인 작업에만 사용할 수 있습니다. 여러 부품은 전부 함께 차감되며, 하나라도 안 되면 아무것도 차감되지 않습니다.</p>
             </div>
             <button type="button" onClick={onClose} aria-label="닫기" className="-mr-1 grid h-9 w-9 shrink-0 place-items-center text-2xl text-fixops-muted">×</button>
           </div>
@@ -80,49 +136,97 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
         {/* 내용: 길어지면 이 부분만 스크롤 */}
         <div className="mt-3 grid min-h-0 gap-4 overflow-y-auto border-t border-fixops-border px-5 py-4 sm:mt-5 sm:px-7 sm:py-5">
           {error && <Alert tone="error">{error}</Alert>}
-          <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={form.workOrderId} onChange={set("workOrderId")} />
+          <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={workOrderId}
+            onChange={(e) => setWorkOrderId(e.target.value)} />
 
-          {part && !choosing ? (
-            <div className="grid gap-2">
-              <p className="text-[13px] font-semibold">부품</p>
-              <div className="flex items-center gap-3 rounded-xl border border-fixops-border bg-fixops-background p-3">
-                <PartImage part={part} className="h-12 w-12" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] text-fixops-muted">{part.sku}</p>
-                  <p className="truncate text-[14px] font-semibold">{part.name}</p>
-                  <p className="text-[12px] text-fixops-muted">재고 <b className="text-fixops-text">{part.quantity}</b> {part.unit || "EA"}</p>
-                </div>
-                <Button type="button" size="sm" variant="secondary" onClick={() => setChoosing(true)}>변경</Button>
-              </div>
+          <div className="grid gap-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[13px] font-semibold">사용할 부품 <span className="font-normal text-fixops-muted">({chosenIds.length}종)</span></p>
+              <span className="text-[12px] text-fixops-muted">최대 {MAX_ROWS}종</span>
             </div>
-          ) : (
-            <Field label="부품" as="select" searchable value={form.partId} onChange={(e) => setForm((f) => ({ ...f, partId: e.target.value, quantity: 1 }))}>
-              <option value="">부품을 선택하세요</option>
-              {parts.map((p) => <option key={p.id} value={p.id} disabled={p.quantity === 0}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
-            </Field>
-          )}
 
-          {/* 수량: 휴대폰에서 숫자 입력이 불편해서 [-] [+] 버튼을 함께 둔다 */}
-          <div className="grid gap-2">
-            <label htmlFor="use-qty" className="text-[13px] font-semibold">사용 수량</label>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => step(-1)} disabled={qty <= 1} aria-label="1개 줄이기"
-                className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[9px] border border-fixops-border text-xl disabled:opacity-40">−</button>
-              <input id="use-qty" type="number" inputMode="numeric" min="1" max={max || undefined} value={form.quantity} onChange={set("quantity")}
-                className="h-[46px] w-full min-w-0 rounded-[9px] border border-fixops-border bg-white px-4 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-[15px] font-semibold outline-none focus:border-fixops-primary focus:ring-2 focus:ring-blue-100" />
-              <button type="button" onClick={() => step(1)} disabled={!part || qty >= max} aria-label="1개 늘리기"
-                className="grid h-[46px] w-[46px] shrink-0 place-items-center rounded-[9px] border border-fixops-border text-xl disabled:opacity-40">+</button>
-            </div>
-            {part && <p className="text-xs text-fixops-muted">최대 {part.quantity} {part.unit || "EA"}</p>}
+            {rows.map((row, index) => (
+              <UsageRow key={row.rowId} row={row} index={index} parts={parts} part={findPart(row.partId)}
+                takenIds={chosenIds.filter((id) => id !== row.partId)} invalid={errorPartId != null && errorPartId === row.partId}
+                onPick={(partId) => updateRow(row.rowId, { partId, quantity: 1, choosing: !partId })}
+                onChange={(patch) => updateRow(row.rowId, patch)} onStep={(d) => step(row, d)}
+                onRemove={() => removeRow(row.rowId)} canRemove={rows.length > 1 || !!row.partId} />
+            ))}
+
+            <button type="button" onClick={addRow} disabled={!canAddRow}
+              className="h-[46px] rounded-[9px] border border-dashed border-fixops-primary text-[14px] font-semibold text-fixops-primary disabled:border-fixops-border disabled:text-fixops-muted">
+              + 부품 추가
+            </button>
           </div>
         </div>
 
         {/* 버튼: 휴대폰은 반반 크게, PC 는 오른쪽 정렬. 아이폰 아래 홈 막대에 가리지 않게 여백 */}
         <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-fixops-border px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:justify-end sm:px-7 sm:pb-6 sm:pt-5">
           <Button type="button" variant="secondary" onClick={onClose}>취소</Button>
-          <Button type="submit" disabled={saving}>{saving ? "처리 중…" : "사용 등록"}</Button>
+          <Button type="submit" disabled={saving}>{saving ? "처리 중…" : chosenIds.length > 1 ? `${chosenIds.length}종 사용 등록` : "사용 등록"}</Button>
         </footer>
       </form>
+    </div>
+  );
+}
+
+/**
+ * 부품 한 줄: 부품을 고르기 전엔 선택 칸, 고른 뒤엔 사진·이름·재고 요약 + [변경].
+ * 아래에 수량 [-] [입력] [+], 오른쪽 위에 줄 삭제(✕).
+ * 다른 줄에서 이미 고른 부품은 선택 칸에서 고를 수 없다 (서버도 같은 부품 두 줄이면 400).
+ */
+function UsageRow({ row, index, parts, part, takenIds, invalid, onPick, onChange, onStep, onRemove, canRemove }) {
+  const max = part?.quantity ?? 0;
+  const qty = Number(row.quantity);
+  const qtyId = `use-qty-${row.rowId}`;
+  return (
+    <div className={`grid gap-3 rounded-xl border p-3 ${invalid ? "border-fixops-danger bg-red-50" : "border-fixops-border bg-fixops-background"}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] font-semibold text-fixops-muted">부품 {index + 1}</span>
+        {canRemove && (
+          <button type="button" onClick={onRemove} aria-label={`부품 ${index + 1} 줄 삭제`}
+            className="grid h-8 w-8 place-items-center rounded-full text-lg text-fixops-muted hover:bg-white">✕</button>
+        )}
+      </div>
+
+      {part && !row.choosing ? (
+        <div className="flex items-center gap-3 rounded-lg bg-white p-2">
+          <PartImage part={part} className="h-11 w-11" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[12px] text-fixops-muted">{part.sku}</p>
+            <p className="truncate text-[14px] font-semibold">{part.name}</p>
+            <p className="text-[12px] text-fixops-muted">재고 <b className="text-fixops-text">{part.quantity}</b> {part.unit || "EA"}</p>
+          </div>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onChange({ choosing: true })}>변경</Button>
+        </div>
+      ) : (
+        <Field label="부품" as="select" searchable value={row.partId} onChange={(e) => onPick(e.target.value)}>
+          <option value="">부품을 선택하세요</option>
+          {parts.map((p) => {
+            const taken = takenIds.includes(String(p.id));
+            return (
+              <option key={p.id} value={p.id} disabled={p.quantity === 0 || taken}>
+                {p.sku} · {p.name} (재고 {p.quantity}){taken ? " · 이미 추가됨" : ""}
+              </option>
+            );
+          })}
+        </Field>
+      )}
+
+      {/* 수량: 휴대폰에서 숫자 입력이 불편해서 [-] [+] 버튼을 함께 둔다 */}
+      <div className="grid gap-1.5">
+        <label htmlFor={qtyId} className="text-[13px] font-semibold">사용 수량</label>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => onStep(-1)} disabled={!part || qty <= 1} aria-label="1개 줄이기"
+            className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-[9px] border border-fixops-border bg-white text-xl disabled:opacity-40">−</button>
+          <input id={qtyId} type="number" inputMode="numeric" min="1" max={max || undefined} value={row.quantity} disabled={!part}
+            onChange={(e) => onChange({ quantity: e.target.value })}
+            className="h-[44px] w-full min-w-0 rounded-[9px] border border-fixops-border bg-white px-4 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-[15px] font-semibold outline-none focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50" />
+          <button type="button" onClick={() => onStep(1)} disabled={!part || qty >= max} aria-label="1개 늘리기"
+            className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-[9px] border border-fixops-border bg-white text-xl disabled:opacity-40">+</button>
+        </div>
+        {part && <p className="text-xs text-fixops-muted">최대 {part.quantity} {part.unit || "EA"}</p>}
+      </div>
     </div>
   );
 }

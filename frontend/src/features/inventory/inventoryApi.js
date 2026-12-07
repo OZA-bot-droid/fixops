@@ -90,6 +90,16 @@ export async function recordUsage({ workOrderId, partId, quantity }, key) {
 }
 
 /**
+ * 여러 부품 한 번에 사용 (POST /inventory/usages/batch, 2026-12-07)
+ *   items: [{ partId, quantity }] 최대 20개, 같은 부품 두 번 X. 한 트랜잭션: 전부 성공 또는 전부 실패
+ *   실패하면 error.details.partId 에 문제 부품 번호 (재고 부족 · 비활성)
+ *   결과: { workOrderId, operationKey, usages: [{ usageId, partId, quantity, remainingQuantity, ... }] }
+ */
+export async function recordUsageBatch({ workOrderId, items }, key) {
+  return unwrap(await api.post("/inventory/usages/batch", { workOrderId, items, operationKey: key }, idem(key)));
+}
+
+/**
  * 작업별 부품 사용 내역 — ✅ GET /inventory/usages?workOrderId= (D12)
  * 화면에서 쓰는 이름으로 바꿔서 돌려준다 (사용자 이름은 Member 소유라 아직 번호만)
  */

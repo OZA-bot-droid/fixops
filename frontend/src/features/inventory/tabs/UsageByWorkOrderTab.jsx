@@ -9,7 +9,7 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 /**
  * ADMIN · 작업별 부품 사용 (Figma 26)
  *   사용 내역 조회: ✅ GET /inventory/usages?workOrderId= (D12)
- *   사용 등록    : ✅ POST /inventory/usages
+ *   사용 등록    : ✅ POST /inventory/usages/batch (여러 부품 한 번에, 창 안에서 [+ 부품 추가], 2026-12-07)
  */
 export default function UsageByWorkOrderTab() {
   const [workOrderId, setWorkOrderId] = useState("");
@@ -52,7 +52,8 @@ export default function UsageByWorkOrderTab() {
         <ReturnModal usage={returning} onClose={() => setReturning(null)}
           onDone={(r, qty) => { setReturning(null); setNotice(`${qty}개를 반납했습니다. 현재 재고 ${r.remainingQuantity}`); usages.reload(); }} />
       )}
-      {open && <UsePartModal open onClose={() => setOpen(false)} parts={parts.data?.content || []} onDone={usages.reload} />}
+      {open && <UsePartModal open onClose={() => setOpen(false)} parts={parts.data?.content || []}
+        onDone={(r) => { setNotice(`부품 ${r.usages?.length ?? 0}종 사용을 등록했습니다 (WO-${r.workOrderId}).`); usages.reload(); }} />}
     </>
   );
 }

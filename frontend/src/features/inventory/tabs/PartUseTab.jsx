@@ -16,7 +16,11 @@ const USAGES_PER_PAGE = 5;
 /**
  * TECHNICIAN · 부품 사용 (Figma 36)
  *   부품 재고 조회 ✅ GET /inventory/parts (활성 부품만, 조회 전용)
- *   사용 등록     ✅ POST /inventory/usages  — 줄마다 [사용] 버튼, 또는 사용 내역 카드의 [부품 사용 등록]
+ *   사용 등록     ✅ POST /inventory/usages/batch (2026-12-07, 여러 부품 한 번에)
+ *                 장바구니: 카드의 [담기] 로 부품을 모으면 화면 아래에 장바구니 바가 뜬다.
+ *                 바의 [사용 등록] 또는 사용 내역 카드의 [부품 사용 등록] 을 누르면 담은 부품이 줄로 채워진 창이 열리고,
+ *                 창 안에서도 [+ 부품 추가] 로 줄을 더할 수 있다. 창에서 고친 내용은 장바구니에 그대로 남는다.
+ *                 등록에 성공하면 장바구니를 비운다. 한 작업에 최대 20종.
  *   부품 요청     → 재고가 없거나 부족하면 줄의 [요청] 버튼으로 "부품 요청" 탭에 부품을 채워서 이동
  *   부품별 이력   카드 사진·정보를 누르면 목록 자리가 그 부품의 변동 이력으로 바뀐다
  *                 (보기 + [사용 중지]만, 2026-12-01). 중지하면 사용 중 목록에서 빠진다. [← 목록으로] 로 복귀
@@ -36,9 +40,10 @@ export default function PartUseTab({ onNavigate }) {
   const partsRef = useRef(null);
   const usagesRef = useRef(null);
   const [page, setPage] = useState(0);
-  const [usePart, setUsePart] = useState(undefined);
+  const [cart, setCart] = useState([]);               // 장바구니 [{ partId, quantity }] (2026-12-07)
+  const [useOpen, setUseOpen] = useState(false);      // 부품 사용 등록 창
   const [returning, setReturning] = useState(null);   // 반납할 사용 기록 (D14)
-  const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품   // undefined: 닫힘, null: 부품 미선택으로 열림, 객체: 그 부품으로 열림
+  const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품
   const [notice, setNotice] = useState("");
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
   const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
@@ -74,11 +79,23 @@ export default function PartUseTab({ onNavigate }) {
   const changeUsageFilter = (value) => { setUsageFilter(value); setUsagePage(0); };
   const pickUsages = (value) => { changeUsageFilter(usageFilter === value ? "RECENT" : value); scrollTo(usagesRef); };
 
-  // [사용] [요청] — 카드 맨 아래
+  // 장바구니: 사용 중인 부품만 남긴다 (담은 뒤 사용 중지된 부품은 빠진다)
+  const cartItems = cart.filter((c) => all.some((p) => p.id === c.partId));
+  const inCart = (p) => cart.some((c) => c.partId === p.id);
+  // [담기] 누르면 1개로 담고, [담김 ✓] 를 다시 누르면 뺀다. 20종까지
+  const toggleCart = (p) => setCart((c) => (c.some((x) => x.partId === p.id)
+    ? c.filter((x) => x.partId !== p.id)
+    : c.length >= 20 ? c : [...c, { partId: p.id, quantity: 1 }]));
+  const cartNames = cartItems.map((c) => `${all.find((p) => p.id === c.partId)?.name} ${c.quantity}`).join(", ");
+
+  // [담기] [요청] — 카드 맨 아래
   function actionButtons(p, compact = false) {
+    const added = inCart(p);
     return (
       <>
-        <Button size={compact ? "none" : "sm"} className={`min-w-0 flex-1 whitespace-nowrap ${compact ? "min-h-9 px-1 text-xs" : ""}`} disabled={p.quantity === 0} onClick={() => setUsePart(p)}>사용</Button>
+        <Button size={compact ? "none" : "sm"} variant={added ? "secondary" : "primary"} aria-pressed={added}
+          className={`min-w-0 flex-1 whitespace-nowrap ${compact ? "min-h-9 px-1 text-xs" : ""}`}
+          disabled={p.quantity === 0 || (!added && cart.length >= 20)} onClick={() => toggleCart(p)}>{added ? "담김 ✓" : "담기"}</Button>
         <Button size={compact ? "none" : "sm"} className={`min-w-0 flex-1 whitespace-nowrap ${compact ? "min-h-9 px-1 text-xs" : ""}`} variant={isShort(p) ? "primary" : "secondary"}
           onClick={() => onNavigate("request", { partId: p.id, partName: `${p.sku} · ${p.name}`, quantity: Math.max(p.safetyStock - p.quantity, 1) })}>
           요청
@@ -132,7 +149,7 @@ export default function PartUseTab({ onNavigate }) {
         {/* 카드 아래: 안내 + [부품 사용 등록] (2026-12-04, 따로 있던 등록 카드를 이 카드 안으로) */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border pt-4">
           <p className="text-[13px] text-fixops-muted">배정된 작업이 진행 중일 때만 부품을 사용할 수 있습니다.</p>
-          <Button onClick={() => setUsePart(null)}>부품 사용 등록</Button>
+          <Button onClick={() => setUseOpen(true)}>부품 사용 등록{cartItems.length > 0 && ` (${cartItems.length}종)`}</Button>
         </div>
       </Card>
       </>)}
@@ -169,11 +186,42 @@ export default function PartUseTab({ onNavigate }) {
         <ReturnModal usage={returning} onClose={() => setReturning(null)}
           onDone={(r, qty) => { setReturning(null); setNotice(`${qty}개를 반납했습니다. 현재 재고 ${r.remainingQuantity}`); }} />
       )}
-      {usePart !== undefined && (
-        <UsePartModal open onClose={() => setUsePart(undefined)} parts={all} defaultPartId={usePart?.id}
-          onDone={(r) => setNotice(`부품을 사용했습니다. 남은 재고 ${r.remainingQuantity}`)} />
+      {/* 장바구니 바: 담은 부품이 있으면 화면 아래에 고정 (휴대폰은 엄지 닿는 곳). 이력 보기·창이 열려 있을 때는 숨김 */}
+      {cartItems.length > 0 && !useOpen && !selected && (<>
+        <div className="h-20" aria-hidden="true" />   {/* 바가 마지막 내용을 가리지 않게 빈 자리 */}
+        <div role="region" aria-label="장바구니"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-fixops-border bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.08)] backdrop-blur">
+          <div className="mx-auto flex max-w-[1480px] items-center gap-2 sm:gap-3 lg:px-11">
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-bold">장바구니 {cartItems.length}종</p>
+              <p className="truncate text-[12px] text-fixops-muted" title={cartNames}>{cartNames}</p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => setCart([])}>비우기</Button>
+            <Button size="sm" onClick={() => setUseOpen(true)}>사용 등록</Button>
+          </div>
+        </div>
+      </>)}
+      {useOpen && (
+        <UsePartModal open onClose={() => setUseOpen(false)} parts={all} items={cartItems} onItemsChange={setCart}
+          onDone={(r) => { setCart([]); setNotice(usageDoneMessage(r, all)); }} />
       )}
     </>
   );
 }
 
+/**
+ * 묶음 사용 결과 안내 문구 (2026-12-07)
+ *   1종: "펌프 2개를 사용했습니다. 남은 재고 5"
+ *   여러 종: "부품 3종을 사용했습니다 (펌프 2, 패킹 4, 볼트 1)"
+ * 끝의 시각은 같은 내용을 두 번 써도 문구가 달라지게 해서, notice 에 걸린 목록 새로고침이 매번 일어나게 한다.
+ */
+function usageDoneMessage(result, parts) {
+  const usages = result?.usages || [];
+  const name = (u) => parts.find((p) => p.id === u.partId)?.name || `부품 #${u.partId}`;
+  const at = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (usages.length === 1) {
+    const u = usages[0];
+    return `${name(u)} ${u.quantity}개를 사용했습니다. 남은 재고 ${u.remainingQuantity} (${at})`;
+  }
+  return `부품 ${usages.length}종을 사용했습니다 (${usages.map((u) => `${name(u)} ${u.quantity}`).join(", ")}) (${at})`;
+}
