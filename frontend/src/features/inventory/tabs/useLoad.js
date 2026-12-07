@@ -35,4 +35,4 @@ export function usePage(resetKey) {
 }
 
 /** 이력·요청 목록의 한 쪽 크기 */
-export const PAGE_SIZE = 20;
+export const PAGE_SIZE = 10;

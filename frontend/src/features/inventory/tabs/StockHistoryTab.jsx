@@ -13,6 +13,10 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  *   부품명을 누르면 목록 자리가 그 부품의 상세 변동 이력(PartHistoryPanel, 부품재고목록과 같은 화면)으로 바뀐다.
  *   [← 목록으로] 를 누르면 보던 검색·구분·쪽 그대로 돌아온다
  *   [CSV 내려받기] (2026-12-03): 지금 고른 구분·검색 조건의 이력 전부(모든 쪽)를 엑셀에서 열리는 CSV 로 받는다
+ *   목록 (2026-12-07): PC·태블릿(768px 이상)은 지금처럼 표.
+ *                      화면이 좁을 때(768px 미만)만 한 줄에 일시 · 부품명만 보이고, 줄을 누르면
+ *                      구분 · 변동 · 변동 후 재고 · 작업지시 · 처리자 · 메모가 펼쳐진다.
+ *                      [모두 펼치기] / [모두 접기] 로 한 번에. 쪽을 넘겨도 펼친 줄은 기억한다 (번호로)
  */
 
 export default function StockHistoryTab() {
@@ -26,6 +30,9 @@ export default function StockHistoryTab() {
   const selected = useLoad((signal) => (selectedId ? getPart(selectedId, signal) : Promise.resolve(null)), [selectedId]);
   const [exportError, setExportError] = useState("");   // CSV 내려받기 실패·잘림 문구
 
+  const [openIds, setOpenIds] = useState(() => new Set());   // 좁은 화면에서 펼친 줄 (movementId)
+
+  // PC·태블릿 표 칸
   const columns = [
     { key: "occurredAt", label: "일시", render: (m) => formatTime(m.occurredAt) },
     { key: "partName", label: "부품", render: (m) => (
@@ -70,12 +77,81 @@ export default function StockHistoryTab() {
           <>
             {error && <div className="p-3"><Alert tone="error">{error}</Alert></div>}
             {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-              : <Table columns={columns} rows={data?.items || []} rowKey={(m) => m.movementId} empty="변동 이력이 없습니다." />}
+              : (<>
+                {/* PC·태블릿: 표 (Table 안의 휴대폰용 카드는 이 감싸개 때문에 보이지 않는다) */}
+                <div className="hidden md:block">
+                  <Table columns={columns} rows={data?.items || []} rowKey={(m) => m.movementId} empty="변동 이력이 없습니다." />
+                </div>
+                {/* 좁은 화면: 일시 · 부품명만, 눌러서 펼치기 */}
+                <div className="md:hidden">
+                  <MovementFoldList items={data?.items || []} openIds={openIds} setOpenIds={setOpenIds} onOpenPart={setSelectedId} />
+                </div>
+              </>)}
             {!loading && data && <Pagination page={page} size={PAGE_SIZE} total={data.total} onChange={setPage} />}
           </>
         )}
       </Card>
       {!selectedId && <p className="mt-3 text-[12px] text-fixops-muted">부품명을 누르면 그 부품의 상세 변동 이력을 볼 수 있습니다. 원장은 수정·삭제하지 않습니다.</p>}
     </>
+  );
+}
+
+/**
+ * 접고 펼치는 변동 이력 목록 (2026-12-07, 좁은 화면 전용)
+ *   접힌 줄 : [▸] 일시 · 부품명 (부품명을 누르면 그 부품의 상세 변동 이력)
+ *   펼친 줄 : 구분 · 변동 · 변동 후 재고 · 작업지시 · 처리자 · 메모
+ *   부품명은 따로 버튼이라 줄 펼치기 버튼과 겹치지 않게 나눈다 (버튼 안에 버튼을 넣을 수 없어서)
+ */
+function MovementFoldList({ items, openIds, setOpenIds, onOpenPart }) {
+  if (items.length === 0) return <p className="px-2 py-12 text-center text-[13px] text-fixops-muted">변동 이력이 없습니다.</p>;
+  const toggle = (id) => setOpenIds((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const allOpen = items.every((m) => openIds.has(m.movementId));
+  const setAll = (open) => setOpenIds((s) => {
+    const n = new Set(s);
+    items.forEach((m) => (open ? n.add(m.movementId) : n.delete(m.movementId)));
+    return n;
+  });
+
+  return (
+    <div>
+      <div className="flex items-center justify-between px-3 pb-2 pt-1 text-[12px] text-fixops-muted">
+        <span>일시 · 부품명 (줄을 누르면 자세히)</span>
+        <button type="button" onClick={() => setAll(!allOpen)} className="font-semibold text-fixops-primary hover:underline">
+          {allOpen ? "모두 접기" : "모두 펼치기"}
+        </button>
+      </div>
+      <ul className="divide-y divide-fixops-border border-t border-fixops-border">
+        {items.map((m) => {
+          const open = openIds.has(m.movementId);
+          const detailId = `movement-${m.movementId}`;
+          return (
+            <li key={m.movementId}>
+              <div className={`flex items-center gap-3 px-3 py-3 text-[13px] ${open ? "bg-fixops-background/60" : ""}`}>
+                <button type="button" onClick={() => toggle(m.movementId)} aria-expanded={open} aria-controls={detailId}
+                  className="flex shrink-0 items-center gap-2 text-left text-fixops-muted hover:text-fixops-text">
+                  <span className={`inline-block w-3 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">▸</span>
+                  <span className="whitespace-nowrap tabular-nums">{formatTime(m.occurredAt)}</span>
+                </button>
+                <button type="button" onClick={() => onOpenPart(m.partId)} title="이 부품의 상세 변동 이력 보기"
+                  className="min-w-0 truncate text-left font-semibold underline-offset-4 hover:text-fixops-primary hover:underline">{m.partName}</button>
+                {/* 남는 자리를 눌러도 펼쳐지게 */}
+                <button type="button" onClick={() => toggle(m.movementId)} aria-label={open ? "접기" : "펼치기"} tabIndex={-1}
+                  className="h-6 min-w-0 flex-1" />
+              </div>
+              {open && (
+                <dl id={detailId} className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 bg-fixops-background/60 px-3 pb-4 pl-8 text-[13px] sm:grid-cols-[auto_1fr_auto_1fr_auto_1fr]">
+                  <dt className="text-fixops-muted">구분</dt><dd><MovementBadge type={m.type} /></dd>
+                  <dt className="text-fixops-muted">변동</dt><dd><Delta value={m.delta} /></dd>
+                  <dt className="text-fixops-muted">변동 후 재고</dt><dd>{m.remaining}</dd>
+                  <dt className="text-fixops-muted">작업지시</dt><dd>{m.workOrderId ? `WO-${m.workOrderId}` : "—"}</dd>
+                  <dt className="text-fixops-muted">처리자</dt><dd>{m.actor}</dd>
+                  <dt className="text-fixops-muted">메모</dt><dd className="min-w-0 whitespace-pre-wrap break-words">{m.rawNote || "—"}</dd>
+                </dl>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
