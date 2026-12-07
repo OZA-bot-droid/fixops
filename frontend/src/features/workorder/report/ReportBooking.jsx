@@ -15,13 +15,6 @@ import { ReportBookingHistory } from "./ReportBookingHistory";
 
 import { formatVisitRange } from "../utils/bookingHistory";
 
-// 예약 주체 표시명
-const BOOKING_OWNER_LABELS = {
-  ADMIN: "관리자",
-  USER: "신고자 본인",
-  TECHNICIAN: "담당 기술자",
-};
-
 // 예상 방문 소요시간
 function formatDuration(minutes) {
   if (!Number.isInteger(minutes) || minutes <= 0) {
@@ -104,19 +97,9 @@ export function ReportBooking({ item, goBooking }) {
                 <ReportBookingState value={c.bookingState} />
               </div>
 
-              {/* 예약 기본 정보 - 4개 항목만 유지 */}
+              {/* 예약 기본 정보 - 2개 항목만 유지 */}
               <Info
                 items={[
-                  [
-                    "연결 작업지시",
-
-                    c.workOrderId
-                      ? c.workOrderTitle ||
-                        item.workOrderTitle ||
-                        `#${c.workOrderId}`
-                      : "없음",
-                  ],
-
                   [
                     "담당 기술자",
 
@@ -129,12 +112,6 @@ export function ReportBooking({ item, goBooking }) {
                     "예상 방문 소요시간",
 
                     formatDuration(c.estimatedDurationMinutes),
-                  ],
-
-                  [
-                    "예약 주체",
-
-                    BOOKING_OWNER_LABELS[c.bookingOwnerRole] || "미설정",
                   ],
                 ]}
               />

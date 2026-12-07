@@ -95,14 +95,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       ],
 
                       // 예약 주체
-                      [
-                        "예약 주체",
-                        {
-                          ADMIN: "관리자",
-                          USER: "신고자",
-                          TECHNICIAN: "담당 기술자",
-                        }[w.bookingOwnerRole] || "미설정",
-                      ],
+                      ["예약 주체", w.bookingOwnerName || "이름 확인 불가"],
 
                       [
                         "방문 예약 상태",
