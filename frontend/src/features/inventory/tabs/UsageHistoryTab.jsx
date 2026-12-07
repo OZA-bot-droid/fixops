@@ -36,6 +36,7 @@ function groupByWorkOrder(usages) {
   return [...map.values()]
     .map((g) => ({
       ...g,
+      partCount: new Set(g.usages.map((u) => u.partId)).size,   // 부품 종류 수 (같은 부품을 두 번 써도 1종)
       used: g.usages.reduce((n, u) => n + u.quantity, 0),
       returned: g.usages.reduce((n, u) => n + u.returned, 0),
       canReturnAny: g.usages.some(canReturn),
@@ -47,7 +48,7 @@ function groupByWorkOrder(usages) {
  * TECHNICIAN · 사용 내역 (2026-12-07)
  *   "부품 사용" 탭 안에 있던 카드를 "부품 요청" 옆 탭으로 옮기고, 작업지시별로 묶어서 보여 준다.
  *
- *   목록 : 작업지시별 한 줄 — 작업지시 · 가져간 수량 · 반납 수량 · 실사용 수량(가져간 - 반납) · 마지막 등록. 5개씩 쪽
+ *   목록 : 작업지시별 한 줄 — 작업지시 · 부품 종류 · 가져간 수량 · 반납 수량 · 실사용 수량(가져간 - 반납) · 마지막 등록. 5개씩 쪽
  *          [오늘] 은 오늘 부품을 쓴 작업지시만. 작업지시 번호로 찾기
  *          ✅ GET /inventory/usages (최근 500건까지 모아서 화면에서 묶는다. 서버에 묶어 주는 API 는 없음)
  *   상세 : 작업지시를 누르면 그 작업지시에서 쓴 부품 전부 + 부품마다 [반납] (내가 기록한 것만)
@@ -81,6 +82,8 @@ export default function UsageHistoryTab({ prefill }) {
         WO-{g.workOrderId}
       </button>
     ) },
+    // 부품 종류는 "종", 수량은 "개" — 단위를 나눠서 헷갈리지 않게
+    { key: "partCount", label: "부품 종류", render: (g) => `${g.partCount}종` },
     // 가져간 = 사용 등록한 수량(창고에서 꺼낸 것), 반납 = 되돌린 수량, 실사용 = 가져간 - 반납 (실제로 쓴 것)
     // "요청" 은 [부품 요청] 탭과 헷갈려서 쓰지 않는다 (2026-12-07)
     { key: "taken", label: "가져간 수량", render: (g) => `${g.used}개` },
