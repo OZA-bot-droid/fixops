@@ -218,7 +218,14 @@ public class PartRequestService {
         return decide(organizationId, adminId, requestId, "APPROVED", null);
     }
 
-    /** 반려 (ADMIN). 사유 필수 */
+    /**
+     * 반려 (ADMIN). 사유 필수.
+     * 승인 취소 (2026-12-07): 승인했지만 아직 입고하지 않은 일반 부품 요청(STOCK, 수량 1 이상)도 반려할 수 있다.
+     *   예) 거래처 품절·단종으로 들여올 수 없을 때. 상태는 REJECTED 가 되고, 사유 앞에 "승인 취소: " 를 붙여
+     *   처음부터 반려된 요청과 구분한다 (DB 변경 없이, 화면이 이 글자를 보고 "승인 취소" 로 보여 준다).
+     *   다시 사용 요청·정보 변경 요청(수량 0)은 승인할 때 부품이 이미 바뀌어서 취소할 수 없다.
+     *   이미 입고한 요청은 취소할 수 없다 (409). 입고와 동시에 들어오면 행 잠금으로 둘 중 하나만 된다.
+     */
     public PartRequestResult reject(long organizationId, long adminId, long requestId, String rejectReason) {
         return decide(organizationId, adminId, requestId, "REJECTED", requireText(rejectReason, "rejectReason"));
     }
@@ -227,7 +234,16 @@ public class PartRequestService {
         // 확인(REQUESTED 인가)과 변경을 한 문장으로. 바뀐 줄이 없으면 아래에서 이유를 구분한다
         // 다시 사용 승인은 "요청 승인 + 부품 ACTIVE" 를 한 트랜잭션으로 (둘 중 하나만 되는 일이 없게)
         List<PartRequestResult> updated = tx.execute(status -> {
-            List<PartRequestResult> rows = jdbc.query(
+            List<PartRequestResult> rows = "REJECTED".equals(next)
+                    // 반려: 요청됨이거나, 승인됐지만 입고 전인 일반 요청 (승인 취소). 승인 취소면 사유 앞에 표시 (칸은 500자까지)
+                    ? jdbc.query(
+                    "UPDATE part_request SET status = 'REJECTED', "
+                            + "reject_reason = CASE WHEN status = 'APPROVED' THEN LEFT(? || CAST(? AS VARCHAR), 500) ELSE CAST(? AS VARCHAR) END, "
+                            + "decided_by = ?, decided_at = now() "
+                            + "WHERE id = ? AND organization_id = ? AND (status = 'REQUESTED' OR (status = 'APPROVED' "
+                            + "AND request_type = 'STOCK' AND quantity > 0 AND received_movement_id IS NULL)) RETURNING *",
+                    ROW, APPROVAL_CANCEL_PREFIX, rejectReason, rejectReason, adminId, requestId, organizationId)
+                    : jdbc.query(
                     "UPDATE part_request SET status = ?, reject_reason = ?, decided_by = ?, decided_at = now() "
                             + "WHERE id = ? AND organization_id = ? AND status = 'REQUESTED' RETURNING *",
                     ROW, next, rejectReason, adminId, requestId, organizationId);
@@ -273,6 +289,9 @@ public class PartRequestService {
     }
 
     // ---- 도우미 ----
+
+    /** 승인 취소한 요청의 사유 앞에 붙이는 글자 (화면이 이것으로 "승인 취소" 를 알아본다, 2026-12-07) */
+    public static final String APPROVAL_CANCEL_PREFIX = "승인 취소: ";
 
     private static final RowMapper<PartRequestResult> ROW = (rs, i) -> new PartRequestResult(
             rs.getLong("id"), rs.getString("request_type"), nullableLong(rs, "part_id"), rs.getString("part_name"), rs.getString("sku"),
