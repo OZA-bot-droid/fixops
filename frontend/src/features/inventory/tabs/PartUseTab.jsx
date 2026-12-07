@@ -7,8 +7,8 @@ import PartGrid from "./PartGrid";
 import PartHistoryPanel from "./PartHistoryPanel";
 import useLoad from "./useLoad";
 
-// 부품 카드는 한 쪽에 10개 = PC 에서 5칸 × 2줄 (2026-12-04). 다른 화면(관리자 목록 20개 = 5 × 4)과 따로 정한다
-const CARDS_PER_PAGE = 10;
+// 부품 카드는 한 쪽에 8개 = PC 에서 4칸 × 2줄 (2026-12-07, 원래 5 × 2). 다른 화면(관리자 목록 20개 = 5 × 4)과 따로 정한다
+const CARDS_PER_PAGE = 8;
 
 /**
  * TECHNICIAN · 부품 사용 (Figma 36)
@@ -21,7 +21,7 @@ const CARDS_PER_PAGE = 10;
  *   부품 요청     → 재고가 없거나 부족하면 줄의 [요청] 버튼으로 "부품 요청" 탭에 부품을 채워서 이동
  *   부품별 이력   카드 사진·정보를 누르면 목록 자리가 그 부품의 변동 이력으로 바뀐다
  *                 (보기 + [사용 중지]만, 2026-12-01). 중지하면 사용 중 목록에서 빠진다. [← 목록으로] 로 복귀
- *   보기 방식     카드로만 보여 준다 (카드/표 전환은 2026-12-02 에 없앴다). 한 쪽 10개(PC 5칸 × 2줄), 아래 쪽 번호
+ *   보기 방식     카드로만 보여 준다 (카드/표 전환은 2026-12-02 에 없앴다). 한 쪽 8개(PC 4칸 × 2줄), 아래 쪽 번호
  *                 (사용 가능·부족 필터가 화면에서 거르는 방식이라 쪽도 화면에서 나눈다. 활성 부품 최대 100개)
  *   사용 내역     "사용 내역" 탭으로 옮김 (2026-12-07, UsageHistoryTab). 여기서는 "오늘 사용" 작업지시 수만 센다
  *   요약 카드 4개를 누르면 그 값에 해당하는 목록으로 조회된다
@@ -141,7 +141,7 @@ export default function PartUseTab({ onNavigate }) {
         </div>
         {parts.error && <Alert tone="error">{parts.error}</Alert>}
         {parts.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
-          : pageItems.length ? <PartGrid parts={pageItems} onOpen={setSelected}
+          : pageItems.length ? <PartGrid parts={pageItems} onOpen={setSelected} maxColumns={4}
               actions={(p) => p.status === "INACTIVE"
                 ? <p className="w-full py-1.5 text-center text-[11px] text-fixops-muted">사용 중지 · 눌러서 다시 사용 요청</p>
                 : actionButtons(p, true)} />
