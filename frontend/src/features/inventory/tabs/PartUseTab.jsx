@@ -62,6 +62,9 @@ export default function PartUseTab({ onNavigate }) {
   const todayWorkOrders = new Set((usages.data || [])
     .filter((u) => isToday(u) && String(u.usedById) === me && myOrderIds.has(u.workOrderId))
     .map((u) => u.workOrderId)).size;
+  // 카드 값이 준비됐는지 (불러오는 동안은 "…")
+  const partsReady = !parts.loading && !!parts.data;                        // 부품 카드 3개
+  const todayReady = !usages.loading && !myOrders.loading && !!usages.data; // 오늘 사용 작업 카드 (두 가지를 다 불러와야 숫자가 맞다)
 
   // 카드를 누르면: 필터를 바꾸고 해당 표로 스크롤. 이미 선택된 카드를 다시 누르면 해제
   const scrollTo = (ref) => setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
@@ -100,14 +103,14 @@ export default function PartUseTab({ onNavigate }) {
           부품별 변동 이력을 볼 때는 요약 카드·등록 카드를 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
       {!selected && (<>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">   {/* 모바일에서도 2개씩 (세로로 4개 쌓이면 너무 길다) */}
-        <StatCard label="오늘 사용 작업" value={`${todayWorkOrders}건`}
+        <StatCard label="오늘 사용 작업" value={todayReady ? `${todayWorkOrders}건` : "…"} tone="text-fixops-primary"
           onClick={() => onNavigate("usages", { usageFilter: "TODAY" })} />
-        <StatCard label="사용 가능 부품" value={`${all.filter((p) => p.quantity > 0).length}종`}
+        <StatCard label="사용 가능 부품" value={partsReady ? `${all.filter((p) => p.quantity > 0).length}종` : "…"} 
           onClick={() => pickParts("AVAILABLE")} active={filter === "AVAILABLE"} />
-        <StatCard label="부족 부품" value={`${all.filter(isShort).length}종`} tone="text-fixops-warning"
+        <StatCard label="부족 부품" value={partsReady ? `${all.filter(isShort).length}종` : "…"} tone="text-fixops-warning"
           onClick={() => pickParts("SHORT")} active={filter === "SHORT"} />
         
-        <StatCard label="비활성 부품" value={`${inactiveParts.length}종`} tone="text-fixops-muted"
+        <StatCard label="비활성 부품" value={partsReady ? `${inactiveParts.length}종` : "…"} tone="text-fixops-muted"
           onClick={() => pickParts("INACTIVE")} active={filter === "INACTIVE"} />
       </div>
       
