@@ -28,8 +28,16 @@ export default function AssetSummaryCards({ locations, locationsLoading, locatio
     <button type="button" aria-expanded={summaryExpanded} onClick={() => setSummaryExpanded(value => !value)}
       className="flex w-full items-center justify-between rounded-xl border border-fixops-border bg-white px-4 py-3 text-left">
       <span><span className="block text-sm font-semibold">위치·설비 요약</span><span className="mt-1 block text-xs text-fixops-muted">위치 {locationCount}개 · 설비 {assetCount}개</span></span>
-      <span aria-hidden="true" className="ml-3 text-fixops-muted">{summaryExpanded ? "접기 ▴" : "펼치기 ▾"}</span>
+      <span className="ml-3 flex shrink-0 items-center gap-2 text-fixops-muted">
+        <span>{summaryExpanded ? "접기" : "펼치기"}</span>
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className={`h-4 w-4 shrink-0 origin-center transition-transform duration-250 ease-in-out motion-reduce:transition-none ${summaryExpanded ? "rotate-90" : "rotate-180"}`}><path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
     </button>
-    {summaryExpanded && cards}
+    {/* grid 행 높이를 전환해 요약 카드가 펼쳐지고 접히는 움직임을 만든다. */}
+    <div className={`grid transition-[grid-template-rows,opacity] duration-250 ease-in-out motion-reduce:transition-none ${summaryExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
+      <div className="min-h-0 overflow-hidden">
+        <div className="pt-3">{cards}</div>
+      </div>
+    </div>
   </>;
 }

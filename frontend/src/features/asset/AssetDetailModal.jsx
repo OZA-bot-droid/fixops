@@ -73,12 +73,20 @@ export default function AssetDetailModal({ open, asset, locationPath, organizati
       <button type="button" aria-expanded={mobileSummaryExpanded} onClick={() => setMobileSummaryExpanded(value => !value)}
         className="flex w-full shrink-0 items-center justify-between rounded-xl border border-fixops-border bg-white px-4 py-3 text-left sm:hidden">
         <span><span className="block text-sm font-semibold">작업 건수 요약</span><span className="mt-1 block text-xs text-fixops-muted">누적 {amount("total")}건 · 미완료 {amount("incomplete")}건 · 완료 {amount("completed")}건</span></span>
-        <span aria-hidden="true" className="ml-3 text-sm text-fixops-muted">{mobileSummaryExpanded ? "접기 ▴" : "펼치기 ▾"}</span>
+        <span className="ml-3 flex shrink-0 items-center gap-2 text-sm text-fixops-muted">
+          <span>{mobileSummaryExpanded ? "접기" : "펼치기"}</span>
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className={`h-4 w-4 shrink-0 origin-center transition-transform duration-250 ease-in-out motion-reduce:transition-none ${mobileSummaryExpanded ? "rotate-90" : "rotate-180"}`}><path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </span>
       </button>
-      <div className={`${mobileSummaryExpanded ? "grid" : "hidden"} shrink-0 gap-3 sm:grid sm:grid-cols-3`}>
-        <SummaryMetric label="누적 작업" value={amount("total")} help={role === "TECHNICIAN" ? "내게 배정된 작업" : "이 설비에 연결된 작업"} />
-        <SummaryMetric label="미완료 작업" value={amount("incomplete")} help="접수 · 배정 · 진행 중" />
-        <SummaryMetric label="완료 작업" value={amount("completed")} help="완료 처리된 작업" />
+      {/* 모바일에서만 높이를 전환하고, PC에서는 요약이 항상 표시되도록 유지한다. */}
+      <div className={`grid transition-[grid-template-rows,opacity] duration-250 ease-in-out motion-reduce:transition-none sm:grid-rows-[1fr] sm:opacity-100 ${mobileSummaryExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SummaryMetric label="누적 작업" value={amount("total")} help={role === "TECHNICIAN" ? "내게 배정된 작업" : "이 설비에 연결된 작업"} />
+            <SummaryMetric label="미완료 작업" value={amount("incomplete")} help="접수 · 배정 · 진행 중" />
+            <SummaryMetric label="완료 작업" value={amount("completed")} help="완료 처리된 작업" />
+          </div>
+        </div>
       </div>
       {summaryError && <Alert tone="error">작업 건수 요약을 불러오지 못했습니다. {summaryError}</Alert>}
       <div className="shrink-0 border-b border-fixops-border"><div role="tablist" aria-label="설비 상세 정보" className="flex gap-2 overflow-x-auto">
