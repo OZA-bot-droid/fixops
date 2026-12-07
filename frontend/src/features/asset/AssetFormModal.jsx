@@ -84,7 +84,7 @@ export default function AssetFormModal({
     ? (siteCode || `C${complexId}`)
     : (factoryRoot?.businessRegistrationNumber || "사업자등록번호 미등록");
   const modalDescription = asset
-    ? `${asset.assetCode} · 설비명·설명과 운영 상태를 관리합니다.`
+    ? `${asset.assetCode} · 설비명·상세 위치와 운영 상태를 관리합니다.`
     : "카테고리와 설치 위치를 선택해 설비를 등록합니다. 설비코드는 저장 시 자동 부여됩니다.";
 
   return (
@@ -112,12 +112,12 @@ export default function AssetFormModal({
             {/* 번호는 저장 시 서버가 원자적으로 발급하므로 사용자가 직접 입력하지 않는다. */}
             <Field label="설비코드" value={selectedCategory ? `${codePrefix}-${selectedCategory.code}-자동순번` : "카테고리 선택 후 자동 생성"} disabled readOnly />
             <Field
-              label="카테고리"
+              label="카테고리 (필수)"
               as="select"
               value={categoryId}
               required
               disabled={busy || categoriesLoading || !!categoriesError || !categories.length}
-              hint="등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
+              hint="필수 · 등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
               onChange={event => setCategoryId(event.target.value)}
             >
               <option value="">{categoriesLoading ? "카테고리 조회 중…" : "카테고리 선택"}</option>
@@ -128,12 +128,12 @@ export default function AssetFormModal({
               <Alert tone="error">이 조직 유형에 등록된 설비 카테고리가 없습니다.</Alert>
             )}
             <Field
-              label="설치 위치"
+              label="설치 위치 (필수)"
               as="select" searchable
               value={locationId}
               required
               disabled={busy || !activeLocations.length}
-              hint="등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
+              hint="필수 · 등록 후에는 변경할 수 없으니 신중히 선택해 주세요."
               onChange={event => setLocationId(event.target.value)}
             >
               <option value="">설치 위치 선택</option>
@@ -147,24 +147,25 @@ export default function AssetFormModal({
           </>
         )}
         <Field
-          label="설비명"
+          label="설비명 (필수)"
           value={name}
-          maxLength={200}
+          maxLength={20}
+          hint={`필수 · 최대 20자 · ${name.length}/20자`}
           required
           disabled={busy}
           onChange={event => setName(event.target.value)}
         />
         <Field
-          label="설명"
-          as="textarea"
+          label="상세 위치 (선택)"
           value={description}
-          maxLength={2000}
+          maxLength={30}
+          hint={`선택 · 최대 30자 · ${description.length}/30자`}
           disabled={busy}
           onChange={event => setDescription(event.target.value)}
         />
         {asset && (
           <>
-            <Field label="상태" as="select" value={status} disabled={busy} onChange={event => setStatus(event.target.value)}>
+            <Field label="상태 (필수)" as="select" value={status} disabled={busy} onChange={event => setStatus(event.target.value)}>
               <option value="ACTIVE">활성</option>
               <option value="INACTIVE">비활성</option>
             </Field>
