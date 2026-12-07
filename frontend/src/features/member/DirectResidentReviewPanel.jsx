@@ -1,3 +1,4 @@
+import ReadRetryNotice from "./ReadRetryNotice";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
 import { validateResidentInput } from "./residentInput.mjs";
@@ -44,9 +45,9 @@ function DirectResidentReviewPanel({ organizationId, complexId }) {
   return <Card className="grid gap-4 p-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">명부 없는 직접 신청 심사</h2><Button variant="secondary" disabled={busy||result.loading} onClick={()=>setRevision(v=>v+1)}>새로고침</Button></div>
     <Alert>이메일 인증은 거주 증명이 아닙니다. 관리사무소에서 신청자 본인 및 실제 거주 사실을 확인한 경우에만 승인하세요.</Alert>
-    <MutationOutcomeNotice outcome={outcome} busy={busy||result.loading} check="갱신된 심사 목록과 입주민 명부에서 승인 또는 반려 결과를 확인해 주세요."/>
+    <MutationOutcomeNotice outcome={outcome} busy={busy||result.loading} lookupError={!!result.error} check="갱신된 심사 목록과 입주민 명부에서 승인 또는 반려 결과를 확인해 주세요."/>
     {notice&&<Alert tone="success">{notice}</Alert>}
-    {result.loading&&<p role="status">조회 중…</p>}{result.error&&<Alert tone="error">{result.error}</Alert>}
+    {result.loading&&<p role="status">조회 중…</p>}<ReadRetryNotice error={result.error} busy={busy||result.loading} onRetry={()=>setRevision(v=>v+1)}/>
     {!result.loading&&!result.error&&!result.items.length&&<p>직접 신청 심사 대기 내역이 없습니다.</p>}
     {result.items.map(item=><div key={item.id} className="grid gap-3 border-t border-fixops-border py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-semibold">{item.building_no} / {item.unit_no}</p><StatusBadge status={item.status}/></div><p className="text-sm">{item.display_name} · 회원 #{item.member_id} · 신청 #{item.id}</p><div className="flex gap-2"><Button disabled={busy||outcome.blocked} onClick={()=>open(item,true)}>승인</Button><Button variant="secondary" disabled={busy||outcome.blocked} onClick={()=>open(item,false)}>반려</Button></div></div>)}
     <div className="flex justify-between items-center"><Button variant="secondary" disabled={busy||result.loading||page===0} onClick={()=>setPage(p=>p-1)}>이전</Button><span>{page+1} 페이지</span><Button variant="secondary" disabled={busy||result.loading||result.items.length<SIZE} onClick={()=>setPage(p=>p+1)}>다음</Button></div>

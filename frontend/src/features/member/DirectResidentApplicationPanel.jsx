@@ -1,3 +1,4 @@
+import ReadRetryNotice from "./ReadRetryNotice";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
 import { useEffect, useRef, useState } from "react";
@@ -108,7 +109,7 @@ function DirectForm(){
     {complex&&<div className="grid gap-3 border-t border-fixops-border pt-4">
       <div className="flex flex-wrap justify-between items-center gap-2"><p className="font-semibold">{complex.display_name}</p><Button variant="secondary" disabled={busy||directory.loading} onClick={reloadUnits}>세대 다시 조회</Button></div>
       {directory.loading&&<p role="status">동·호수 조회 중…</p>}
-      {directory.error&&<Alert tone="error">{directory.error}</Alert>}
+      <ReadRetryNotice error={directory.error} busy={busy||directory.loading} onRetry={reloadUnits}/>
       {ready&&!groups.length&&<Alert>신청 가능한 세대 정보가 없습니다. 관리사무소에 문의해 주세요.</Alert>}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-2"><span className="text-sm font-semibold">동</span><CustomSelect label="동" searchable required value={building} placeholder="동 선택" disabled={busy||!ready||groups.length<=1} options={groups.map(b=>({value:b.code,label:label(b.code,"동")}))} onValueChange={v=>{setBuilding(v);setUnit("");}}/></div>
@@ -116,14 +117,14 @@ function DirectForm(){
       </div>
       <Button disabled={!payload||busy||outcome.blocked} onClick={()=>{if(!outcome.isBlocked()&&!pending.current)setConfirm(true);}}>관리자 심사 신청</Button>
     </div>}
-    <MutationOutcomeNotice outcome={outcome} busy={busy||history.loading} check="아래 내 직접 신청 내역에서 접수 여부를 확인해 주세요."/>
+    <MutationOutcomeNotice outcome={outcome} busy={busy||history.loading} lookupError={!!history.error} check="아래 내 직접 신청 내역에서 접수 여부를 확인해 주세요."/>
     {error&&<Alert tone="error">{error}</Alert>}{notice&&<Alert tone="success">{notice}</Alert>}
     <Modal open={confirm&&!!payload} title="입주민 직접 신청" onClose={()=>{if(!pending.current)setConfirm(false);}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(false)}>취소</Button><Button disabled={busy||outcome.blocked||!payload} onClick={submit}>{busy?"접수 중…":"신청"}</Button></>}>
       <p className="text-sm">{complex?.display_name} · {label(building,"동")} {payload&&label(payload.unitNo,"호")}</p><p className="mt-3 text-sm">실제 거주 확인이 필요하며 승인 전에는 세대 권한을 사용할 수 없습니다.</p>
     </Modal>
     <div className="grid gap-3 border-t border-fixops-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">내 직접 신청 내역</h3><Button variant="secondary" disabled={busy||history.loading} onClick={()=>setHistoryRevision(v=>v+1)}>새로고침</Button></div>
-      {history.loading&&<p role="status">조회 중…</p>}{history.error&&<Alert tone="error">{history.error}</Alert>}
+      {history.loading&&<p role="status">조회 중…</p>}<ReadRetryNotice error={history.error} busy={busy||history.loading} onRetry={()=>setHistoryRevision(v=>v+1)}/>
       {!history.loading&&!history.error&&!history.items.length&&<p className="text-sm text-fixops-muted">{historyPage>0?"현재 페이지에 신청 내역이 없습니다.":"신청 내역이 없습니다."}</p>}
       {history.items.map(item=><div key={item.id} className="flex flex-wrap justify-between gap-3 border-t border-fixops-border py-3"><div><p className="font-semibold">{item.display_name} · {label(item.building_no,"동")} {label(item.unit_no,"호")}</p><p className="text-xs text-fixops-muted">신청 #{item.id} · 관리자 직접 심사</p></div><StatusBadge status={item.status}/></div>)}
       <ListPager label="신청 내역 페이지" page={historyPage} size={SIZE} count={history.items.length} maxPage={500} loading={history.loading} error={!!history.error} busy={busy} onPage={setHistoryPage}/>
