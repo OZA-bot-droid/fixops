@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
-import { listParts, listUsages } from "../inventoryApi";
+import { currentMemberId, listMyWorkOrders, listParts, listUsages } from "../inventoryApi";
 import { Pagination, Pills, StatCard } from "../inventoryUi";
 import UsePartModal from "./UsePartModal";
 import PartGrid from "./PartGrid";
@@ -54,8 +54,14 @@ export default function PartUseTab({ onNavigate }) {
   const pageItems = list.slice(shownPage * CARDS_PER_PAGE, (shownPage + 1) * CARDS_PER_PAGE);
   const today = new Date().toDateString();
   const isToday = (u) => new Date(u.occurredAt).toDateString() === today;
-  // "오늘 사용" = 오늘 부품을 쓴 작업지시 수 (2026-12-07, 원래는 사용 기록 건수). 사용 내역 탭이 작업지시별이라 맞춘다
-  const todayWorkOrders = new Set((usages.data || []).filter(isToday).map((u) => u.workOrderId)).size;
+  // "오늘 사용 작업" = 내 배정 작업 중 오늘 내가 부품을 등록한 작업지시 수 (2026-12-07)
+  //   사용 내역 탭 [오늘 사용] 과 같은 기준 (사용 기록은 조직 전체가 오므로 내 기록 · 내 배정 작업만 센다)
+  const myOrders = useLoad((signal) => listMyWorkOrders(signal), [notice]);
+  const myOrderIds = new Set((myOrders.data?.items || []).map((w) => w.id));
+  const me = String(currentMemberId());
+  const todayWorkOrders = new Set((usages.data || [])
+    .filter((u) => isToday(u) && String(u.usedById) === me && myOrderIds.has(u.workOrderId))
+    .map((u) => u.workOrderId)).size;
 
   // 카드를 누르면: 필터를 바꾸고 해당 표로 스크롤. 이미 선택된 카드를 다시 누르면 해제
   const scrollTo = (ref) => setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);

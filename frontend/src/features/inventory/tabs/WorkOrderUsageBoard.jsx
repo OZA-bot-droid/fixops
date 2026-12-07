@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { listUsagesPage } from "../inventoryApi";
+import { currentMemberId, listMyWorkOrders, listUsagesPage } from "../inventoryApi";
 import { Pagination, Pills, Table, downloadCsv, formatDateTime, formatTime } from "../inventoryUi";
 import { useMemberNames } from "../inventoryMembers";
+import { State } from "../../workorder/components/State";       // 작업 관리 화면과 같은 상태 배지·이름 (작업 중, 배정 완료 …)
 import ReturnModal, { canReturn } from "./ReturnModal";
 import useLoad from "./useLoad";
 
@@ -31,6 +32,32 @@ const localDate = (iso) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// 기술자 상태 보기 (작업 관리 화면과 같은 이름). 정렬도 이 순서 (할 일이 위로)
+const TECH_TABS = [
+  { value: "ALL", label: "전체" },
+  { value: "IN_PROGRESS", label: "작업 중" },
+  { value: "ASSIGNED", label: "배정 완료" },
+  { value: "COMPLETED", label: "완료" },
+  { value: "TODAY", label: "오늘 사용" },
+];
+const STATUS_ORDER = { IN_PROGRESS: 0, ASSIGNED: 1, COMPLETED: 2, REPORTED: 3, REJECTED: 4, CANCELLED: 5 };
+
+/**
+ * 기술자: 내 배정 작업(WorkOrder) 에 부품 사용 합계(Inventory) 를 붙인다 (2026-12-07 A안, "작업 관리 › 내 배정 작업" 과 같은 목록)
+ *   부품을 안 쓴 작업지시도 나온다 (hasUsage = false, 수량은 "-")
+ */
+function mergeMyWorkOrders(myOrders, groups) {
+  const byId = new Map(groups.map((g) => [g.workOrderId, g]));
+  return myOrders.map((w) => {
+    const g = byId.get(w.id);
+    return {
+      workOrderId: w.id, title: w.title, status: w.status, hasUsage: !!g,
+      usages: g?.usages || [], partCount: g?.partCount || 0, used: g?.used || 0, returned: g?.returned || 0,
+      lastAt: g?.lastAt || null, memberIds: g?.memberIds || [], canReturnAny: g?.canReturnAny || false,
+    };
+  }).sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || b.workOrderId - a.workOrderId);
+}
+
 /** 사용 기록을 작업지시별로 묶는다. 가장 최근에 쓴 작업지시가 위로 */
 function groupByWorkOrder(usages) {
   const map = new Map();
@@ -55,9 +82,13 @@ function groupByWorkOrder(usages) {
 /**
  * 작업지시별 부품 사용 (2026-12-07) — 기술자 "사용 내역" 탭과 관리자 "작업별 부품 사용" 탭이 함께 쓴다.
  *
- *   목록 : 작업지시별 한 줄 — 작업지시 · (관리자: 기사) · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록. 5개씩 쪽
+ *   목록 : 작업지시별 한 줄. 5개씩 쪽
  *          ✅ GET /inventory/usages (최근 500건까지 모아서 화면에서 묶는다. 서버에 묶어 주는 API 는 아직 없음 → 2단계)
- *          기술자: [오늘] [전체] / 관리자: 날짜 칸(시작~끝) + 기사 고르기 + CSV
+ *          관리자: 부품을 쓴 작업지시 (재고 관점) — 작업지시 · 기사 · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록
+ *                  날짜 칸(시작~끝) + 기사 고르기 + CSV
+ *          기술자: 내 배정 작업 (2026-12-07 A안, "작업 관리 › 내 배정 작업" 과 같은 목록) — 작업지시(제목) · 상태 · 부품 종류 · …
+ *                  ✅ GET /work-orders/my 에 사용 합계를 붙인다. 부품을 안 쓴 작업도 나온다 ("-")
+ *                  [전체] [작업 중] [배정 완료] [완료] [오늘 사용]
  *          기간·기사로 거를 때는 "그 조건의 사용이 한 번이라도 있는 작업지시"를 남기고, 수량은 그 작업지시 전체 합계
  *   상세 : 작업지시를 누르면 그 작업지시에서 쓴 부품 전부
  *          ✅ GET /inventory/usages?workOrderId= (그 작업지시 것만 서버가 걸러 준다 → 500건 제한과 상관없이 전부)
@@ -69,7 +100,7 @@ function groupByWorkOrder(usages) {
  *   actions  : 목록 머리 오른쪽에 둘 버튼 (관리자 [+ 부품 사용 등록])
  */
 export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey, actions }) {
-  const [filter, setFilter] = useState(prefill?.usageFilter === "TODAY" ? "TODAY" : "ALL");   // 기술자
+  const [filter, setFilter] = useState(prefill?.usageFilter === "TODAY" ? "TODAY" : "ALL");   // 기술자 상태 보기
   const [from, setFrom] = useState("");                    // 관리자 기간 (빈 값 = 제한 없음)
   const [to, setTo] = useState("");
   const [memberId, setMemberId] = useState("");            // 관리자 기사 고르기
@@ -79,18 +110,30 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
   const [returning, setReturning] = useState(null);        // 반납할 사용 기록 (기술자만)
   const [notice, setNotice] = useState("");
   const recent = useLoad((signal) => loadRecentUsages(signal), [notice, reloadKey]);
+  // 기술자: 내 배정 작업 (WorkOrder). 관리자는 부르지 않는다
+  const myOrders = useLoad((signal) => (admin ? Promise.resolve(null) : listMyWorkOrders(signal)), [admin, reloadKey]);
   const members = useMemberNames(admin);                    // 관리자만 이름을 가져온다 (Member 조직 구성원 조회)
   const nameOf = (id) => members.names.get(Number(id)) || `회원 #${id}`;
 
   const today = localDate(new Date().toISOString());
-  const inPeriod = (u) => (admin
-    ? (!from || localDate(u.occurredAt) >= from) && (!to || localDate(u.occurredAt) <= to)
-    : filter !== "TODAY" || localDate(u.occurredAt) === today);
-  const byMember = (u) => !admin || !memberId || String(u.usedById) === memberId;
+  const inPeriod = (u) => (!from || localDate(u.occurredAt) >= from) && (!to || localDate(u.occurredAt) <= to);
+  const byMember = (u) => !memberId || String(u.usedById) === memberId;
   const allGroups = groupByWorkOrder(recent.data?.items || []);
-  const groups = allGroups
-    .filter((g) => g.usages.some((u) => inPeriod(u) && byMember(u)))
-    .filter((g) => !q || String(g.workOrderId).includes(q));
+  const groups = admin
+    ? allGroups
+      .filter((g) => g.usages.some((u) => inPeriod(u) && byMember(u)))
+      .filter((g) => !q || String(g.workOrderId).includes(q))
+    : mergeMyWorkOrders(myOrders.data?.items || [], allGroups)
+      .filter((g) => (filter === "ALL" ? true
+        // 오늘 사용 = 오늘 내가 부품을 등록한 작업 (부품 사용 탭 "오늘 사용 작업" 카드와 같은 기준)
+        : filter === "TODAY" ? g.usages.some((u) => localDate(u.occurredAt) === today && String(u.usedById) === String(currentMemberId()))
+        : g.status === filter))
+      // 기술자는 번호나 제목으로 찾는다
+      .filter((g) => !q.trim() || String(g.workOrderId).includes(q.trim()) || (g.title || "").includes(q.trim()));
+  const loading = recent.loading || (!admin && myOrders.loading);
+  const loadError = recent.error || (!admin && myOrders.error);
+  const openGroup = groups.find((g) => g.workOrderId === openWorkOrderId)
+    || (myOrders.data?.items || []).map((w) => ({ workOrderId: w.id, title: w.title, status: w.status })).find((g) => g.workOrderId === openWorkOrderId);
   // 반납·검색으로 목록이 줄어 지금 쪽이 비면 마지막 쪽
   const shownPage = Math.min(page, Math.max(0, Math.ceil(groups.length / GROUPS_PER_PAGE) - 1));
   const pageGroups = groups.slice(shownPage * GROUPS_PER_PAGE, (shownPage + 1) * GROUPS_PER_PAGE);
@@ -114,21 +157,23 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
     downloadCsv(`작업별부품사용_${stamp}${period}.csv`, headers, rows);
   }
 
+  const dash = <span className="text-fixops-muted">-</span>;
   const groupColumns = [
     { key: "workOrderId", label: "작업지시", render: (g) => (
-      <button type="button" onClick={() => setOpenWorkOrderId(g.workOrderId)} className="font-semibold text-fixops-primary hover:underline">
-        WO-{g.workOrderId}
+      <button type="button" onClick={() => setOpenWorkOrderId(g.workOrderId)} className="text-left hover:underline">
+        <span className="font-semibold text-fixops-primary">WO-{g.workOrderId}</span>
+        {g.title && <span className="block max-w-[260px] truncate text-[12px] font-normal text-fixops-muted">{g.title}</span>}
       </button>
     ) },
-    ...(admin ? [{ key: "members", label: "기사", render: memberLabel }] : []),
-    // 부품 종류는 "종", 수량은 "개" — 단위를 나눠서 헷갈리지 않게
-    { key: "partCount", label: "부품 종류", render: (g) => `${g.partCount}종` },
+    ...(admin ? [{ key: "members", label: "기사", render: memberLabel }] : [{ key: "status", label: "상태", render: (g) => <State value={g.status} /> }]),
+    // 부품 종류는 "종", 수량은 "개" — 단위를 나눠서 헷갈리지 않게. 부품을 안 쓴 작업(기술자)은 "-"
+    { key: "partCount", label: "부품 종류", render: (g) => (g.partCount ? `${g.partCount}종` : dash) },
     // 가져간 = 사용 등록한 수량(창고에서 꺼낸 것), 반납 = 되돌린 수량, 실사용 = 가져간 - 반납 (실제로 쓴 것)
     // "요청" 은 [부품 요청] 탭과 헷갈려서 쓰지 않는다
-    { key: "taken", label: "가져간 수량", render: (g) => `${g.used}개` },
-    { key: "returned", label: "반납 수량", render: (g) => (g.returned > 0 ? `${g.returned}개` : <span className="text-fixops-muted">-</span>) },
-    { key: "net", label: "실사용 수량", render: (g) => <b>{g.used - g.returned}개</b> },
-    { key: "lastAt", label: "마지막 등록", render: (g) => formatTime(g.lastAt) },
+    { key: "taken", label: "가져간 수량", render: (g) => (g.used ? `${g.used}개` : dash) },
+    { key: "returned", label: "반납 수량", render: (g) => (g.returned > 0 ? `${g.returned}개` : dash) },
+    { key: "net", label: "실사용 수량", render: (g) => (g.used ? <b>{g.used - g.returned}개</b> : dash) },
+    { key: "lastAt", label: "마지막 등록", render: (g) => (g.lastAt ? formatTime(g.lastAt) : dash) },
     { key: "actions", label: "", className: "text-right", render: (g) => (
       <Button variant="secondary" size="sm" onClick={() => setOpenWorkOrderId(g.workOrderId)}>
         부품 보기{!admin && g.canReturnAny ? " · 반납 가능" : ""}
@@ -136,9 +181,10 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
     ) },
   ];
 
-  const emptyText = q ? "해당 작업지시의 사용 내역이 없습니다."
-    : admin && (from || to || memberId) ? "조건에 맞는 작업지시가 없습니다."
-    : !admin && filter === "TODAY" ? "오늘 부품을 쓴 작업지시가 없습니다." : "아직 사용 내역이 없습니다.";
+  const emptyText = q ? "찾는 작업지시가 없습니다."
+    : admin ? ((from || to || memberId) ? "조건에 맞는 작업지시가 없습니다." : "아직 사용 내역이 없습니다.")
+    : filter === "TODAY" ? "오늘 부품을 쓴 작업지시가 없습니다."
+    : filter === "ALL" ? "나에게 배정된 작업지시가 없습니다." : "이 상태의 작업지시가 없습니다.";
   const inputClass = "h-10 rounded-[9px] bg-fixops-background px-3 text-[13px] outline-none focus:ring-2 focus:ring-blue-100";
 
   return (
@@ -146,21 +192,22 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       {openWorkOrderId != null ? (
         <WorkOrderUsages key={`${openWorkOrderId}-${notice}-${reloadKey}`} workOrderId={openWorkOrderId} admin={admin} nameOf={nameOf}
+          title={openGroup?.title} status={admin ? null : openGroup?.status}
           onBack={() => setOpenWorkOrderId(null)} onReturn={setReturning} />
       ) : (
         <Card className="mb-5 p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[16px] font-bold">{admin ? "작업별 부품 사용" : "사용 내역"} <span className="text-[13px] font-normal text-fixops-muted">작업지시별</span></h2>
+            <h2 className="text-[16px] font-bold">{admin ? "작업별 부품 사용" : "사용 내역"} <span className="text-[13px] font-normal text-fixops-muted">{admin ? "작업지시별" : "내 배정 작업"}</span></h2>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <input value={q} onChange={(e) => resetPage(setQ)(e.target.value.replace(/\D/g, ""))} inputMode="numeric"
-                placeholder="⌕ 작업지시 번호" aria-label="작업지시 번호로 찾기" className={`${inputClass} w-full px-4 sm:w-[180px]`} />
-              {!admin && (
-                <Pills value={filter} onChange={resetPage(setFilter)}
-                  options={[{ value: "TODAY", label: "오늘" }, { value: "ALL", label: "전체" }]} />
-              )}
+              <input value={q} onChange={(e) => resetPage(setQ)(admin ? e.target.value.replace(/\D/g, "") : e.target.value)}
+                inputMode={admin ? "numeric" : undefined}
+                placeholder={admin ? "⌕ 작업지시 번호" : "⌕ 번호·제목"} aria-label="작업지시 찾기" className={`${inputClass} w-full px-4 sm:w-[180px]`} />
               {actions}
             </div>
           </div>
+          {!admin && (
+            <div className="mb-4"><Pills value={filter} onChange={resetPage(setFilter)} options={TECH_TABS} /></div>
+          )}
 
           {admin && (
             // 관리자: 기간(날짜 직접 고르기) · 기사 · CSV
@@ -189,15 +236,16 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
             </div>
           )}
 
-          {recent.error && <Alert tone="error">{recent.error}</Alert>}
+          {loadError && <Alert tone="error">{loadError}</Alert>}
           {admin && members.error && <p className="mb-2 text-[12px] text-fixops-muted">기사 이름을 불러오지 못해 번호로 보여 줍니다.</p>}
-          {recent.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
+          {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
             : <Table columns={groupColumns} rows={pageGroups} rowKey={(g) => g.workOrderId} empty={emptyText} />}
-          {!recent.loading && <Pagination page={shownPage} size={GROUPS_PER_PAGE} total={groups.length} onChange={setPage} />}
+          {!loading && <Pagination page={shownPage} size={GROUPS_PER_PAGE} total={groups.length} onChange={setPage} />}
           <p className="mt-4 border-t border-fixops-border pt-4 text-[12px] text-fixops-muted">
             {admin ? "작업지시를 누르면 그 작업에서 쓴 부품과 기사를 봅니다."
               : "작업지시를 누르면 그 작업에서 쓴 부품을 보고, 쓰지 않은 부품을 반납할 수 있습니다."}
-            {recent.data?.truncated && " (목록은 최근 사용 500건까지 묶어서 보여 줍니다)"}
+            {recent.data?.truncated && " (수량은 최근 사용 500건까지 합칩니다. 정확한 수량은 작업지시를 눌러 확인하세요)"}
+            {!admin && myOrders.data?.truncated && " (배정 작업은 최근 500건까지 보여 줍니다)"}
           </p>
         </Card>
       )}
@@ -211,7 +259,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
  * 작업지시 하나의 사용 부품 (상세). 서버가 그 작업지시 것만 걸러 준다 (최대 100건)
  * 위: [← 목록으로] · WO 번호 · 요약 / 아래: 부품별 가져간 · 반납 · 실사용 · (관리자: 기사) · 등록 시각 · (기술자: [반납])
  */
-function WorkOrderUsages({ workOrderId, admin, nameOf, onBack, onReturn }) {
+function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, onReturn }) {
   const usages = useLoad((signal) => listUsagesPage({ workOrderId, page: 0, size: 100 }, signal), [workOrderId]);
   const items = usages.data?.items || [];
   const used = items.reduce((n, u) => n + u.quantity, 0);
@@ -232,7 +280,13 @@ function WorkOrderUsages({ workOrderId, admin, nameOf, onBack, onReturn }) {
     <Card className="mb-5 p-6">
       <button type="button" onClick={onBack} className="mb-3 text-[13px] font-semibold text-fixops-primary hover:underline">← 목록으로</button>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-[18px] font-bold">WO-{workOrderId} <span className="text-[14px] font-normal text-fixops-muted">사용 부품</span></h2>
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 text-[18px] font-bold">
+            WO-{workOrderId} <span className="text-[14px] font-normal text-fixops-muted">사용 부품</span>
+            {status && <State value={status} />}
+          </h2>
+          {title && <p className="mt-1 truncate text-[13px] text-fixops-muted">{title}</p>}
+        </div>
         {!usages.loading && items.length > 0 && (
           <p className="text-[13px] text-fixops-muted">
             부품 <b className="text-fixops-text">{new Set(items.map((u) => u.partId)).size}</b>종 · 가져간 <b className="text-fixops-text">{used}</b>개

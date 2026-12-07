@@ -4,8 +4,7 @@ import { useOrganization } from "../../member/OrganizationProvider";
 import { inventoryErrorMessage, listUsableWorkOrders, newOperationKey, recordUsageBatch } from "../inventoryApi";
 import { PartImage } from "../inventoryImages";
 import useLoad from "./useLoad";
-
-const WORK_ORDER_STATUS = { IN_PROGRESS: "진행 중", ASSIGNED: "배정됨" };
+import { labels as WORK_ORDER_STATUS } from "../../workorder/utils/constants";   // 작업 관리 화면과 같은 이름 (작업 중, 배정 완료)
 
 /**
  * 부품 사용 등록 창 (Figma 36 "부품 사용 등록"). ADMIN·TECHNICIAN 공통.

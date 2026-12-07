@@ -106,6 +106,23 @@ export async function listUsableWorkOrders({ mine }, signal) {
 }
 
 /**
+ * 내 배정 작업 (WorkOrder, 2026-12-07) — 기술자 "사용 내역" 이 "작업 관리 › 내 배정 작업" 과 같은 목록을 보이도록
+ *   GET /work-orders/my 를 100건씩 최대 5번 (상태 상관없이). 500건이 넘으면 truncated = true
+ */
+export async function listMyWorkOrders(signal) {
+  const items = [];
+  let truncated = false;
+  for (let page = 0; page < 5; page += 1) {
+    const res = await orders.list(true, withScope({ page, size: 100 }), signal);
+    const rows = res?.content ?? [];
+    items.push(...rows.map((w) => ({ id: w.id, title: w.title, status: w.status })));
+    if (rows.length < 100) break;
+    if (page === 4) truncated = true;
+  }
+  return { items, truncated };
+}
+
+/**
  * 여러 부품 한 번에 사용 (POST /inventory/usages/batch, 2026-12-07)
  *   items: [{ partId, quantity }] 최대 20개, 같은 부품 두 번 X. 한 트랜잭션: 전부 성공 또는 전부 실패
  *   실패하면 error.details.partId 에 문제 부품 번호 (재고 부족 · 비활성)
