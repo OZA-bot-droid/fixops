@@ -8,9 +8,8 @@ import { labels as WORK_ORDER_STATUS } from "../../workorder/utils/constants";
 import ReturnModal, { canReturn } from "./ReturnModal";
 import useLoad from "./useLoad";
 
-// 작업지시 목록 한 쪽 개수: 기술자 5개, 관리자 10개 (2026-12-07)
-const TECH_PER_PAGE = 5;
-const ADMIN_PER_PAGE = 10;
+// 작업지시 목록 한 쪽 개수: 관리자·기술자 모두 10개 (2026-12-07)
+const PER_PAGE = 10;
 // 작업지시로 묶으려면 사용 기록을 화면에 모아야 한다. 100건씩 최대 5번 = 최근 500건까지 (서버 size 최대 100)
 const FETCH_SIZE = 100;
 const FETCH_MAX_PAGES = 5;
@@ -87,13 +86,13 @@ function groupByWorkOrder(usages) {
 /**
  * 작업지시별 부품 사용 (2026-12-07) — 기술자 "사용 내역" 탭과 관리자 "작업별 부품 사용" 탭이 함께 쓴다.
  *
- *   목록 : 작업지시별 한 줄. 5개씩 쪽
+ *   목록 : 작업지시별 한 줄. 10개씩 쪽
  *          ✅ GET /inventory/usages (최근 500건까지 모아서 화면에서 묶는다. 서버에 묶어 주는 API 는 아직 없음 → 2단계)
  *          작업지시 목록은 WorkOrder 에서, 수량은 Inventory 에서 가져와 번호로 붙인다 (2026-12-07 A안, "작업 관리" 와 같은 목록)
  *          부품을 안 쓴 작업도 나온다 ("-")
  *          기술자: ✅ GET /work-orders/my (내 배정 작업) — 작업지시(제목) · 상태 · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록
  *                  [전체] [작업 중] [배정 완료] [완료] [오늘 사용]
- *          관리자: ✅ GET /work-orders (조직 전체) — 위에 배정 기사 칸 추가. 한 쪽 10개 (기술자 5개)
+ *          관리자: ✅ GET /work-orders (조직 전체) — 위에 배정 기사 칸 추가. 한 쪽 10개 (기술자도 10개)
  *          좁은 화면(768px 미만)에서는 관리자·기술자 모두 아코디언: 작업지시·상태만 보이고 눌러서 나머지 (GroupAccordion)
  *                  [전체] [접수] [작업 중] [배정 완료] [완료] + 부품 쓴 작업만 + 날짜 칸(부품 등록일) + 배정 기사 고르기 + CSV
  *          기간·기사로 거를 때는 "그 조건의 사용이 한 번이라도 있는 작업지시"를 남기고, 수량은 그 작업지시 전체 합계
@@ -146,7 +145,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
   const openGroup = groups.find((g) => g.workOrderId === openWorkOrderId)
     || (myOrders.data?.items || []).map((w) => ({ workOrderId: w.id, title: w.title, status: w.status })).find((g) => g.workOrderId === openWorkOrderId);
   // 반납·검색으로 목록이 줄어 지금 쪽이 비면 마지막 쪽
-  const perPage = admin ? ADMIN_PER_PAGE : TECH_PER_PAGE;
+  const perPage = PER_PAGE;
   const shownPage = Math.min(page, Math.max(0, Math.ceil(groups.length / perPage) - 1));
   const pageGroups = groups.slice(shownPage * perPage, (shownPage + 1) * perPage);
   const [openIds, setOpenIds] = useState(() => new Set());   // 좁은 화면에서 펼친 작업지시
