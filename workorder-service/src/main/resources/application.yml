@@ -22,6 +22,11 @@ management:
         include: health,info
 
 fixops:
+  grpc:
+    enabled: ${WORKORDER_GRPC_ENABLED:true}
+    host: ${WORKORDER_GRPC_HOST:127.0.0.1}
+    port: ${WORKORDER_GRPC_PORT:9093}
+    service-key: ${WORKORDER_GRPC_SERVICE_KEY}
   member:
     url: ${MEMBER_SERVICE_URL:http://127.0.0.1:8081}
   internal:

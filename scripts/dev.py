@@ -83,7 +83,8 @@ def env_for(service,integrate=False):
         env['DATABASE_URL']=f'postgresql://{ROLES[service]}:{vals[service.upper()+"_DB_PASSWORD"]}@{host}:5432/{name}'
     for name in ('member','asset','workorder','inventory','ai'):
         env[name.upper()+'_SERVICE_URL']=f'http://127.0.0.1:{dict(member=8081,asset=8082,workorder=8083,inventory=8084,ai=8085)[name]}'
-    env['WORKORDER_GRPC_TARGET']='127.0.0.1:9093'
+#     env['WORKORDER_GRPC_TARGET']='127.0.0.1:9093'
+    env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
     env['MCP_SERVER_URL']='http://127.0.0.1:8090/mcp'
     member_keys=(
         'PLATFORM_ADMIN_EMAIL',
@@ -126,11 +127,38 @@ def env_for(service,integrate=False):
         env['BUILDING_REGISTER_SERVICE_KEY'] = (
             vals.get('BUILDING_REGISTER_SERVICE_KEY')
             or vals.get('KAPT_SERVICE_KEY', ''))
-    # WorkOrder 공휴일 API 인증키 주입
+    # WorkOrder 환경변수 주입
     if service == 'workorder':
+
+        # 공휴일 API 인증키
         env['KAPT_SERVICE_KEY'] = vals.get(
-            'KAPT_SERVICE_KEY', ''
-        )    
+            'KAPT_SERVICE_KEY',
+            ''
+        )
+
+        # gRPC Server 활성화 여부
+        env['WORKORDER_GRPC_ENABLED'] = vals.get(
+            'WORKORDER_GRPC_ENABLED',
+            'false'
+        )
+
+        # gRPC Server 실행 주소
+        env['WORKORDER_GRPC_HOST'] = vals.get(
+            'WORKORDER_GRPC_HOST',
+            '127.0.0.1'
+        )
+
+        # gRPC Server 포트
+        env['WORKORDER_GRPC_PORT'] = vals.get(
+            'WORKORDER_GRPC_PORT',
+            '9093'
+        )
+
+        # gRPC 서비스 인증키
+        env['WORKORDER_GRPC_SERVICE_KEY'] = vals.get(
+            'WORKORDER_GRPC_SERVICE_KEY',
+            ''
+        )
     if service == 'ai':
         env.update(
             DB_HOST=host,
@@ -150,9 +178,19 @@ def env_for(service,integrate=False):
             ),
         )
     if service == 'mcp':
+#         env.update(
+#             MCP_PORT='8090',
+#             MCP_BIND_HOST='127.0.0.1',
+#         )
         env.update(
             MCP_PORT='8090',
             MCP_BIND_HOST='127.0.0.1',
+
+            # WorkOrder gRPC Client 인증키
+            WORKORDER_GRPC_SERVICE_KEY=vals.get(
+                'WORKORDER_GRPC_SERVICE_KEY',
+                ''
+            ),
         )
     return env
 

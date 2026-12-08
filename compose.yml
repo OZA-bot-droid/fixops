@@ -118,7 +118,9 @@ services:
     restart: on-failure
 
   workorder:
-    build: { context: ./workorder-service }
+    build:
+      context: .
+      dockerfile: workorder-service/Dockerfile
     environment:
       PORT: 8083
       DB_URL: jdbc:postgresql://postgres:5432/workorder_db
@@ -127,6 +129,10 @@ services:
       KAPT_SERVICE_KEY: ${KAPT_SERVICE_KEY}
       MEMBER_SERVICE_URL: http://member:8081
       WORKORDER_AUTHZ_KEY: ${WORKORDER_AUTHZ_KEY:-}
+      WORKORDER_GRPC_ENABLED: ${WORKORDER_GRPC_ENABLED:-false}
+      WORKORDER_GRPC_HOST: 0.0.0.0
+      WORKORDER_GRPC_PORT: 9093
+      WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: on-failure

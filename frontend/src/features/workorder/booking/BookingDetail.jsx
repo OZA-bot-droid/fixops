@@ -70,18 +70,6 @@ export function BookingDetail({ id, ctx, onBack }) {
                       "담당 기술자",
                       b.technicianName || memberName(ctx, b.technicianId),
                     ],
-                    [
-                      "응답 차례",
-                      b.expectedResponderId
-                        ? b.expectedResponderName ||
-                          memberName(ctx, b.expectedResponderId)
-                        : "—",
-                    ],
-                    [
-                      "개별 응답 기한",
-                      formatDate(b.currentProposal?.expiresAt),
-                    ],
-                    ["전체 협의 기한", formatDate(b.negotiationExpiresAt)],
                     ["확정 시각", formatDate(b.confirmedAt)],
                     ["취소 사유", b.cancellationReason],
                     ["방문 완료", formatDate(b.completedAt)],

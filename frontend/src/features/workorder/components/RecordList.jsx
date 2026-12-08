@@ -10,7 +10,7 @@ import { QueryState } from "./QueryState";
 import { Table } from "./Table";
 import { Pager } from "./Pager";
 import { State } from "./State";
-import { locationName, memberName } from "../utils/displayNames";
+import { locationName } from "../utils/displayNames";
 import { NameSearchField } from "./NameSearchField";
 import { ReportBookingState } from "./ReportBookingState";
 import { OrderBookingState } from "./OrderBookingState";
@@ -33,11 +33,6 @@ const reportColumns = (ctx) => [
     ? [["방문 예약 상태", (r) => <ReportBookingState value={r.bookingState} />]]
     : []),
 
-  [
-    "작업지시",
-    (r) => (r.workOrderId ? r.workOrderTitle || `#${r.workOrderId}` : "미생성"),
-  ],
-
   ["등록일", (r) => formatDate(r.createdAt)],
 ];
 
@@ -47,14 +42,6 @@ const orderColumns = (ctx) => [
   ["작업지시", titleOf],
 
   ["장소", (r) => r.locationName || locationName(ctx, r.locationId)],
-
-  [
-    "담당 기술자",
-    (r) =>
-      r.assignedTo
-        ? r.assignedToName || memberName(ctx, r.assignedTo)
-        : "미배정",
-  ],
 
   ["우선순위", (r) => <State value={r.priority} />],
 
