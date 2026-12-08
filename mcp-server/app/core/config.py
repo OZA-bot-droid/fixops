@@ -7,6 +7,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_FILE = PROJECT_ROOT / ".env"
 
 class Settings(BaseSettings):
+    otel_enabled: bool = False
+    otel_exporter_otlp_traces_endpoint: str = "http://localhost:4318/v1/traces"
+
     mcp_service_key: str = Field(default="", repr=False)
     inventory_timeout_seconds: float = Field(default=3.0, gt=0)
 
