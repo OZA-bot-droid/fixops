@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -77,10 +78,12 @@ class AiConversation(Base):
             name="ck_ai_conversations_complex",
         ),
         Index(
-            "ix_ai_conversations_owner",
+            "ix_ai_conversations_scope_order",
             "member_id",
             "organization_id",
-            "updated_at",
+            "complex_id",
+            text("updated_at DESC"),
+            text("id DESC"),
         ),
         CheckConstraint(
             "next_message_seq > 0",
@@ -135,11 +138,7 @@ class AiMessage(Base):
             "role IN ('user', 'assistant')",
             name="ck_ai_messages_role",
         ),
-        Index(
-            "ix_ai_messages_conversation_created",
-            "conversation_id",
-            "created_at",
-        ),
+        CheckConstraint("json_typeof(sources) = 'array'", name="ck_ai_messages_sources_array"),
         UniqueConstraint(
             "conversation_id",
             "sequence_number",

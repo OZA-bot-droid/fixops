@@ -3,6 +3,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Integer,
+    ForeignKey,
     Text,
     UniqueConstraint,
 )
@@ -33,6 +34,7 @@ class RagChunk(Base):
 
     document_id: Mapped[int] = mapped_column(
         BigInteger,
+        ForeignKey("rag_documents.id", ondelete="CASCADE", name="fk_rag_chunks_document"),
         nullable=False,
     )
 
