@@ -12,6 +12,7 @@ HTTP_ERROR_CODES: dict[int, tuple[str, bool]] = {
     403: ("ORG_ACCESS_DENIED", False),
     404: ("RESOURCE_NOT_FOUND", False),
     429: ("RATE_LIMITED", True),
+    504: ("DEPENDENCY_TIMEOUT", True),
 }
 
 
@@ -38,12 +39,13 @@ def map_http_error(
             raise ValueError(f"Unsupported upstream HTTP status: {status_code}") from exc
 
     # 응답을 받기 전에 연결 장애 또는 타임아웃 발생
-    elif isinstance(
-        exc,
-        (httpx.ConnectError, httpx.TimeoutException),
-    ):
+    elif isinstance(exc, httpx.ConnectError):
         code = "DEPENDENCY_UNAVAILABLE"
         retryable = True
+    elif isinstance(exc, httpx.TimeoutException):
+        code = "DEPENDENCY_TIMEOUT"
+        retryable = True
+
 
     else:
         # 정의되지 않은 네트워크 오류도 임의로 변환하지 않음

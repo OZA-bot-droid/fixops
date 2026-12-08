@@ -6,32 +6,32 @@
 
 이 파일이 하는 일은 세 가지뿐이다.
   1) AI 가 고른 입력(검색어, 개수)으로 Inventory REST 를 부른다.
-  2) Inventory 응답을 도구 형식 {ok, data, meta} 로 옮긴다.
+  2) Inventory 응답을 도구 형식 {ok, data, toolName, traceId} 로 옮긴다.
   3) Inventory 오류를 도구 오류 {ok: false, error: {code, retryable}} 로 옮긴다.
 권한 판단(어느 단지의 재고인가)은 하지 않는다. 그것은 Inventory(Java)가 매번 다시 확인한다.
 
 등록 : server.py 에 register(mcp) 를 부르면 도구 3개가 MCP 서버에 올라간다.
-       지금은 server.py 를 고치지 않았다 (하진철님 파일). 등록은 하진철님과 맞춘 뒤에 한다.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
-import hmac
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
 import httpx
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from mcp.server.mcpserver import Context
 from pydantic import Field, ValidationError
-from app.core.config import get_settings
-from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
-# Inventory 주소. compose 에서는 http://inventory:8084, 내 컴퓨터에서 따로 띄우면 http://localhost:8084
-INVENTORY_URL = os.getenv("INVENTORY_SERVICE_URL", "http://localhost:8084").rstrip("/")
-# Inventory 가 이 시간 안에 답하지 않으면 DEPENDENCY_UNAVAILABLE(재시도 가능)로 돌려준다
-TIMEOUT = httpx.Timeout(float(os.getenv("INVENTORY_TIMEOUT_SECONDS", "3")))
+from functools import wraps
 
+from app.core.mcp_result_adapter import to_mcp_result
+from app.core.telemetry import operation_span
+from app.clients.http_client import FixOpsHTTPClient, inventory_client_for_context, get_with_retry
+from app.core.delegated_context import delegated_headers
+from app.core.tool_error_mapper import map_http_error
+from app.schemas.tool_result import build_tool_success, build_tool_failure, ToolSuccess, ToolFailure
+from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
 MAX_ITEMS = 50   # 목록은 최대 50건 (설계서 1장 출력 한도)
 MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: true
 
@@ -40,168 +40,195 @@ MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: tru
 # 사용자 정보 (위임 컨텍스트)
 # ======================================================================
 
-def _delegated_headers(ctx: Context) -> tuple[dict[str, str], dict[str, int]] | None:
-    """검증된 AI Service 요청의 토큰 및 조직 범위를 Inventory로 전달한다."""
-    incoming = ctx.headers or {}
-    service_key = get_settings().mcp_service_key
-    supplied_key = incoming.get("x-fixops-mcp-key", "")
-    bearer = incoming.get("authorization", "")
-    organization_id = incoming.get("x-organization-id", "")
-    complex_id = incoming.get("x-complex-id", "")
-
-    if (len(service_key.encode("utf-8")) < 43
-            or not hmac.compare_digest(service_key.encode("utf-8"), supplied_key.encode("utf-8"))):
-        return None
-    if not bearer.startswith("Bearer ") or not bearer[7:].strip():
-        return None
-    try:
-        org = int(organization_id)
-        complex_value = int(complex_id) if complex_id else None
-    except (ValueError, TypeError):
-        return None
-    if org <= 0 or (complex_value is not None and complex_value <= 0):
-        return None
-
-    params = {"organizationId": org}
-    if complex_value is not None:
-        params["complexId"] = complex_value
-    # JWT 유효성·권한은 원본 Inventory/Member가 최종 검증한다.
-    return {"Authorization": bearer}, params
-
-
 # ======================================================================
 # 도구 3개 (이름·설명·입력이 그대로 AI 에게 보인다 → 설명은 프롬프트처럼 분명하게)
 # ======================================================================
 
-def get_part_stock(
-    partId: Annotated[int, Field(ge=1, description="부품 번호")],
+async def get_part_stock(
+    partId: Annotated[int, Field(strict=True, ge=1, description="부품 번호")],
     ctx: Context,
 ) -> dict[str, Any]:
     """부품 하나의 현재 재고 수량과 안전재고를 조회한다. 부품 번호를 알 때 쓴다.
 
     결과의 belowSafetyStock 이 true 면 안전재고보다 적게 남은 것이다.
     """
-    # ⏳ 원본 GET /api/inventory/parts/{partId} 는 팀장님 승인 대기 (승인되지 않으면 이 도구를 뺀다)
-    result = _call("get_part_stock", f"/inventory/parts/{partId}", params=None, ctx=ctx, response_model=PartStockResponse)
+
+    result = await _call("get_part_stock", f"/inventory/parts/{partId}", params=None, ctx=ctx, response_model=PartStockResponse)
     if not result["ok"]:
         return result
+
     p, body = result["data"], result["body"]
     item, cut = _part(p, ["sku", "name", "quantity", "unit", "safetyStock", "status"])
+
     if p["id"] != partId:
         return _error("get_part_stock", "DEPENDENCY_UNAVAILABLE", False, None)
+
     item["belowSafetyStock"] = p["quantity"] < p["safetyStock"]
     data = {"partId": p.get("id"), **item}
+
     if cut:
         data["truncated"] = True
-    return _ok(data, resource_id=f"part:{p.get('id')}", body=body)
+
+    return _ok("get_part_stock", data, resource_id=f"part:{p.get('id')}", body=body)
 
 
-def get_low_stock_parts(
-    limit: Annotated[int, Field(ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
+async def get_low_stock_parts(
+    limit: Annotated[int, Field(strict=True, ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
     *, ctx: Context,
 ) -> dict[str, Any]:
     """안전재고보다 적게 남은 부품을 수량이 적은 순서로 조회한다. 발주가 필요한 부품을 찾을 때 쓴다."""
-    result = _call("get_low_stock_parts", "/inventory/parts",
+
+    result = await _call("get_low_stock_parts", "/inventory/parts",
                    params={"lowStockOnly": "true", "size": limit, "sort": "quantity,asc"}, ctx=ctx, response_model=LowStockPageResponse)
+
     if not result["ok"]:
         return result
-    return _ok(_list(result["data"], ["sku", "name", "quantity", "safetyStock", "unit"]),
+
+    return _ok("get_low_stock_parts", _list(result["data"], ["sku", "name", "quantity", "safetyStock", "unit"]),
                resource_id="part:list", body=result["body"])
 
 
-def search_parts(
-    query: Annotated[str, Field(min_length=1, max_length=100, description="SKU 또는 부품 이름의 일부")],
-    limit: Annotated[int, Field(ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
+async def search_parts(
+    query: Annotated[str | None, Field(min_length=1, max_length=100, description="SKU 또는 부품 이름의 일부. 목록 조회 시 생략")] = None,
+    limit: Annotated[int, Field(strict=True, ge=1, le=MAX_ITEMS, description="최대 개수 (1~50)")] = 10,
     *, ctx: Context,
 ) -> dict[str, Any]:
-    """SKU 또는 이름으로 부품을 찾고 현재 수량을 함께 보여 준다. 부품 번호를 모를 때 먼저 쓴다.
+    """활성 부품 목록과 조직의 현재 재고를 조회한다.
 
-    사용 중(ACTIVE)인 부품만 찾는다.
+    전체 목록 요청에는 query를 생략하고, 특정 SKU 또는 이름 검색에는 query를 전달한다.
+    최대 limit건을 반환한다.
     """
-    # status 를 보내지 않으면 Inventory 기본값 ACTIVE (설계서: 비활성 부품은 AI 응답에 나오지 않음)
-    result = _call("search_parts", "/inventory/parts", params={"q": query, "size": limit}, ctx=ctx, response_model=PartPageResponse)
+
+    params = {"size": limit, "status": "ACTIVE"}
+    if query is not None:
+        if not query.strip():
+            return _error("search_parts", "INVALID_INPUT", False, None)
+        params["q"] = query.strip()
+
+    result = await _call(
+        "search_parts",
+        "/inventory/parts",
+        params=params,
+        ctx=ctx,
+        response_model=PartPageResponse
+    )
     if not result["ok"]:
         return result
-    return _ok(_list(result["data"], ["sku", "name", "quantity", "unit", "status"]),
-               resource_id="part:list", body=result["body"])
+
+    return _ok(
+        "search_parts",
+        _list(
+            result["data"],
+            ["sku", "name", "quantity", "unit", "status"],
+        ),
+        resource_id="part:list",
+        body=result["body"],
+    )
+
+
+# 기존 Tool 함수를 전달 받아서 응답을 Pydantic 모델로 변환 및 검증
+def _adapt_tool_result(tool):
+
+    # 기존 Tool을 감싸는 새로운 비동기 함수
+    # @wraps() : 원본 함수의 이름, 설명, 시그니처 정보 유지
+    @wraps(tool)
+    async def wrapped(*args, **kwargs):
+        result = await tool(*args, **kwargs)
+
+        if result["ok"] is True:
+            return to_mcp_result(ToolSuccess.model_validate(result))
+
+        # 응답을 Pydantic 모델로 변환 및 검증
+        return to_mcp_result(ToolFailure.model_validate(result))
+
+    return wrapped
 
 
 def register(mcp: Any) -> None:
-    """MCP 서버에 도구 3개를 올린다. server.py 에서 register(mcp) 로 부른다.
+    """
+    MCP 서버에 도구 3개를 올린다. server.py 에서 register(mcp) 로 부른다.
 
     mcp.tool() 은 함수 이름을 도구 이름으로, docstring 을 도구 설명으로, 인자 타입을 입력 규칙으로 쓴다.
     """
     for tool in (get_part_stock, get_low_stock_parts, search_parts):
-        mcp.tool()(tool)
+        mcp.tool()(_adapt_tool_result(tool))
 
 
 # ======================================================================
 # 공통: Inventory 호출과 형식 변환
 # ======================================================================
 
-# Inventory 오류 코드 → 도구 오류 (설계서 5장). retryable: 같은 요청을 잠시 뒤 다시 하면 될 수 있는가
-_ERROR_MAP: dict[int, tuple[str, bool]] = {
-    400: ("INVALID_INPUT", False),
-    401: ("UNAUTHENTICATED", False),
-    403: ("ORG_ACCESS_DENIED", False),
-    404: ("RESOURCE_NOT_FOUND", False),
-    429: ("RATE_LIMITED", True),
-    503: ("DEPENDENCY_UNAVAILABLE", True),
-}
-
-
-def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx: Context, response_model: type) -> dict[str, Any]:
+async def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx: Context, response_model: type) -> dict[str, Any]:
     """Inventory 를 부르고, 성공이면 {ok: True, data, body}, 실패면 도구 오류를 돌려준다."""
-    delegated = _delegated_headers(ctx)
+
+    delegated = delegated_headers(ctx)
+
     if delegated is None:
         return _error(tool_name, "UNAUTHENTICATED", retryable=False, trace_id=None)
+
+    with operation_span(
+        "mcp.inventory." + tool_name,
+        kind=SpanKind.SERVER,
+        incoming=ctx.headers or {},
+    ) as span:
+        result = await _call_authorized(tool_name, path, params, ctx=ctx,
+                                        response_model=response_model, delegated=delegated)
+
+        if not result["ok"]:
+            span.set_status(Status(StatusCode.ERROR))
+        return result
+
+
+async def _call_authorized(tool_name, path, params, *, ctx, response_model, delegated):
     headers, scope_params = delegated
     request_params = {**(params or {}), **scope_params}
     try:
-        res = httpx.get(
-            INVENTORY_URL + path, params=request_params, headers=headers,
-            timeout=TIMEOUT, follow_redirects=False,
-        )
-    except httpx.TimeoutException:
-        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", retryable=True, trace_id=None)
-    except httpx.HTTPError:
-        # 연결 실패 등. 내부 예외 메시지는 도구 응답에 넣지 않는다 (설계서 5장)
-        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", retryable=True, trace_id=None)
+        async with inventory_client_for_context(ctx) as client:
+            body = await get_with_retry(
+                FixOpsHTTPClient(client), path, params=request_params, headers=headers,
+            )
 
-    body = _json(res)
-    if res.status_code == 200 and body.get("success") is True:
+    except httpx.HTTPError as exc:
         try:
-            data = response_model.model_validate(body.get("data")).model_dump()
-        except ValidationError:
+            return map_http_error(
+                exc=exc, tool_name=tool_name, trace_id=str(uuid.uuid4()),
+            ).model_dump(by_alias=True)
+        except (ValueError, TypeError):
             return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
-        return {"ok": True, "data": data, "body": body}
 
-    code, retryable = _ERROR_MAP.get(res.status_code, ("DEPENDENCY_UNAVAILABLE", res.status_code >= 500))
-    return _error(tool_name, code, retryable=retryable, trace_id=body.get("traceId"))
+    except ValueError:
+        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+
+    if not isinstance(body, dict) or body.get("success") is not True:
+        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+
+    try:
+        data = response_model.model_validate(body.get("data")).model_dump()
+    except ValidationError:
+        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+
+    return {"ok": True, "data": data, "body": body}
 
 
-def _ok(data: dict[str, Any], resource_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """성공 봉투. checkedAt 은 Inventory 가 응답을 만든 시각 (설계서 1장)."""
-    return {
-        "ok": True,
-        "data": data,
-        "meta": {
+def _ok(tool_name: str, data: dict[str, Any], resource_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    return build_tool_success(
+        tool_name=tool_name,
+        data={
+            **data,
             "sourceService": "inventory",
             "resourceId": resource_id,
             "checkedAt": body.get("timestamp") or _now(),
-            "visibility": "ORG",   # 호출자 조직 안에서만 보이는 자료
+            "visibility": "organization",
         },
-    }
+        trace_id=str(uuid.uuid4()),
+    ).model_dump(by_alias=True)
 
 
 def _error(tool_name: str, code: str, retryable: bool, trace_id: str | None) -> dict[str, Any]:
-    """오류 봉투 (docs/05 7장). 원인 메시지·스택은 넣지 않고 코드와 재시도 여부만."""
-    return {
-        "ok": False,
-        "error": {"code": code, "retryable": retryable},
-        "toolName": tool_name,
-        "traceId": trace_id or str(uuid.uuid4()),
-    }
+    return build_tool_failure(
+        tool_name=tool_name, code=code, retryable=retryable,
+        trace_id=trace_id or str(uuid.uuid4()),
+    ).model_dump(by_alias=True)
 
 
 def _list(page: dict[str, Any], fields: list[str]) -> dict[str, Any]:
@@ -225,14 +252,6 @@ def _part(p: dict[str, Any], fields: list[str]) -> tuple[dict[str, Any], bool]:
             v, cut = v[:MAX_TEXT], True
         out[f] = v
     return out, cut
-
-
-def _json(res: httpx.Response) -> dict[str, Any]:
-    try:
-        body = res.json()
-        return body if isinstance(body, dict) else {}
-    except ValueError:
-        return {}
 
 
 def _now() -> str:
