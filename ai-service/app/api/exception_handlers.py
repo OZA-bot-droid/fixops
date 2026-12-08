@@ -21,7 +21,10 @@ def build_error_response(
 ) -> JSONResponse:
 
     response = ErrorResponse(
-        error=ErrorDetail(code=code, message=message),
+        error=ErrorDetail(
+            code=code,
+            message=message,
+        ),
         # 현재 UTC 시간 생성
         timestamp=datetime.now(UTC),
         # 임시 오류 추적용 랜덤 UUID 생성
@@ -157,14 +160,7 @@ async def unexpected_exception_handler(
 ) -> JSONResponse:
     """처리하지 못한 서버 오류를 안전한 응답으로 변환."""
 
-    logger.error(
-        "[AI API] Unhandled exception",
-        exc_info=(
-            type(exc),
-            exc,
-            exc.__traceback__,
-        ),
-    )
+    logger.error("[AI API] Unhandled exception: error_type=%s", type(exc).__name__)
 
     response = build_error_response(
         code="INTERNAL_ERROR",

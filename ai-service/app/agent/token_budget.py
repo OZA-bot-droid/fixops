@@ -34,6 +34,7 @@ def estimate_input_tokens(messages, tools, system_message, model_name):
     for tool in tools:
         if isinstance(tool, dict):
             schema = tool
+
         else:
             schema = {
                 "name": tool.name,
@@ -43,6 +44,7 @@ def estimate_input_tokens(messages, tools, system_message, model_name):
                     else tool.tool_call_schema
             }
         total += count(schema) + 8
+
     return total
 
 

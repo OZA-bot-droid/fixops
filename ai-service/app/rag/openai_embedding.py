@@ -1,8 +1,16 @@
 import math
 
 from langchain_openai import OpenAIEmbeddings
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    RateLimitError,
+)
 
+from app.core.exceptions import AIProviderUnavailableError
 from app.core.config import get_settings
+from app.integrations.privacy import minimize_text
 
 
 class OpenAIEmbeddingModel:
@@ -12,46 +20,54 @@ class OpenAIEmbeddingModel:
         client: OpenAIEmbeddings,
         dimensions: int,
     ) -> None:
+
         if dimensions <= 0:
-            raise ValueError(
-                "Embedding dimensions must be positive"
-            )
+            raise ValueError("Embedding dimensions must be positive")
 
         self.client = client
         self.dimensions = dimensions
+
+    @property
+    def model_name(self) -> str:
+        return self.client.model
 
     def _validate(
         self,
         vector: list[float],
     ) -> list[float]:
+
         if len(vector) != self.dimensions:
-            raise ValueError(
-                "Unexpected embedding dimensions"
-            )
+            raise ValueError("Unexpected embedding dimensions")
 
         if not all(
             math.isfinite(value)
             for value in vector
         ):
-            raise ValueError(
-                "Embedding contains invalid values"
-            )
+            raise ValueError("Embedding contains invalid values")
 
         if not any(value != 0 for value in vector):
-            raise ValueError(
-                "Zero embedding is not supported"
-            )
+            raise ValueError("Zero embedding is not supported")
 
         return vector
 
     def embed_query(
-        self,
-        text: str,
+            self,
+            text: str,
     ) -> list[float]:
         if not text.strip():
             raise ValueError("Query must not be empty")
 
-        vector = self.client.embed_query(text)
+        try:
+            vector = self.client.embed_query(minimize_text(text))
+        except (
+                APIConnectionError,
+                APITimeoutError,
+                InternalServerError,
+                RateLimitError,
+        ) as exc:
+            raise AIProviderUnavailableError(
+                "Embedding provider unavailable"
+            ) from exc
 
         return self._validate(vector)
 
@@ -67,12 +83,18 @@ class OpenAIEmbeddingModel:
                 "Document text must not be empty"
             )
 
-        vectors = self.client.embed_documents(texts)
+        try:
+            vectors = self.client.embed_documents([minimize_text(text) for text in texts])
+        except (
+                APIConnectionError,
+                APITimeoutError,
+                InternalServerError,
+                RateLimitError,
+        ) as exc:
+            raise AIProviderUnavailableError("Embedding provider unavailable") from exc
 
         if len(vectors) != len(texts):
-            raise ValueError(
-                "Embedding count mismatch"
-            )
+            raise ValueError("Embedding count mismatch")
 
         return [
             self._validate(vector)

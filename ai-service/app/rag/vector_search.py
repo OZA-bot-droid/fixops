@@ -7,8 +7,8 @@ from typing import Protocol
 from app.rag.document_models import DocumentChunk
 
 
-# 임베딩 모델의 인터페이스 정의
 class EmbeddingModel(Protocol):
+    """임베딩 모델의 인터페이스 정의 class"""
 
     # 구조적 타이핑(Structural Typing) : 클래스가 어떤 클래스를 상속했는지가 아니라, 필요한 메서드와 속성을 가지고 있는지를 기준으로 타입 호환성을 판단하는 방식
     # 메서드명, 파라미터의 개수와 이름 및 호출 방식등이 호환되어야 함, 파라미터와 반환 타입이 호환되어야 함
@@ -19,34 +19,35 @@ class EmbeddingModel(Protocol):
     # Protocol에서 ...은 메서드의 구현을 작성하지 않았음을 나타내는 관례
     def embed_query(self, text: str) -> list[float]: ...
 
-    def embed_documents(
-        self,
-        texts: list[str],
-    ) -> list[list[float]]: ...
+    @property
+    def model_name(self) -> str: ...
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+
 
 
 # @dataclass : 데이터를 담는 클래스를 편리하게 정의하도록 도와주는 Python 기능, __init__() 등을 자동 생성
-# Chunk와 임베딩을 묶어서 보관
 @dataclass
 class IndexedChunk:
+    """Chunk와 임베딩을 묶어서 보관하는 class"""
     # 원본 문서 Chunk 객체
     chunk: DocumentChunk
     # 해당 Chunk의 임베딩 벡터
     embedding: list[float]
 
 
-# 문서 Chunk와 유사도 점수를 묶는 데이터 클래스
 @dataclass
 class SearchResult:
+    """문서 Chunk와 유사도 점수를 묶는 데이터 class"""
     chunk: DocumentChunk
     score: float
 
 
-# 두 벡터의 코사인 유사도 계산
 def cosine_similarity(
     vector_a: list[float],
     vector_b: list[float],
 ) -> float:
+    """두 벡터의 코사인 유사도 계산 함수"""
 
     # 벡터 검증
     # 벡터 존재 여부와 차원이 같은지 확인
@@ -86,11 +87,12 @@ def cosine_similarity(
     return dot_product / (magnitude_a * magnitude_b)
 
 
-# Chunk를 임베딩으로 변환하고 Python 메모리에서 관리할 목록을 만드는 역할
 def build_vector_index(
     chunks: list[DocumentChunk],
     embedding_model: EmbeddingModel,
 ) -> list[IndexedChunk]:
+    """Chunk를 임베딩으로 변환하고 Python 메모리에서 관리할 목록을 만드는 함수"""
+
     if not chunks:
         return []
 
@@ -117,7 +119,6 @@ def build_vector_index(
     return indexed_chunks
 
 
-# 유사도가 높은 결과를 반환
 # *은 뒤부터는 키워드 인수로 전달해야 한다는 의미
 def search_similar_chunks(
     *,
@@ -127,6 +128,8 @@ def search_similar_chunks(
     # 가장 유사한 결과 3 개를 반환한다는 의미
     top_k: int = 3,
 ) -> list[SearchResult]:
+    """유사도가 높은 결과를 반환 함수"""
+
     if isinstance(top_k, bool) or top_k <= 0:
         raise ValueError("top_k must be positive")
 

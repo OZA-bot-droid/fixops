@@ -1,32 +1,59 @@
 """문서 업로드 및 목록 조회의 처리 흐름"""
+from hashlib import sha256
 import psycopg
 
 from app.db.connection import connect_database
 from app.db.repositories import document_repository as repo
 from app.rag.ingestion_pipeline import RagIngestionPipeline
 from app.rag.openai_embedding import get_embedding_model
-from app.rag.pgvector_store import PgVectorStore, serialize_vector
+from app.rag.pgvector_store import PgVectorStore
 
 
-class DocumentReindexConflict(Exception):
-    """재색인 도중 원본 Chunk 또는 문서 상태가 변경됨."""
+class DuplicateDocumentError(Exception):
+    """동일한 범위에 같은 원본 PDF가 이미 등록되어 있음."""
+
 
 def save_pdf_document(
     *,
-    pdf_bytes: bytes,       # 업로드된 pdf 원본
-    filename: str,          # pdf 파일명
-    organization_id: int,   # 소속 조직 범위
-    complex_id: int | None, # 문서가 속한 id
-    member_id: int,         # 업로드 사용자, Grant 대상
+    pdf_bytes: bytes,
+    filename: str,
+    organization_id: int,
+    complex_id: int | None,
+    member_id: int,
     visibility: str = "RESTRICTED",
 ) -> dict:
-    """PDF 준비와 DB 저장을 분리"""
+    """PDF 중복 검사, 준비 및 DB 저장을 분리한다."""
 
-    # 1. 문서 ID 생성: 짧은 DB 연결
+    # 1. PDF 원본의 SHA-256 해시 생성
+    content_hash = sha256(pdf_bytes).hexdigest()
+
+    # 2. 중복 문서 사전 검사 및 문서 ID 생성
     with connect_database() as connection:
+        duplicate = connection.execute(
+            """
+            SELECT 1
+            FROM rag_documents
+            WHERE organization_id = %s
+              AND complex_id IS NOT DISTINCT FROM %s
+              AND content_hash = %s
+              AND is_active = TRUE
+            LIMIT 1
+            """,
+            (
+                organization_id,
+                complex_id,
+                content_hash,
+            ),
+        ).fetchone()
+
+        if duplicate is not None:
+            raise DuplicateDocumentError("PDF already uploaded in this scope")
+
         row = connection.execute(
             """
-            SELECT nextval(pg_get_serial_sequence('rag_documents', 'id'))
+            SELECT nextval(
+                pg_get_serial_sequence('rag_documents', 'id')
+            )
             """
         ).fetchone()
 
@@ -35,7 +62,7 @@ def save_pdf_document(
 
         document_id = row[0]
 
-    # 2. PDF 추출 및 Embedding: DB 연결 없음
+    # 3. PDF 추출 및 Embedding: DB 연결 없음
     embedding_model = get_embedding_model()
 
     preparation_pipeline = RagIngestionPipeline(
@@ -51,26 +78,64 @@ def save_pdf_document(
         visibility=visibility,
     )
 
-    # 3. 색인 저장과 Grant 부여: 하나의 트랜잭션
-    with connect_database() as connection:
-        store = PgVectorStore(connection)
+    # 4. 문서, Chunk, 메타데이터, Grant를 원자적으로 저장
+    try:
+        with connect_database() as connection:
+            store = PgVectorStore(connection)
 
-        persistence_pipeline = RagIngestionPipeline(
-            store=store,
-            embedding_model=embedding_model,
-        )
+            persistence_pipeline = RagIngestionPipeline(
+                store=store,
+                embedding_model=embedding_model,
+            )
 
-        result = persistence_pipeline.persist(prepared)
+            result = persistence_pipeline.persist(prepared)
 
-        store.grant_document_access(
-            document_id=result.document_id,
-            member_id=member_id,
-        )
+            cursor = connection.execute(
+                """
+                UPDATE rag_documents
+                SET content_hash = %s,
+                    page_count = %s,
+                    text_page_count = %s,
+                    created_at = statement_timestamp(),
+                    updated_at = statement_timestamp(),
+                    indexed_at = statement_timestamp()
+                WHERE id = %s
+                  AND organization_id = %s
+                  AND complex_id IS NOT DISTINCT FROM %s
+                  AND is_active = TRUE
+                """,
+                (
+                    content_hash,
+                    result.page_count,
+                    result.text_page_count,
+                    document_id,
+                    organization_id,
+                    complex_id,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise RuntimeError("Document metadata update failed")
+
+            store.grant_document_access(
+                document_id=result.document_id,
+                member_id=member_id,
+            )
+
+    except psycopg.errors.UniqueViolation as exc:
+        if (
+            exc.diag.constraint_name
+            == "uq_rag_documents_active_content"
+        ):
+            raise DuplicateDocumentError("PDF already uploaded in this scope") from exc
+
+        raise
 
     return {
         "document_id": result.document_id,
         "filename": filename,
         "page_count": result.page_count,
+        "text_page_count": result.text_page_count,
         "chunk_count": result.chunk_count,
         "embedding_dimension": result.embedding_dimension,
     }
@@ -83,6 +148,7 @@ def list_documents(
     complex_id: int | None,
     member_id: int,
     limit: int | None = None,
+    cursor: int | None = None,
 ) -> list[dict]:
 
     params = {
@@ -93,6 +159,8 @@ def list_documents(
 
     if limit is not None:
         params["limit"] = limit
+    if cursor is not None:
+        params["cursor"] = cursor
 
     return repo.list_accessible_documents(
         connection,
@@ -110,7 +178,7 @@ def deactivate_pdf_document(
     """권한이 확인된 문서만 비활성화한다."""
 
     with connect_database() as connection:
-        # 1. 문서 범위·Grant 검증 및 행 잠금
+        # 1. 문서 범위 및 활성 상태 검증, 행 잠금
         manageable = repo.lock_manageable_document(
             connection,
             document_id=document_id,
@@ -134,6 +202,16 @@ def deactivate_pdf_document(
         if updated != 1:
             raise RuntimeError("Document state changed during deactivation")
 
+        connection.execute(
+            """
+            UPDATE rag_documents
+            SET deleted_at = statement_timestamp(),
+                updated_at = statement_timestamp()
+            WHERE id = %s
+            """,
+            (document_id,),
+        )
+
     return True
 
 
@@ -147,15 +225,8 @@ def revoke_pdf_document_grant(
 ) -> bool:
     """관리자가 대상 회원의 문서 접근권한을 회수한다."""
 
-    # 자기 자신의 Grant를 회수하면
-    # 문서 관리권까지 잃을 수 있으므로 제한
-    if actor_member_id == target_member_id:
-        raise ValueError(
-            "Cannot revoke your own document grant"
-        )
-
     with connect_database() as connection:
-        # 1. 문서 범위 및 관리자의 Grant 확인
+        # 1. 문서 범위 및 활성 상태 검증
         # FOR UPDATE로 문서 행 잠금
         manageable = repo.lock_manageable_document(
             connection,
@@ -176,103 +247,6 @@ def revoke_pdf_document_grant(
         )
 
 
-def reindex_pdf_document(
-    *,
-    document_id: int,
-    organization_id: int,
-    complex_id: int | None,
-    member_id: int,
-) -> dict | None:
-    """저장된 Chunk의 Embedding을 새로 생성한다."""
-
-    params = {
-        "document_id": document_id,
-        "organization_id": organization_id,
-        "complex_id": complex_id,
-        "member_id": member_id,
-    }
-
-    # 1. 짧은 DB 연결로 현재 Chunk 읽기
-    with connect_database() as connection:
-        original = repo.list_reindexable_chunks(
-            connection,
-            **params,
-        )
-
-    if not original:
-        return None
-
-    # 2. 외부 Embedding 생성 중에는 DB 연결을 점유하지 않음
-    embedding_model = get_embedding_model()
-    texts = [content for _, content in original]
-    vectors = embedding_model.embed_documents(texts)
-
-    if len(vectors) != len(original):
-        raise ValueError("Embedding count mismatch")
-
-    # 벡터 전체를 검증한 다음 DB 변경 시작
-    serialized_vectors = [
-        serialize_vector(vector)
-        for vector in vectors
-    ]
-
-    dimension = len(vectors[0])
-
-    if any(len(vector) != dimension for vector in vectors):
-        raise ValueError("Inconsistent embedding dimensions")
-
-    # 3. DB에서 문서 권한과 Chunk 상태 재검증
-    with connect_database() as connection, connection.transaction():
-        manageable = repo.lock_manageable_document(
-            connection,
-            **params,
-        )
-
-        if not manageable:
-            return None
-
-        current = repo.list_reindexable_chunks(
-            connection,
-            **params,
-        )
-
-        if current != original:
-            raise DocumentReindexConflict("Document chunks changed during reindex")
-
-        # 4. 같은 트랜잭션에서 모든 Embedding 갱신
-        for (chunk_id, _), vector in zip(
-            original,
-            serialized_vectors,
-            strict=True,
-        ):
-            cursor = connection.execute(
-                """
-                UPDATE rag_chunks
-                SET embedding = %s::vector
-                WHERE id = %s
-                  AND document_id = %s
-                  AND organization_id = %s
-                  AND complex_id IS NOT DISTINCT FROM %s
-                """,
-                (
-                    vector,
-                    chunk_id,
-                    document_id,
-                    organization_id,
-                    complex_id,
-                ),
-            )
-
-            if cursor.rowcount != 1:
-                raise DocumentReindexConflict("Document chunks changed during reindex")
-
-    return {
-        "document_id": document_id,
-        "chunk_count": len(original),
-        "embedding_dimension": dimension,
-    }
-
-
 def update_pdf_document_visibility(
     *,
     document_id: int,
@@ -289,7 +263,8 @@ def update_pdf_document_visibility(
         row = connection.execute(
             """
             UPDATE rag_documents
-            SET visibility = %s
+            SET visibility = %s,
+                updated_at = clock_timestamp()
             WHERE id = %s
               AND organization_id = %s
               AND complex_id IS NOT DISTINCT FROM %s

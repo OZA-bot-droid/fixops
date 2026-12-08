@@ -1,8 +1,4 @@
-"""SSE transport for existing saved and ACL-sanitized conversation responses.
-
-This intentionally streams only AFTER run_chat, persistence, and final ACL masking.
-It does not expose unverified LLM tokens or tool output.
-"""
+"""SSE transport with live agent events and authoritative persisted completion."""
 import asyncio
 import anyio
 import json
@@ -12,6 +8,7 @@ from collections.abc import AsyncIterator
 from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException
 
+from app.schemas.success import build_success_response
 from app.core.exceptions import AIProviderUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -66,17 +63,25 @@ async def stream_agent_response(execute) -> AsyncIterator[str]:
     emitted = False
 
     async def on_event(name, data):
+
         nonlocal emitted
         if name == "delta":
             emitted = True
+
         await queue.put((name, data))
 
     async def produce():
         try:
             result = await execute(on_event)
             if not emitted:
-                await queue.put(("delta", {"text": result["assistant_message"]["content"]}))
-            await queue.put(("done", {"result": result}))
+                await queue.put((
+                    "delta",
+                    {"text": result["assistant_message"]["content"]}
+                ))
+            await queue.put((
+                "done",
+                build_success_response(result).model_dump(mode="json")
+            ))
 
         except asyncio.CancelledError:
             raise
@@ -87,12 +92,13 @@ async def stream_agent_response(execute) -> AsyncIterator[str]:
                     exc.status_code,
                 )
             else:
-                logger.exception("Conversation SSE execution failed")
+                logger.error("Conversation SSE execution failed: error_type=%s", type(exc).__name__)
 
             await queue.put(("error", classify_stream_error(exc)))
 
     yield event("status", {"stage": "generating"})
     task = asyncio.create_task(produce())
+
     try:
         while True:
             try:
@@ -111,8 +117,8 @@ async def stream_agent_response(execute) -> AsyncIterator[str]:
 
 
 async def stream_saved_response(execute) -> AsyncIterator[str]:
-    # Compatibility for callers using the saved-response interface.
     async def run(_on_event):
         return await execute()
+
     async for item in stream_agent_response(run):
         yield item

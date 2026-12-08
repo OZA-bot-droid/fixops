@@ -6,7 +6,6 @@ from fastapi import (
     Header,
     HTTPException,
     Security,
-    status,
 )
 from fastapi.security import (
     HTTPAuthorizationCredentials,
@@ -38,7 +37,7 @@ def require_verified_user(
     # 1. Bearer Token 검사
     if credentials is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Authentication required",
         )
 
@@ -49,13 +48,13 @@ def require_verified_user(
 
     except jwt.InvalidTokenError as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Invalid access token",
         ) from exc
 
     except JWTConfigurationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=503,
             detail="Authentication service unavailable",
         ) from exc
 
@@ -71,7 +70,7 @@ def require_verified_user(
 
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Invalid user identity",
         ) from exc
 
@@ -79,7 +78,7 @@ def require_verified_user(
     # 4. 선택한 조직 검증
     if organization_id is None or organization_id <= 0:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=400,
             detail="Organization selection required",
         )
 
@@ -90,7 +89,7 @@ def require_verified_user(
 
     if not isinstance(memberships, list):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Invalid memberships",
         )
 
@@ -119,7 +118,7 @@ def require_verified_user(
             or role not in ALLOWED_ROLES
         ):
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
+                status_code=403,
                 detail="Organization access denied",
             )
 
@@ -133,7 +132,7 @@ def require_verified_user(
 
     # 6. 선택한 조직의 소속이 없으면 거부
     raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
+        status_code=403,
         detail="Organization access denied",
     )
 
@@ -145,7 +144,7 @@ def get_verified_access_token(
 ) -> str:
     if credentials is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
             detail="Authentication required"
         )
 

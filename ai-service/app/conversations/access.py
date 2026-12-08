@@ -1,14 +1,35 @@
 """대화 이력에 포함된 RAG 문서의 현재 접근권한 검증."""
 
 import psycopg
+from pydantic import ValidationError
+from app.schemas.mcp_source import McpSource
 
 # Internal capability marker; real document IDs are strictly positive.
 _DOCUMENT_LISTING_ADMIN = -1
+_INVENTORY_STAFF = -2
+_DOCUMENT_LISTING_STAFF = -3
 
 REVOKED_MESSAGE = (
-    "이 답변에 사용된 문서의 접근권한이 "
+    "이 답변에 사용된 정보의 접근권한이 "
     "변경되어 내용을 표시할 수 없습니다."
 )
+
+
+def _valid_dependencies(source: dict) -> bool:
+    ids = source.get("ids")
+    return (
+        isinstance(ids, list)
+        and bool(ids)
+        and all(type(i) is int and (i > 0 or i in (-1, -2, -3)) for i in ids)
+    )
+
+
+def inherited_access_dependencies(sources: list[dict]) -> list[dict]:
+    """Compact already ACL-validated history into internal capability dependencies."""
+    ids = referenced_document_ids([{"role": "assistant", "sources": sources}])
+    if not message_is_accessible({"role": "assistant", "sources": sources}, ids):
+        raise ValueError("Invalid inherited access dependencies")
+    return [{"kind": "access_dependencies", "ids": sorted(ids)}] if ids else []
 
 
 def referenced_document_ids(messages: list[dict]) -> set[int]:
@@ -29,8 +50,17 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if not isinstance(source, dict):
                 continue
 
+            if source.get("kind") == "access_dependencies":
+                if _valid_dependencies(source):
+                    ids.update(source["ids"])
+                continue
+
+            if source.get("kind") == "mcp":
+                ids.add(_INVENTORY_STAFF)
+                continue
+
             if source.get("kind") == "document_listing":
-                ids.add(_DOCUMENT_LISTING_ADMIN)
+                ids.add(_DOCUMENT_LISTING_STAFF if source.get("listing_role") == "TECHNICIAN" else _DOCUMENT_LISTING_ADMIN)
                 dependencies = source.get("document_ids")
                 if isinstance(dependencies, list):
                     ids.update(i for i in dependencies if type(i) is int and i > 0)
@@ -63,6 +93,10 @@ def get_allowed_document_ids(
     capabilities = ({_DOCUMENT_LISTING_ADMIN}
                     if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
                     else set())
+    if role in ("ADMIN", "TECHNICIAN") and _INVENTORY_STAFF in document_ids:
+        capabilities.add(_INVENTORY_STAFF)
+    if role in ("ADMIN", "TECHNICIAN") and _DOCUMENT_LISTING_STAFF in document_ids:
+        capabilities.add(_DOCUMENT_LISTING_STAFF)
     document_ids = {i for i in document_ids if i > 0}
     if not document_ids:
         return capabilities
@@ -124,10 +158,25 @@ def message_is_accessible(
         if not isinstance(source, dict):
             return False
 
+        if source.get("kind") == "access_dependencies":
+            if not _valid_dependencies(source) or not set(source["ids"]).issubset(allowed_ids):
+                return False
+            continue
+
+        if source.get("kind") == "mcp":
+            if _INVENTORY_STAFF not in allowed_ids:
+                return False
+            try:
+                McpSource.model_validate(source)
+            except ValidationError:
+                return False
+            continue
+
         if source.get("kind") == "document_listing":
             dependencies = source.get("document_ids")
             if (
-                _DOCUMENT_LISTING_ADMIN not in allowed_ids
+                source.get("listing_role", "ADMIN") not in ("ADMIN", "TECHNICIAN")
+                or (_DOCUMENT_LISTING_STAFF if source.get("listing_role") == "TECHNICIAN" else _DOCUMENT_LISTING_ADMIN) not in allowed_ids
                 or not isinstance(dependencies, list)
                 or any(type(i) is not int or i <= 0 or i not in allowed_ids
                        for i in dependencies)
@@ -203,7 +252,7 @@ def mask_inaccessible_messages(
         else:
             # Internal access metadata must not reach the public RagSource schema.
             item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") != "document_listing"]
+                               if source.get("kind") not in ("document_listing", "access_dependencies")]
 
         result.append(item)
 

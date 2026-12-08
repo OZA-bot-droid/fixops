@@ -7,6 +7,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
+from app.schemas.success import SuccessResponse, build_success_response
 from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
@@ -61,14 +62,13 @@ def require_owned_conversation(
     return conversation
 
 
-# Member Service에 현재 활성 권한을 확인
 async def require_chat_scope(
     *,
     user: VerifiedUserContext,
     access_token: str,
     complex_id: int | None,
 ) -> None:
-    """역할에 따라 AI 채팅 접근권한을 검증"""
+    """Member Service에 현재 활성 권한을 확인 및 역할에 따라 AI 채팅 접근권한을 검증"""
 
     if user.role == "USER":
         # require_verified_user()에서 JWT와 조직 Membership 검증
@@ -89,9 +89,24 @@ async def require_chat_scope(
     )
 
 
+def load_owned_conversation(
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+) -> dict | None:
+    with connect_database() as connection:
+        return repo.get_conversation(
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
+        )
+
+
 @router.post(
     "/start",
-    response_model=ConversationStartResponse,
+    response_model=SuccessResponse[ConversationStartResponse],
     status_code=201,
 )
 async def start_conversation(
@@ -108,17 +123,19 @@ async def start_conversation(
     )
 
     # 2. 권한 확인 후 최초 메시지 처리
-    return await start_conversation_message(
+    result = await start_conversation_message(
         body=body,
         user=user,
         access_token=access_token,
         request_key=idempotency_key,
     )
 
+    return build_success_response(result)
+
 
 @router.post(
     "",
-    response_model=ConversationResponse,
+    response_model=SuccessResponse[ConversationResponse],
     status_code=201,
 )
 async def create_conversation(
@@ -143,12 +160,13 @@ async def create_conversation(
                 title=body.title,
             )
 
-    return await run_in_threadpool(create)
+    result = await run_in_threadpool(create)
+    return build_success_response(result)
 
 
 @router.get(
     "",
-    response_model=list[ConversationResponse],
+    response_model=SuccessResponse[list[ConversationResponse]],
 )
 async def list_conversations(
     complex_id: int | None = Query(default=None, gt=0),
@@ -170,12 +188,13 @@ async def list_conversations(
                 complex_id=complex_id,
             )
 
-    return await run_in_threadpool(fetch)
+    result = await run_in_threadpool(fetch)
+    return build_success_response(result)
 
 
 @router.get(
     "/{conversation_id}",
-    response_model=ConversationDetail,
+    response_model=SuccessResponse[ConversationDetail],
 )
 async def get_conversation_detail(
     conversation_id: UUID,
@@ -245,12 +264,13 @@ async def get_conversation_detail(
                 "messages": safe_messages,
             }
 
-    return await run_in_threadpool(fetch_detail)
+    result = await run_in_threadpool(fetch_detail)
+    return build_success_response(result)
 
 
 @router.patch(
     "/{conversation_id}",
-    response_model=ConversationResponse,
+    response_model=SuccessResponse[ConversationResponse],
 )
 async def rename_conversation(
     conversation_id: UUID,
@@ -293,13 +313,15 @@ async def rename_conversation(
                     detail="Conversation scope changed",
                 )
 
-            return repo.rename_conversation(
+            result = repo.rename_conversation(
                 connection,
                 conversation_id=conversation_id,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
                 title=body.title,
             )
+
+            return result
 
     updated = await run_in_threadpool(rename)
 
@@ -309,7 +331,7 @@ async def rename_conversation(
             detail="Conversation not found",
         )
 
-    return updated
+    return build_success_response(updated)
 
 
 @router.delete(
@@ -374,7 +396,7 @@ async def delete_conversation(
 
 @router.post(
     "/{conversation_id}/messages",
-    response_model=SendMessageResponse,
+    response_model=SuccessResponse[SendMessageResponse],
     status_code=201,
 )
 async def send_message(
@@ -404,13 +426,15 @@ async def send_message(
         complex_id=conversation["complex_id"],
     )
 
-    return await send_conversation_message(
+    result = await send_conversation_message(
         conversation_id=conversation_id,
         body=body,
         user=user,
         access_token=access_token,
         request_key=idempotency_key,
     )
+
+    return build_success_response(result)
 
 
 @router.post("/start/stream")
@@ -473,18 +497,3 @@ async def send_message_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
-
-
-def load_owned_conversation(
-    *,
-    conversation_id: UUID,
-    member_id: int,
-    organization_id: int,
-) -> dict | None:
-    with connect_database() as connection:
-        return repo.get_conversation(
-            connection,
-            conversation_id=conversation_id,
-            member_id=member_id,
-            organization_id=organization_id,
-        )

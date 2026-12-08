@@ -2,6 +2,8 @@
 import psycopg
 from psycopg.rows import dict_row
 
+from app.core.validation import validate_complex_id, validate_positive_ids
+
 
 def list_accessible_documents(
     connection: psycopg.Connection,
@@ -10,23 +12,17 @@ def list_accessible_documents(
     complex_id: int | None,
     member_id: int,
     limit: int | None = None,
+    cursor: int | None = None,
 ) -> list[dict]:
     """검증된 ADMIN의 조직·단지 범위에 속한 활성 문서 조회."""
 
-    if any(
-        isinstance(value, bool)
-        or not isinstance(value, int)
-        or value <= 0
-        for value in (organization_id, member_id)
-    ):
-        raise ValueError("Invalid document scope")
+    validate_positive_ids(
+        organization_id,
+        member_id,
+        message="Invalid document scope",
+    )
 
-    if complex_id is not None and (
-        isinstance(complex_id, bool)
-        or not isinstance(complex_id, int)
-        or complex_id <= 0
-    ):
-        raise ValueError("Invalid complex scope")
+    validate_complex_id(complex_id)
 
     if limit is not None and (
         isinstance(limit, bool)
@@ -34,6 +30,9 @@ def list_accessible_documents(
         or not 1 <= limit <= 101
     ):
         raise ValueError("Invalid document list limit")
+
+    if cursor is not None and (type(cursor) is not int or cursor <= 0):
+        raise ValueError("Invalid document cursor")
 
     query = """
         SELECT
@@ -48,6 +47,10 @@ def list_accessible_documents(
     """
 
     params = [organization_id, complex_id]
+
+    if cursor is not None:
+        query = query.replace("ORDER BY d.id DESC", "AND d.id < %s ORDER BY d.id DESC")
+        params.append(cursor)
 
     if limit is not None:
         query += " LIMIT %s"
@@ -196,52 +199,3 @@ def revoke_document_grant(
     )
 
     return cursor.rowcount == 1
-
-
-def list_reindexable_chunks(
-    connection: psycopg.Connection,
-    *,
-    document_id: int,
-    organization_id: int,
-    complex_id: int | None,
-    member_id: int,
-) -> list[tuple[int, str]]:
-    """권한이 확인된 활성 문서의 Chunk 목록을 조회한다."""
-
-    if any(
-        isinstance(v, bool)
-        or not isinstance(v, int)
-        or v <= 0
-        for v in (document_id, organization_id, member_id)
-    ):
-        raise ValueError("Invalid document scope")
-
-    if complex_id is not None and (
-        isinstance(complex_id, bool)
-        or not isinstance(complex_id, int)
-        or complex_id <= 0
-    ):
-        raise ValueError("Invalid complex scope")
-
-    rows = connection.execute(
-        """
-        SELECT c.id, c.content
-        FROM rag_chunks AS c
-        JOIN rag_documents AS d
-          ON d.id = c.document_id
-        WHERE d.id = %s
-          AND d.organization_id = %s
-          AND d.complex_id IS NOT DISTINCT FROM %s
-          AND d.is_active = TRUE
-          AND c.organization_id = d.organization_id
-          AND c.complex_id IS NOT DISTINCT FROM d.complex_id
-        ORDER BY c.id
-        """,
-        (
-            document_id,
-            organization_id,
-            complex_id,
-        ),
-    ).fetchall()
-
-    return [(row[0], row[1]) for row in rows]
