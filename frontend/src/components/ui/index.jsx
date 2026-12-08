@@ -39,7 +39,7 @@ export function Field({
 }) {
   const internalId = useId();
   const id = givenId || internalId;
-  const classes = `fixops-field-control h-[46px] w-full rounded-[9px] border bg-white px-4 text-[13px] text-fixops-text outline-none transition placeholder:text-fixops-muted focus:border-fixops-primary focus:ring-2 focus:ring-blue-100 ${error ? "border-fixops-danger" : "border-fixops-border"} ${className}`;
+  const classes = `fixops-field-control fixops-input-control h-[46px] w-full px-4 text-[13px] placeholder:text-fixops-muted ${className}`;
   // fixops-v61: keep validation semantics consistent across native fields.
   const invalid = !!error || props["aria-invalid"] === true || props["aria-invalid"] === "true";
   const describedBy =
