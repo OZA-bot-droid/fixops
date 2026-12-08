@@ -1,4 +1,4 @@
-"""AI Agent가 사용하는 PDF 문서 도구."""
+"""AI Agent가 사용하는 PDF 문서 도구"""
 import json
 import logging
 
@@ -12,6 +12,8 @@ from app.api.dependencies.authorization import authorize_document_access
 from app.core.config import get_settings
 from app.db.connection import connect_database
 from app.documents.service import list_documents as get_accessible_documents
+from app.db.repositories.document_repository import list_searchable_documents
+from app.db.repositories.document_summary_repository import fetch_summary_excerpts
 from app.rag.retriever import retrieve_member_evidence
 from app.rag.evidence_context import build_evidence_context
 from app.schemas.auth import VerifiedUserContext
@@ -68,9 +70,7 @@ def create_document_tools(
             )
 
         except psycopg.Error as exc:
-            logger.exception(
-                "[RAG TOOL] Database search failed"
-            )
+            logger.error("[RAG TOOL] Database search failed: error_type=%s", type(exc).__name__)
 
             raise HTTPException(
                 status_code=503,
@@ -78,13 +78,11 @@ def create_document_tools(
             ) from exc
 
         except (
-                APIConnectionError,
-                APITimeoutError,
-                InternalServerError,
+            APIConnectionError,
+            APITimeoutError,
+            InternalServerError,
         ) as exc:
-            logger.exception(
-                "[RAG TOOL] Embedding provider failed"
-            )
+            logger.error("[RAG TOOL] Embedding provider failed: error_type=%s", type(exc).__name__)
 
             raise HTTPException(
                 status_code=503,
@@ -117,17 +115,12 @@ def create_document_tools(
     async def list_facility_documents() -> str:
         """현재 회원이 접근할 수 있는 등록 PDF 목록을 확인한다"""
 
-        if user.role != "ADMIN":
-            raise HTTPException(
-                status_code=403,
-                detail="Document listing permission denied",
-            )
-
         scope = await get_scope()
 
         def fetch_documents():
             with connect_database() as db_connection:
-                return get_accessible_documents(
+                fetch = get_accessible_documents if user.role == "ADMIN" else list_searchable_documents
+                return fetch(
                     db_connection,
                     organization_id=scope.organization_id,
                     complex_id=scope.complex_id,
@@ -139,7 +132,7 @@ def create_document_tools(
             documents = await run_in_threadpool(fetch_documents)
 
         except psycopg.Error as exc:
-            logger.exception("[RAG TOOL] Document listing failed")
+            logger.error("[RAG TOOL] Document listing failed: error_type=%s", type(exc).__name__)
 
             raise HTTPException(
                 status_code=503,
@@ -153,8 +146,10 @@ def create_document_tools(
         # Internal access dependencies are not PDF page citations.
         dependency = {
             "kind": "document_listing",
+            "listing_role": user.role,
             "document_ids": [item["document_id"] for item in documents[:100]],
         }
+
         if dependency not in sources:
             sources.append(dependency)
 
@@ -170,10 +165,49 @@ def create_document_tools(
             ensure_ascii=False,
         )
 
-    if user.role == "ADMIN":
-        return [
-            search_facility_manuals,
-            list_facility_documents,
-        ]
+    @tool("summarize_facility_documents")
+    async def summarize_facility_documents() -> str:
+        """접근 가능한 PDF의 제한된 문서별 발췌 자료를 일괄 조회한다."""
+        scope = await get_scope()
 
-    return [search_facility_manuals]
+        def fetch():
+            with connect_database() as connection:
+                return fetch_summary_excerpts(
+                    connection,
+                    member_id=scope.member_id,
+                    organization_id=scope.organization_id,
+                    complex_id=scope.complex_id,
+                    role=user.role,
+                )
+
+        try:
+            payload = await run_in_threadpool(fetch)
+        except psycopg.Error as exc:
+            raise HTTPException(503, "문서 요약 자료를 조회할 수 없습니다.") from exc
+
+        dependency = {
+            "kind": "document_listing",
+            "listing_role": user.role,
+            "document_ids": [d["document_id"] for d in payload["documents"]]
+        }
+
+        if dependency not in sources:
+            sources.append(dependency)
+
+        for doc in payload["documents"]:
+            for excerpt in doc["excerpts"]:
+                source = {
+                    "document_id": doc["document_id"],
+                    "filename": doc["filename"],
+                    "page_number": excerpt["page_number"],
+                }
+
+                if source not in sources:
+                    sources.append(source)
+
+        if executed_tools is not None:
+            executed_tools.add("summarize_facility_documents")
+
+        return json.dumps(payload, ensure_ascii=False)
+
+    return [search_facility_manuals, list_facility_documents, summarize_facility_documents]
