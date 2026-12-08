@@ -84,14 +84,6 @@ class AssetRestClient:
                     headers=headers,
                 )
 
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code in (401, 403):
-                raise AssetClientAuthorizationError("ASSET_ACCESS_DENIED") from exc
-
-            raise AssetClientError("ASSET_SERVICE_UNAVAILABLE") from exc
-
-        except httpx.HTTPError as exc:
-            raise AssetClientError("ASSET_SERVICE_UNAVAILABLE") from exc
 
         except ValueError as exc:
             raise AssetClientError("INVALID_ASSET_RESPONSE") from exc

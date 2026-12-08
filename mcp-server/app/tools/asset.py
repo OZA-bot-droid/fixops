@@ -5,21 +5,33 @@
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Annotated, Any, Callable
-import uuid
 
+import httpx
 from mcp.server.mcpserver import Context
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict, Field
+
 from app.clients.asset_client import (
     AssetClientAuthorizationError,
     AssetClientError,
     AssetRestClient,
 )
+from app.core.delegated_context import delegated_headers
+from app.core.mcp_result_adapter import adapt_tool_result
+from app.core.telemetry import operation_span
+from app.core.tool_error_mapper import map_http_error
+from app.schemas.tool_result import (
+    build_tool_success,
+    build_tool_failure,
+)
 
 
 MAX_SEARCH_LIMIT = 50
+MAX_TEXT = 200
 DEFAULT_SEARCH_LIMIT = 10
 
 
@@ -138,12 +150,13 @@ class AssetRestAdapter:
 
 def _tool_error(tool_name: str, code: str, retryable: bool = False) -> dict[str, Any]:
     """안전한 오류 봉투. 토큰이나 상류 서비스 오류 본문은 반환하지 않는다."""
-    return {
-        "ok": False,
-        "error": {"code": code, "retryable": retryable},
-        "toolName": tool_name,
-        "traceId": str(uuid.uuid4()),
-    }
+
+    return build_tool_failure(
+        tool_name=tool_name,
+        code=code,
+        retryable=retryable,
+        trace_id=str(uuid.uuid4()),
+    ).model_dump(by_alias=True)
 
 
 def register(

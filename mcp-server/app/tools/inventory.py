@@ -23,15 +23,15 @@ import httpx
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from mcp.server.mcpserver import Context
 from pydantic import Field, ValidationError
-from functools import wraps
 
-from app.core.mcp_result_adapter import to_mcp_result
+from app.core.mcp_result_adapter import adapt_tool_result
 from app.core.telemetry import operation_span
 from app.clients.http_client import FixOpsHTTPClient, inventory_client_for_context, get_with_retry
 from app.core.delegated_context import delegated_headers
 from app.core.tool_error_mapper import map_http_error
-from app.schemas.tool_result import build_tool_success, build_tool_failure, ToolSuccess, ToolFailure
+from app.schemas.tool_result import build_tool_success, build_tool_failure
 from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
+
 MAX_ITEMS = 50   # 목록은 최대 50건 (설계서 1장 출력 한도)
 MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: true
 
@@ -126,32 +126,10 @@ async def search_parts(
     )
 
 
-# 기존 Tool 함수를 전달 받아서 응답을 Pydantic 모델로 변환 및 검증
-def _adapt_tool_result(tool):
-
-    # 기존 Tool을 감싸는 새로운 비동기 함수
-    # @wraps() : 원본 함수의 이름, 설명, 시그니처 정보 유지
-    @wraps(tool)
-    async def wrapped(*args, **kwargs):
-        result = await tool(*args, **kwargs)
-
-        if result["ok"] is True:
-            return to_mcp_result(ToolSuccess.model_validate(result))
-
-        # 응답을 Pydantic 모델로 변환 및 검증
-        return to_mcp_result(ToolFailure.model_validate(result))
-
-    return wrapped
-
-
 def register(mcp: Any) -> None:
-    """
-    MCP 서버에 도구 3개를 올린다. server.py 에서 register(mcp) 로 부른다.
-
-    mcp.tool() 은 함수 이름을 도구 이름으로, docstring 을 도구 설명으로, 인자 타입을 입력 규칙으로 쓴다.
-    """
+    """Inventory의 읽기 전용 MCP Tool을 등록"""
     for tool in (get_part_stock, get_low_stock_parts, search_parts):
-        mcp.tool()(_adapt_tool_result(tool))
+        mcp.tool()(adapt_tool_result(tool))
 
 
 # ======================================================================
