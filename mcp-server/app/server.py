@@ -6,13 +6,21 @@ Service Authentication, Delegated User Identity 및
 import os
 from app.core.safe_logging import configure_safe_logging
 from app.core.telemetry import configure_telemetry
+from contextlib import asynccontextmanager
+from app.clients.http_client import inventory_client_lifespan
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from app.tools.dev import register_dev_tools
 from app.tools.inventory import register as register_inventory_tools
 
-mcp = MCPServer("FixOps MCP Server")
+@asynccontextmanager
+async def lifespan(server):
+    async with inventory_client_lifespan() as client:
+        yield {"inventory_client": client}
+
+
+mcp = MCPServer("FixOps MCP Server", lifespan=lifespan)
 
 # 개발 및 연결 검증에 사용하는 Tool 등록
 register_dev_tools(mcp)
