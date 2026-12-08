@@ -171,28 +171,42 @@ async def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx
         kind=SpanKind.SERVER,
         incoming=ctx.headers or {},
     ) as span:
-        result = await _call_authorized(tool_name, path, params, ctx=ctx,
-                                        response_model=response_model, delegated=delegated)
+        result = await _call_authorized(
+            tool_name,
+            path,
+            params,
+            ctx=ctx,
+            response_model=response_model,
+            delegated=delegated
+        )
 
         if not result["ok"]:
             span.set_status(Status(StatusCode.ERROR))
+
         return result
 
 
 async def _call_authorized(tool_name, path, params, *, ctx, response_model, delegated):
     headers, scope_params = delegated
     request_params = {**(params or {}), **scope_params}
+
     try:
         async with inventory_client_for_context(ctx) as client:
             body = await get_with_retry(
-                FixOpsHTTPClient(client), path, params=request_params, headers=headers,
+                FixOpsHTTPClient(client),
+                path,
+                params=request_params,
+                headers=headers,
             )
 
     except httpx.HTTPError as exc:
         try:
             return map_http_error(
-                exc=exc, tool_name=tool_name, trace_id=str(uuid.uuid4()),
+                exc=exc,
+                tool_name=tool_name,
+                trace_id=str(uuid.uuid4()),
             ).model_dump(by_alias=True)
+
         except (ValueError, TypeError):
             return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
 
@@ -204,6 +218,7 @@ async def _call_authorized(tool_name, path, params, *, ctx, response_model, dele
 
     try:
         data = response_model.model_validate(body.get("data")).model_dump()
+
     except ValidationError:
         return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
 
@@ -226,31 +241,40 @@ def _ok(tool_name: str, data: dict[str, Any], resource_id: str, body: dict[str, 
 
 def _error(tool_name: str, code: str, retryable: bool, trace_id: str | None) -> dict[str, Any]:
     return build_tool_failure(
-        tool_name=tool_name, code=code, retryable=retryable,
+        tool_name=tool_name,
+        code=code,
+        retryable=retryable,
         trace_id=trace_id or str(uuid.uuid4()),
     ).model_dump(by_alias=True)
 
 
 def _list(page: dict[str, Any], fields: list[str]) -> dict[str, Any]:
     """Inventory 목록(PartPageResult) → 도구 목록 {items, count, truncated}."""
+
     content = page.get("content") or []
     items, cut = [], False
+
     for p in content[:MAX_ITEMS]:
         item, c = _part(p, fields)
         items.append({"partId": p.get("id"), **item})
         cut = cut or c
+
     total = page.get("totalElements", len(content))
+
     return {"items": items, "count": len(items), "truncated": cut or total > len(items)}
 
 
 def _part(p: dict[str, Any], fields: list[str]) -> tuple[dict[str, Any], bool]:
     """부품 한 건에서 필요한 필드만 꺼낸다. 긴 문자열은 MAX_TEXT 에서 자른다."""
     out, cut = {}, False
+
     for f in fields:
         v = p.get(f)
+
         if isinstance(v, str) and len(v) > MAX_TEXT:
             v, cut = v[:MAX_TEXT], True
         out[f] = v
+
     return out, cut
 
 
