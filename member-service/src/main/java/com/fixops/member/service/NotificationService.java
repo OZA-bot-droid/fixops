@@ -1,0 +1,42 @@
+package com.fixops.member.service;
+
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class NotificationService {
+    private final JdbcTemplate db;
+    public NotificationService(JdbcTemplate db) { this.db = db; }
+    private static final String SCOPE = "member_id=? AND organization_id=? AND complex_id IS NOT DISTINCT FROM CAST(? AS bigint)";
+    public record Page(List<Map<String,Object>> items, String nextCursor) {}
+    @Transactional(readOnly=true)
+    public Page list(long member, long organization, Long complex, Long before, int size, boolean unread) {
+        var rows = db.queryForList("""
+            SELECT CAST(id AS text) AS id, event_type, CAST(resource_id AS text) AS resource_id,
+                   created_at, read_at
+            FROM visible_member_notifications WHERE
+            """ + SCOPE + " AND (CAST(? AS bigint) IS NULL OR id < CAST(? AS bigint))"
+            + (unread ? " AND read_at IS NULL" : "") + " ORDER BY id DESC LIMIT ?",
+            member, organization, complex, before, before, size+1);
+        boolean more = rows.size()>size;
+        var items = List.copyOf(rows.subList(0,Math.min(size,rows.size())));
+        return new Page(items, more ? (String)items.getLast().get("id") : null);
+    }
+    @Transactional(readOnly=true)
+    public long unread(long member, long organization, Long complex) {
+        return db.queryForObject("SELECT count(*) FROM visible_member_notifications WHERE " + SCOPE + " AND read_at IS NULL", Long.class, member, organization, complex);
+    }
+    @Transactional
+    public void markRead(long member, long organization, Long complex, long id) {
+        int changed = db.update("""
+            UPDATE member_notifications n SET read_at=COALESCE(n.read_at,now())
+            WHERE n.id IN (SELECT id FROM visible_member_notifications WHERE
+            """ + SCOPE + " AND id=?)", member, organization, complex, id);
+        if(changed==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
+    }
+}
