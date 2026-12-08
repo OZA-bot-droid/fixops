@@ -1,6 +1,8 @@
 package com.fixops.member.service;
 
 import java.util.List;
+import com.fixops.member.notification.NotificationSignals;
+import org.springframework.context.ApplicationEventPublisher;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -11,7 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class NotificationService {
     private final JdbcTemplate db;
-    public NotificationService(JdbcTemplate db) { this.db = db; }
+    private final ApplicationEventPublisher events;
+    public NotificationService(JdbcTemplate db, ApplicationEventPublisher events) { this.db = db; this.events = events; }
     private static final String SCOPE = "member_id=? AND organization_id=? AND complex_id IS NOT DISTINCT FROM CAST(? AS bigint)";
     public record Page(List<Map<String,Object>> items, String nextCursor) {}
     @Transactional(readOnly=true)
@@ -38,5 +41,6 @@ public class NotificationService {
             WHERE n.id IN (SELECT id FROM visible_member_notifications WHERE
             """ + SCOPE + " AND id=?)", member, organization, complex, id);
         if(changed==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
+        events.publishEvent(new NotificationSignals.Changed(member));
     }
 }
