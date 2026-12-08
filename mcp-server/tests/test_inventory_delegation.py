@@ -6,8 +6,20 @@ import httpx
 
 from app.tools import inventory
 
+import pytest
+
+from app.core.config import get_settings
+
 
 KEY = "k" * 48
+
+@pytest.fixture(autouse=True)
+def reset_settings_cache():
+    get_settings.cache_clear()
+
+    yield
+
+    get_settings.cache_clear()
 
 
 def context(headers):
