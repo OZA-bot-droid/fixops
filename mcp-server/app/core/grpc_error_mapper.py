@@ -13,7 +13,7 @@ GRPC_ERROR_CODES: dict[grpc.StatusCode, tuple[str, bool]] = {
     grpc.StatusCode.NOT_FOUND: ("RESOURCE_NOT_FOUND", False),
     grpc.StatusCode.RESOURCE_EXHAUSTED: ("RATE_LIMITED", True),
     grpc.StatusCode.UNAVAILABLE: ("DEPENDENCY_UNAVAILABLE", True),
-    grpc.StatusCode.DEADLINE_EXCEEDED: ("DEPENDENCY_UNAVAILABLE", True),
+    grpc.StatusCode.DEADLINE_EXCEEDED: ("DEPENDENCY_TIMEOUT", True),
 }
 
 

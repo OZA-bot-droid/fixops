@@ -1,4 +1,6 @@
 import re
+from opentelemetry.trace import SpanKind
+from app.core.telemetry import operation_span, trace_metadata
 from datetime import date
 
 from fixops.schedule.v1 import (
@@ -20,6 +22,7 @@ class ScheduleGrpcClient:
         asset_id: int,
         target_date: str,
         duration_minutes: int,
+        metadata: tuple[tuple[str, str], ...] = (),
     ) -> schedule_pb2.AvailabilityResponse:
 
         if isinstance(asset_id, bool) or not isinstance(asset_id, int) or asset_id <= 0:
@@ -49,9 +52,10 @@ class ScheduleGrpcClient:
             duration_minutes=duration_minutes,
         )
 
-        response = await self.stub.GetAvailableSlots(
-            request,
-            timeout=2.0,
-        )
+        with operation_span("schedule.get_available_slots", kind=SpanKind.CLIENT):
+            outgoing = trace_metadata(metadata)
 
-        return response
+            return await self.stub.GetAvailableSlots(
+                request, timeout=2.0,
+                **({"metadata": outgoing} if outgoing else {}),
+            )
