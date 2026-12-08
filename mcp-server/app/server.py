@@ -16,10 +16,14 @@ from app.tools.inventory import register as register_inventory_tools
 
 @asynccontextmanager
 async def lifespan(server):
+    """MCP Server의 Lifecycle에 맞춰 Inventory HTTP Client를 생성하고 정리"""
+
+    # Inventory HTTP Client를 생성하고 Lifespan Context를 통해 공유
     async with inventory_client_lifespan() as client:
         yield {"inventory_client": client}
 
 
+# MCP Server 객체 생성 및 Lifecycle 설정
 mcp = MCPServer("FixOps MCP Server", lifespan=lifespan)
 
 # 개발 및 연결 검증에 사용하는 Tool 등록
@@ -49,11 +53,11 @@ def main() -> None:
                 allowed_origins=[],
             ),
         )
+
     finally:
         # MCP Server 종료 시 OpenTelemetry 관련 자원을 정리
         if provider is not None:
             provider.shutdown()
-
 
 if __name__ == "__main__":
     main()
