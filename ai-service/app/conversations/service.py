@@ -9,12 +9,15 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
+from app.api.dependencies.authorization import authorize_document_access
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.conversations.access import (
     filter_history_messages,
+    inherited_access_dependencies,
     get_allowed_document_ids,
     mask_cached_response,
+    message_is_accessible,
     referenced_document_ids,
 )
 from app.conversations.history import (
@@ -45,6 +48,35 @@ from app.schemas.conversation import ConversationStartRequest, MessageCreate
 logger = logging.getLogger(__name__)
 
 
+async def _claim_request_safely(**kwargs):
+    claim_task = asyncio.create_task(
+        run_in_threadpool(claim_request, **kwargs)
+    )
+
+    try:
+        return await asyncio.shield(claim_task)
+
+    except asyncio.CancelledError:
+        with anyio.CancelScope(shield=True):
+            try:
+                owner_token, _ = await asyncio.shield(claim_task)
+
+                if owner_token is not None:
+                    await run_in_threadpool(
+                        release_request,
+                        member_id=kwargs["member_id"],
+                        organization_id=kwargs["organization_id"],
+                        operation=kwargs["operation"],
+                        request_key=kwargs["request_key"],
+                        owner_token=owner_token,
+                    )
+
+            except Exception as log_error:
+                logger.error("Failed to clean up cancelled idempotency claim: error_type=%s", type(log_error).__name__)
+
+        raise
+
+
 async def _maintain_request_lease(**identity) -> None:
     """Refresh a processing lease without holding a database connection."""
     while True:
@@ -52,8 +84,8 @@ async def _maintain_request_lease(**identity) -> None:
         try:
             if not await run_in_threadpool(renew_request, **identity):
                 return
-        except Exception:
-            logger.exception("Failed to renew idempotency lease")
+        except Exception as log_error:
+            logger.error("Failed to renew idempotency lease: error_type=%s", type(log_error).__name__)
             # Retry on the next interval; final persistence still checks ownership.
 
 
@@ -111,6 +143,39 @@ def _load_conversation_context(
         )
 
         return conversation, safe_messages
+
+
+def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
+    """Recheck source access immediately before releasing the first answer token."""
+    if on_event is None:
+        return None
+    checked = False
+
+    async def forward(name, data):
+        nonlocal checked
+        if name == "delta" and not checked:
+            if sources:
+                await authorize_document_access(
+                    user=user, complex_id=complex_id, access_token=access_token,
+                )
+
+                def verify_sources():
+                    candidate = {"role": "assistant", "sources": sources}
+                    ids = referenced_document_ids([candidate])
+                    with connect_database() as connection:
+                        allowed = get_allowed_document_ids(
+                            connection, document_ids=ids, member_id=user.member_id,
+                            organization_id=user.organization_id, complex_id=complex_id,
+                            role=user.role,
+                        )
+                    return message_is_accessible(candidate, allowed)
+
+                if not await run_in_threadpool(verify_sources):
+                    raise HTTPException(403, "Answer source access changed")
+            checked = True
+        await on_event(name, data)
+
+    return forward
 
 
 # Agent 결과 저장용 별도 연결 생성
@@ -181,8 +246,7 @@ async def send_conversation_message(
 
     # 3. DB에서 멱등성 요청 선점
     try:
-        owner_token, previous_result = await run_in_threadpool(
-            claim_request,
+        owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
             organization_id=user.organization_id,
             operation="MESSAGE",
@@ -247,15 +311,20 @@ async def send_conversation_message(
         older_history = []
         before_sequence = conversation["next_message_seq"] - 20
         scope = dict(
-            conversation_id=conversation_id, member_id=user.member_id,
-            organization_id=user.organization_id, complex_id=conversation["complex_id"],
-            role=user.role, before_sequence=before_sequence,
+            conversation_id=conversation_id,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            complex_id=conversation["complex_id"],
+            role=user.role,
+            before_sequence=before_sequence,
         )
         if reserved_summary > 0:
             try:
                 summary_history, summary_sources, summarized_until = await run_in_threadpool(
-                    load_or_refresh_summary, **scope,
-                    token_budget=reserved_summary, model_name=settings.openai_model,
+                    load_or_refresh_summary,
+                    **scope,
+                    token_budget=reserved_summary,
+                    model_name=settings.openai_model,
                 )
             except Exception as exc:
                 logger.warning(
@@ -282,6 +351,7 @@ async def send_conversation_message(
                 )
                 older_messages = []
                 older_history = []
+
         summary_messages = []
         if reserved_summary > 0 and not summary_history:
             try:
@@ -290,12 +360,14 @@ async def send_conversation_message(
                     item["sequence_number"]
                     for item in (older_messages[-len(older_history):] if older_history else [])
                 }
+
                 summary_messages = [
                     item for item in candidates
                     if item["sequence_number"] not in selected_sequences
                 ]
                 summary_history, summary_messages = build_older_summary_with_messages(
-                    summary_messages, token_budget=reserved_summary,
+                    summary_messages,
+                    token_budget=reserved_summary,
                     model_name=settings.openai_model,
                 )
             except Exception as exc:
@@ -305,12 +377,17 @@ async def send_conversation_message(
                 )
                 summary_messages = []
                 summary_history = []
+
         recent_budget = settings.agent_history_token_budget - count_history_tokens(
-            summary_history + older_history, model_name=settings.openai_model,
+            summary_history + older_history,
+            model_name=settings.openai_model,
         )
         recent_history = trim_history_by_tokens(
-            raw_history, token_budget=recent_budget, model_name=settings.openai_model,
+            raw_history,
+            token_budget=recent_budget,
+            model_name=settings.openai_model,
         )
+
         history = summary_history + older_history + recent_history
         logger.info(
             "[AI HISTORY] messages=%d recent_messages=%d/%d "
@@ -337,6 +414,7 @@ async def send_conversation_message(
             if source not in sources:
                 sources.append(source)
 
+        sources = inherited_access_dependencies(sources)
         document_tools = create_document_tools(
             user=user,
             complex_id=conversation["complex_id"],
@@ -355,13 +433,17 @@ async def send_conversation_message(
             body.message,
             user,
             history,
-            **({"on_event": on_event} if on_event is not None else {}),
+            **({"on_event": _guard_stream_events(
+                on_event, sources=sources, user=user,
+                complex_id=conversation["complex_id"], access_token=access_token,
+            )} if on_event is not None else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
                     user=user,
                     complex_id=conversation["complex_id"],
                     access_token=access_token,
+                    sources=sources,
                 ),
             ],
         )
@@ -406,10 +488,8 @@ async def send_conversation_message(
                     request_key=request_key,
                     owner_token=owner_token,
                 )
-        except Exception:
-            logger.exception(
-                "Failed to release idempotency request"
-            )
+        except Exception as log_error:
+            logger.error("Failed to release idempotency request: error_type=%s", type(log_error).__name__)
 
         if isinstance(exc, LookupError):
             raise HTTPException(
@@ -449,8 +529,7 @@ async def start_conversation_message(
 
     # 1. 최초 요청 선점
     try:
-        owner_token, previous_result = await run_in_threadpool(
-            claim_request,
+        owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
             organization_id=user.organization_id,
             operation="START",
@@ -510,13 +589,17 @@ async def start_conversation_message(
             body.message,
             user,
             [],
-            **({"on_event": on_event} if on_event is not None else {}),
+            **({"on_event": _guard_stream_events(
+                on_event, sources=sources, user=user,
+                complex_id=body.complex_id, access_token=access_token,
+            )} if on_event is not None else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
                     user=user,
                     complex_id=body.complex_id,
                     access_token=access_token,
+                    sources=sources,
                 ),
             ],
         )
@@ -558,10 +641,8 @@ async def start_conversation_message(
                     request_key=request_key,
                     owner_token=owner_token,
                 )
-        except Exception:
-            logger.exception(
-                "Failed to release START request"
-            )
+        except Exception as log_error:
+            logger.error("Failed to release START request: error_type=%s", type(log_error).__name__)
 
         if isinstance(exc, ConversationConflictError):
             raise HTTPException(

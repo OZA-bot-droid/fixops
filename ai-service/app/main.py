@@ -19,6 +19,7 @@ from app.api.exception_handlers import (
     validation_exception_handler,
 )
 from app.api.dependencies.authorization import member_authorization_lifespan
+from app.api.upload_protection import UploadProtectionMiddleware
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
 from app.core.safe_logging import configure_safe_logging
@@ -27,21 +28,31 @@ from app.db.connection import close_database_pool, open_database_pool, get_datab
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
 
 
+# @asynccontextmanager : 비동기 Context Manager를 생성할 수 있게 해주는 데코레이터
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI의 시작 및 종료 생명주기"""
+    """FastAPI의 시작 및 종료 생명주기."""
 
     # 시작: PostgreSQL Connection Pool 생성
+    # thread pool : 작업에 사용할 Thread들을 관리하는 구조
     await run_in_threadpool(open_database_pool)
 
     try:
+        # Member Service와 통신할 클라이언트의 생명주기를 관리
         async with member_authorization_lifespan():
+
+            # 값을 반환하면서 함수의 실행 상태를 유지하고 일시 중단,
+            # 이후 다시 실행을 요청하면 중단했던 위치부터 실행
+            # yield가 포함된 일반 함수를 Generator Function(제너레이터 함수)이라고 함
+            # 함수가 완전히 종료되지 않고 실행 위치와 지역변수 등의 상태를 유지한다는 특징
             yield
     finally:
         try:
-            # 종료: PostgreSQL Connection Pool 정리
+            # PostgreSQL Connection Pool 종료
             await run_in_threadpool(close_database_pool)
+
         finally:
+            # OpenTelemetry 관련 자원을 정리
             await run_in_threadpool(shutdown_telemetry)
 
 logging.basicConfig(
@@ -54,8 +65,14 @@ configure_safe_logging()
 # FastAPI : 웹 API 애플리케이션을 생성하는 클래스
 # FastAPI(...) : 생성자를 호출하여 객체 생성
 # title : API 문서에 표시되는 이름
-# version : API 버전 정보
-app = FastAPI(title="FixOps AI", version="0.1.0", lifespan=lifespan)
+# version : 애플리케이션 버전 정보
+# lifespan : 서비 시작 및 종료 시 실행할 함수
+app = FastAPI(
+    title="FixOps AI",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+app.add_middleware(UploadProtectionMiddleware)
 configure_telemetry(app)
 
 # FastAPI로는 웹 서버가 자동으로 실행되지 않음,
@@ -66,7 +83,9 @@ configure_telemetry(app)
 # Uvicorn : ASGI 규격을 구현하여 실제 네트워크 요청을 처리하는 서버
 
 # include_router : 다른 파일에 정의된 API 경로를 애플리케이션에 등록
+# PDF 등록, 조회, 삭제, 재색인, 공개 범위 관리
 app.include_router(document_router)
+# 대화방 및 메시지 관리, AI 답변, SSE
 app.include_router(conversations_router)
 
 # add_exception_handler : 특정 오류가 발생했을 때 사용할 처리 함수를 등록하는 메서드
