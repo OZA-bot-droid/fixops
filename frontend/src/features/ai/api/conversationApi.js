@@ -1,5 +1,5 @@
-import { createSseParser } from "./sseParser.js";
-import api from "../../api/client.js";
+import { createSseParser } from "../util/sseParser.js";
+import api from "../../../api/client.js";
 import {
   getAccessToken,
   getSnapshot,
@@ -7,7 +7,7 @@ import {
   getGeneration,
   isAccessTokenExpiring,
   refreshAuth,
-} from "../../api/authSession.js";
+} from "../../../api/authSession.js";
 
 const BASE = "/ai/conversations";
 

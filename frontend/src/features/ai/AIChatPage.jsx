@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/layout/AppLayout";
 import Icon from "../../components/ui/Icon";
-import RagSources from "./RagSources";
+import RagSources from "./component/RagSources.jsx";
 import {
   startConversationStream,
   fetchConversations,
@@ -9,13 +9,13 @@ import {
   sendConversationMessageStream,
   deleteConversation,
   renameConversation,
-} from "./conversationApi";
+} from "./api/conversationApi.js";
 import { Button } from "../../components/ui/index";
 import { useOrganization } from "../member/OrganizationProvider";
-import DocumentManagementModal from "./DocumentManagementModal";
+import DocumentManagementModal from "./component/DocumentManagementModal.jsx";
 import { explainError } from "../../api/errors";
 import { createPortal } from "react-dom";
-import ConversationActionModal from "./ConversationActionModal";
+import ConversationActionModal from "./component/AIActionModal.jsx";
 
 function getAIChatErrorMessage(error) {
   const code = error?.code ?? error?.response?.data?.error?.code ?? error?.message;

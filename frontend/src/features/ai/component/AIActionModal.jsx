@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
-import { Alert, Button, Field, Modal } from "../../components/ui";
-import { explainError } from "../../api/errors";
+import { Alert, Button, Field, Modal } from "../../../components/ui";
 
 export default function ConversationActionModal({
   action,
@@ -40,7 +39,7 @@ export default function ConversationActionModal({
       await onConfirm(isDelete ? undefined : trimmedTitle);
       onClose();
     } catch (err) {
-      setError(explainError(err));
+      setError(err);
     } finally {
       pendingRef.current = false;
       setBusy(false);

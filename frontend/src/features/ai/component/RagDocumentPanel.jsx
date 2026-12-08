@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Field, CustomSelect } from "../../components/ui";
+import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
 
 import {
   getRagDocuments,
@@ -7,7 +7,7 @@ import {
   deleteRagDocument,
   reindexRagDocument,
   updateRagDocumentVisibility,
-} from "./chatApi";
+} from "../api/chatApi.js";
 
 const VISIBILITY_OPTIONS = [
   { value: "RESTRICTED", label: "비공개" },

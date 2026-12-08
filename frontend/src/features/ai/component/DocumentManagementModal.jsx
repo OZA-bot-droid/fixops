@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
-import RagDocumentPanel from "./RagDocumentPanel";
-import { Button } from "../../components/ui";
-import Icon from "../../components/ui/Icon";
+import RagDocumentPanel from "./RagDocumentPanel.jsx";
+import { Button } from "../../../components/ui/index.jsx";
+import Icon from "../../../components/ui/Icon.jsx";
 
 export default function DocumentManagementModal({
   open,
