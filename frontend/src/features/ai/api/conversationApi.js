@@ -1,12 +1,10 @@
+import axios from "axios";
+import api, { unwrap } from "../../../api/client.js";
 import { createSseParser } from "../util/sseParser.js";
-import api from "../../../api/client.js";
 import {
-  getAccessToken,
   getSnapshot,
   subscribe,
   getGeneration,
-  isAccessTokenExpiring,
-  refreshAuth,
 } from "../../../api/authSession.js";
 
 const BASE = "/ai/conversations";
@@ -20,6 +18,28 @@ function orgHeaders(organizationId) {
   };
 }
 
+// SSE 요청의 HTTP 오류 응답을 JSON으로 변환한다.
+async function streamAdapter(config) {
+  const adapter = axios.getAdapter("fetch", config);
+
+  try {
+    return await adapter(config);
+
+  } catch (error) {
+    if (error.response?.data?.getReader) {
+      try {
+        error.response.data = await new Response(
+          error.response.data
+        ).json();
+      } catch {
+        error.response.data = {};
+      }
+    }
+
+    throw error;
+  }
+}
+
 // 대화방 목록 조회
 export async function fetchConversations({ organizationId, complexId }) {
   const response = await api.get(BASE, {
@@ -27,23 +47,7 @@ export async function fetchConversations({ organizationId, complexId }) {
     params: complexId == null ? {} : { complex_id: complexId },
   });
 
-  return response.data;
-}
-
-// 새로운 대화방 생성
-export async function createConversation({ organizationId, complexId }) {
-  const response = await api.post(
-    BASE,
-    {
-      title: "새 대화",
-      complex_id: complexId,
-    },
-    {
-      headers: orgHeaders(organizationId),
-    },
-  );
-
-  return response.data;
+  return unwrap(response);
 }
 
 // 대화방 상세 및 메시지 조회
@@ -57,57 +61,7 @@ export async function fetchConversationDetail({
     signal,
   });
 
-  return response.data;
-}
-
-export async function startConversation({
-  organizationId,
-  complexId,
-  message,
-  requestKey,
-}) {
-  const response = await api.post(
-    `${BASE}/start`,
-    {
-      complex_id: complexId,
-      message,
-      top_k: 3,
-    },
-    {
-      headers: {
-        ...orgHeaders(organizationId),
-        "Idempotency-Key": requestKey,
-      },
-      timeout: 180000,
-    },
-  );
-
-  return response.data;
-}
-
-// 메시지 전송 (멱등성 요청 키 포함)
-export async function sendConversationMessage({
-  organizationId,
-  conversationId,
-  message,
-  requestKey,
-}) {
-  const response = await api.post(
-    `${BASE}/${conversationId}/messages`,
-    {
-      message,
-      top_k: 3,
-    },
-    {
-      headers: {
-        ...orgHeaders(organizationId),
-        "Idempotency-Key": requestKey,
-      },
-      timeout: 180000,
-    },
-  );
-
-  return response.data;
+  return unwrap(response);
 }
 
 async function postConversationStream({
@@ -119,15 +73,9 @@ async function postConversationStream({
   onStatus,
   signal,
 }) {
+
   signal?.throwIfAborted();
   const generation = getGeneration();
-  if (isAccessTokenExpiring()) await refreshAuth();
-  if (getGeneration() !== generation) throw new Error("AUTH_STATE_CHANGED");
-
-  signal?.throwIfAborted();
-  const token = getAccessToken();
-  if (!token) throw new Error("ACCESS_TOKEN_MISSING");
-
   const controller = new AbortController();
   let completed = null;
   let streamError = null;
@@ -158,41 +106,42 @@ async function postConversationStream({
   resetIdleTimeout();
 
   try {
-    const response = await fetch(`/api${endpoint}`, {
-      method: "POST",
-      credentials: "same-origin",
+    const response = await api.post(endpoint, payload, {
+      adapter: streamAdapter,
+      responseType: "stream",
       headers: {
-        "Content-Type": "application/json",
         Accept: "text/event-stream",
-        Authorization: `Bearer ${token}`,
-        "X-Organization-Id": String(organizationId),
+        ...orgHeaders(organizationId),
         "Idempotency-Key": requestKey,
       },
-      body: JSON.stringify(payload),
       signal: controller.signal,
+      timeout: 0,
     });
-    if (!response.ok) {
-      // 스트림 이전의 401/403/409 상태 등은 그대로 전달한다.
-      const data = await response.json().catch(() => ({}));
-      const error = new Error(data?.detail || `HTTP ${response.status}`);
-      error.response = { status: response.status, data };
-      throw error;
-    }
-    if (!response.body) throw new Error("STREAM_BODY_MISSING");
 
-    const reader = response.body.getReader();
+    if (!response.data?.getReader) throw new Error("STREAM_BODY_MISSING");
+    const reader = response.data.getReader();
+
     const parser = createSseParser(({ name, data: raw }) => {
+
       if (getGeneration() !== generation) throw new Error("AUTH_STATE_CHANGED");
       if (!["status", "delta", "done", "error"].includes(name)) return;
       const data = JSON.parse(raw);
+
       if (name === "status") onStatus?.(data);
       else if (name === "delta") onDelta?.(data.text ?? "");
+
       else if (name === "done") {
-        if (!data.result?.user_message || !data.result?.assistant_message) {
+        if (
+          data.success !== true ||
+          !data.data?.user_message ||
+          !data.data?.assistant_message
+        ) {
           throw new Error("STREAM_INCOMPLETE");
         }
-        completed = data.result;
+
+        completed = data.data;
         return false;
+
       } else {
         streamError = new Error(data.code || "CHAT_STREAM_FAILED");
         streamError.code = data.code || "CHAT_STREAM_FAILED";
@@ -200,6 +149,7 @@ async function postConversationStream({
         return false;
       }
     });
+
     try {
       while (!completed && !streamError) {
         const { value, done } = await reader.read();
@@ -225,6 +175,7 @@ async function postConversationStream({
     }
 
     return completed;
+
   } catch (error) {
     if (controller.signal.aborted) {
       throw controller.signal.reason ?? error;
@@ -300,5 +251,5 @@ export async function renameConversation({
     },
   );
 
-  return response.data;
+  return unwrap(response);
 }

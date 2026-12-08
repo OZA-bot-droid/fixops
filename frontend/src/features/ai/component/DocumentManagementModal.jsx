@@ -26,7 +26,13 @@ export default function DocumentManagementModal({
 
     function handleKeyDown(event) {
       if (event.defaultPrevented) return;
+
+      const nestedDialog =
+        dialogRef.current?.querySelector('[role="dialog"]');
+
       if (event.key === "Escape") {
+        if (nestedDialog) return;
+
         event.preventDefault();
         onClose();
         return;
@@ -34,7 +40,7 @@ export default function DocumentManagementModal({
 
       if (event.key !== "Tab") return;
 
-      const dialog = dialogRef.current;
+      const dialog = nestedDialog ?? dialogRef.current;
       if (!dialog) return;
 
       const elements = Array.from(
@@ -91,7 +97,7 @@ export default function DocumentManagementModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-2 sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -104,10 +110,10 @@ export default function DocumentManagementModal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="flex max-h-[90dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex h-[calc(100dvh-16px)] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:h-[85dvh] sm:max-h-[800px]"
       >
         {/* Header */}
-        <header className="flex shrink-0 items-start justify-between gap-4 px-7 pb-5 pt-7">
+        <header className="flex shrink-0 items-start justify-between gap-2 px-4 pb-3 pt-4 sm:gap-4 sm:px-7 sm:pb-5 sm:pt-7">
           <div>
             <h2
               id={titleId}
@@ -132,8 +138,9 @@ export default function DocumentManagementModal({
         </header>
 
         {/* Content */}
-        <div className="min-h-0 flex-1 overflow-y-auto border-t border-fixops-border px-7 py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-fixops-border px-4 py-4 sm:px-7 sm:py-6">
           <RagDocumentPanel
+            key={JSON.stringify([organizationId, complexId, organizationKind, role])}
             organizationId={organizationId}
             complexId={complexId}
             organizationKind={organizationKind}
@@ -142,7 +149,7 @@ export default function DocumentManagementModal({
         </div>
 
         {/* Footer */}
-        <footer className="flex shrink-0 justify-end border-t border-fixops-border px-7 py-5">
+        <footer className="flex shrink-0 justify-end border-t border-fixops-border px-4 py-3 sm:px-7 sm:py-5">
           <Button variant="secondary" size="md"
             type="button"
             onClick={onClose}

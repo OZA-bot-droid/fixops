@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { PageHeader } from "../../components/layout/AppLayout";
-import Icon from "../../components/ui/Icon";
+import { createPortal } from "react-dom";
+import { PageHeader } from "../../components/layout/AppLayout.jsx";
+import Icon from "../../components/ui/Icon.jsx";
 import RagSources from "./component/RagSources.jsx";
 import {
   startConversationStream,
@@ -10,46 +11,12 @@ import {
   deleteConversation,
   renameConversation,
 } from "./api/conversationApi.js";
-import { Button } from "../../components/ui/index";
-import { useOrganization } from "../member/OrganizationProvider";
+import { Button } from "../../components/ui/index.jsx";
+import { useOrganization } from "../member/OrganizationProvider.jsx";
+import { getAIErrorMessage } from "./util/errors.js";
 import DocumentManagementModal from "./component/DocumentManagementModal.jsx";
-import { explainError } from "../../api/errors";
-import { createPortal } from "react-dom";
-import ConversationActionModal from "./component/AIActionModal.jsx";
-
-function getAIChatErrorMessage(error) {
-  const code = error?.code ?? error?.response?.data?.error?.code ?? error?.message;
-  const streamMessages = {
-    REQUEST_IN_PROGRESS: "기존 요청이 아직 처리 중입니다. 잠시 후 다시 시도해 주세요.",
-    IDEMPOTENCY_KEY_REUSE: "요청 키와 메시지가 일치하지 않습니다.",
-    CHAT_CONFLICT: "대화 상태가 변경되었습니다. 대화 내역을 확인해 주세요.",
-    STREAM_IDLE_TIMEOUT: "서버 응답이 지연되어 연결을 종료했습니다.",
-    STREAM_TOTAL_TIMEOUT: "응답 제한 시간을 초과했습니다.",
-    STREAM_INCOMPLETE: "답변 완료 전에 연결이 종료되었습니다.",
-    AI_TIMEOUT: "AI 응답 시간이 초과되었습니다.",
-    DEPENDENCY_UNAVAILABLE: "연결된 서비스를 일시적으로 사용할 수 없습니다.",
-    RATE_LIMITED: "요청 제한에 도달했습니다. 잠시 후 다시 시도해 주세요.",
-    ACCESS_DENIED: "대화에 접근할 권한이 없습니다.",
-    UNAUTHENTICATED: "인증이 만료되었습니다. 로그인 상태를 확인해 주세요.",
-    INVALID_REQUEST: "요청 내용을 확인해 주세요.",
-    RESOURCE_NOT_FOUND: "대화를 찾을 수 없습니다.",
-  };
-  if (Object.hasOwn(streamMessages, code)) return streamMessages[code];
-
-  if (code === "AI_PROVIDER_UNAVAILABLE") {
-    return "AI 응답 서비스를 일시적으로 사용할 수 없습니다.";
-  }
-
-  if (code === "DATABASE_POOL_UNAVAILABLE") {
-    return "데이터베이스 연결이 일시적으로 부족합니다.";
-  }
-
-  if (code === "MCP_CONNECTION_UNAVAILABLE") {
-    return "업무 정보 조회 서비스를 일시적으로 사용할 수 없습니다.";
-  }
-
-  return explainError(error);
-}
+import AssistantMessage from "./component/AssistantMessage.jsx";
+import AIActionModal from "./component/AIActionModal.jsx";
 
 export default function AIChatPage() {
   const { activeOrganizationId, activeComplexId, activeRole } = useOrganization();
@@ -68,6 +35,7 @@ function ScopedAIChatPage() {
   const complexId = activeComplexId;
 
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [historyMessages, setMessages] = useState([]);
@@ -76,17 +44,7 @@ function ScopedAIChatPage() {
   const activeKey = String(activeId ?? "draft");
   const currentRequest = requests[activeKey];
   const messages = currentRequest?.messages ?? historyMessages;
-  function updateRequest(key, update) {
-    const next = { ...requestsRef.current, [key]: update(requestsRef.current[key]) };
-    requestsRef.current = next;
-    setRequests(next);
-  }
-  function clearRequest(key) {
-    const next = { ...requestsRef.current };
-    delete next[key];
-    requestsRef.current = next;
-    setRequests(next);
-  }
+
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [message, setMessage] = useState("");
@@ -109,21 +67,36 @@ function ScopedAIChatPage() {
   const messagesRef = useRef(null);
   const textareaRef = useRef(null);
   const streamControllerRef = useRef(null);
-  useEffect(() => () => {
-    streamControllerRef.current?.abort(new Error("CHAT_SCOPE_CHANGED"));
-  }, []);
   const sendingRef = useRef(false); // 중복 요청 방지
   const managingRef = useRef(false); // 새 대화 생성 및 삭제의 중복 실행을 즉시 차단
   const skipInitialLoadRef = useRef(null); // 첫 메시지 전송으로 방금 생성된 대화방은 기존 메시지 조회를 생략해 임시 메시지가 사라지지 않도록 한다.
   const activeIdRef = useRef(null);
+
+  const activeConversation = conversations.find(
+    (conversation) => conversation.id === activeId,
+  );
+
+  function updateRequest(key, update) {
+    const next = { ...requestsRef.current, [key]: update(requestsRef.current[key]) };
+    requestsRef.current = next;
+    setRequests(next);
+  }
+  function clearRequest(key) {
+    const next = { ...requestsRef.current };
+    delete next[key];
+    requestsRef.current = next;
+    setRequests(next);
+  }
+
   function selectConversation(id) {
     activeIdRef.current = id;
     setActiveId(id);
   }
 
-  const activeConversation = conversations.find(
-    (conversation) => conversation.id === activeId,
-  );
+  useEffect(() => () => {
+    streamControllerRef.current?.abort(new Error("CHAT_SCOPE_CHANGED"));
+  }, []);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -145,7 +118,7 @@ function ScopedAIChatPage() {
         setConversations(data);
       } catch (err) {
         if (!cancelled) {
-          setError(explainError(err));
+          setError(getAIErrorMessage(err));
         }
       } finally {
         if (!cancelled) setLoadingHistory(false);
@@ -206,7 +179,7 @@ function ScopedAIChatPage() {
         }
       } catch (err) {
         if (!controller.signal.aborted) {
-          setError(getAIChatErrorMessage(err));
+          setError(getAIErrorMessage(err));
         }
       } finally {
         if (!controller.signal.aborted) setLoadingMessages(false);
@@ -320,7 +293,7 @@ function ScopedAIChatPage() {
     updateListScroll();
 
     return () => observer.disconnect();
-  }, [conversations.length, chatAreaHeight, loadingHistory]);
+  }, [conversations.length, chatAreaHeight, loadingHistory, mobileHistoryOpen]);
 
   // 채팅방이 변경되면 새 채팅방의 끝을 보여준다.
   useEffect(() => {
@@ -457,10 +430,8 @@ function ScopedAIChatPage() {
   // 삭제 기능과 동일한 상태 잠금 구조를 사용
   async function handleRenameConversation(conversation, title) {
     if (
-      sendingRef.current ||
       managingRef.current ||
-      loadingHistory ||
-      loadingMessages
+      loadingHistory
     ) {
       throw new Error("다른 작업이 진행 중입니다.");
     }
@@ -496,13 +467,12 @@ function ScopedAIChatPage() {
 
   async function handleDeleteConversation(conversationId) {
     if (
-      sending ||
       loadingHistory ||
-      loadingMessages ||
-      sendingRef.current ||
-      managingRef.current
-    )
-      return;
+      managingRef.current ||
+      requestsRef.current[String(conversationId)]?.sending
+    ) {
+      throw new Error("응답 생성 또는 대화 관리 작업이 진행 중입니다.");
+    }
 
     managingRef.current = true;
     setManagingConversation(true);
@@ -513,15 +483,13 @@ function ScopedAIChatPage() {
         conversationId,
       });
 
-      const remaining = conversations.filter(
+      setConversations((previous) => previous.filter(
         (conversation) => conversation.id !== conversationId,
-      );
-
-      setConversations(remaining);
+      ));
       clearRequest(String(conversationId));
 
-      if (activeId === conversationId) {
-        selectConversation(remaining[0]?.id ?? null);
+      if (activeIdRef.current === conversationId) {
+        selectConversation(null);
         setMessages([]);
       }
     } finally {
@@ -603,6 +571,7 @@ function ScopedAIChatPage() {
     sendingRef.current = true;
     setSending(true);
     setError("");
+
     if (failedMessageId === null) setMessage("");
     updateRequest(key, () => ({
       messages: failedMessageId === null
@@ -610,6 +579,7 @@ function ScopedAIChatPage() {
         : messages.map((item) => item.id === failedMessageId ? pendingMessage : item),
       sending: true, streamContent: "", error: "",
     }));
+
     let conversationId = activeId;
     const updateMessages = (update) => updateRequest(key, (previous) => ({
       ...previous, messages: update(previous.messages),
@@ -744,9 +714,7 @@ function ScopedAIChatPage() {
 
       updateRequest(key, (previous) => ({
         ...previous,
-        error:
-          getAIChatErrorMessage(requestError) +
-          " 다시 시도하면 동일한 요청 키로 처리합니다.",
+        error: getAIErrorMessage(requestError),
       }));
     } finally {
       if (streamControllerRef.current === streamController) streamControllerRef.current = null;
@@ -764,7 +732,8 @@ function ScopedAIChatPage() {
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing
+      !event.nativeEvent.isComposing &&
+      !window.matchMedia("(pointer: coarse)").matches
     ) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();
@@ -774,10 +743,10 @@ function ScopedAIChatPage() {
   return (
     <section>
       {conversationAction && (
-        <ConversationActionModal
+        <AIActionModal
           key={`${conversationAction.action}-${conversationAction.conversation.id}`}
           action={conversationAction.action}
-          conversation={conversationAction.conversation}
+          target={conversationAction.conversation}
           onClose={() => setConversationAction(null)}
           onConfirm={(title) => {
             if (conversationAction.action === "rename") {
@@ -800,7 +769,7 @@ function ScopedAIChatPage() {
       <div
         ref={chatAreaRef}
         className="
-          grid min-w-0 gap-5
+          grid min-w-0 gap-3 lg:gap-5
           grid-cols-1
           lg:h-[var(--chat-area-height)]
           lg:grid-cols-[285px_minmax(0,1fr)]
@@ -808,14 +777,33 @@ function ScopedAIChatPage() {
         style={{
           "--chat-area-height":
             chatAreaHeight === null
-              ? "max(480px, calc(100dvh - 270px))"
+              ? "max(1000px, calc(100dvh - 270px))"
               : `${chatAreaHeight}px`,
         }}
       >
         {/* 대화 목록 */}
-        <aside className="flex h-[300px] min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-[14px] lg:h-full">
-          <div className="flex items-center justify-between gap-2 px-2 py-3">
-            <h2 className="text-[17px] font-bold">대화 목록</h2>
+        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white p-2 lg:py-4 lg:h-full">
+          <div className="flex items-center justify-between gap-2 px-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <h2 className="text-[17px] font-bold">대화 목록</h2>
+              <button
+                type="button"
+                aria-label={mobileHistoryOpen ? "대화 목록 접기" : "대화 목록 펼치기"}
+                aria-expanded={mobileHistoryOpen}
+                aria-controls="ai-conversation-list"
+                onClick={() => {
+                  setConversationMenu(null);
+                  setMobileHistoryOpen((open) => !open);
+                }}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-fixops-muted hover:bg-slate-100 lg:hidden"
+              >
+                <Icon
+                  name="chevron-right"
+                  size={18}
+                  className={`transition-transform duration-250 ease-in-out motion-reduce:transition-none ${mobileHistoryOpen ? "rotate-90" : ""}`}
+                />
+              </button>
+            </div>
 
             <Button
               variant="primary"
@@ -832,136 +820,129 @@ function ScopedAIChatPage() {
             </Button>
           </div>
 
-          <button
-            type="button"
-            aria-label="대화 목록 위로 이동"
-            disabled={!listScroll.up}
-            onClick={() => moveConversationList(-1)}
-            className={`
-              flex h-6 shrink-0 items-center justify-center
-              rounded-lg text-fixops-muted hover:bg-slate-100
-              ${listScroll.up ? "" : "invisible"}
-            `}
-          >
-            <Icon name="chevron-up" size={16} />
-          </button>
-
           <div
-            ref={conversationListRef}
-            onScroll={updateListScroll}
-            className="
-              min-h-0 flex-1 overflow-y-auto overscroll-y-auto
-              [scrollbar-width:none]
-              [&::-webkit-scrollbar]:hidden
-              pl-3 pr-2
-            "
+            id="ai-conversation-list"
+            className={`${mobileHistoryOpen ? "flex" : "hidden"} h-[400px] min-h-0 flex-col lg:flex lg:h-auto lg:flex-1`}
           >
-            <div className="flex flex-col gap-3">
-              {loadingHistory && (
-                <p className="text-sm text-fixops-muted">
-                  대화 목록을 불러오는 중...
-                </p>
-              )}
+            <button
+              type="button"
+              aria-label="대화 목록 위로 이동"
+              disabled={!listScroll.up}
+              onClick={() => moveConversationList(-1)}
+              className={`flex h-6 shrink-0 items-center justify-center rounded-lg text-fixops-muted hover:bg-slate-100 my-1 ${listScroll.up ? "" : "invisible"}
+              `}
+            >
+              <Icon name="chevron-up" size={16} />
+            </button>
 
-              {!loadingHistory && conversations.length === 0 && (
-                <p className="text-sm text-fixops-muted">
-                  저장된 대화가 없습니다. 첫 질문을 입력하면 대화가 시작됩니다.
-                </p>
-              )}
+            <div
+              ref={conversationListRef}
+              onScroll={updateListScroll}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto px-2 scrollbar-none [&::-webkit-scrollbar]:hidden"
+            >
+              <div className="flex flex-col gap-3">
+                {loadingHistory && (
+                  <p className="text-sm text-fixops-muted">
+                    대화 목록을 불러오는 중...
+                  </p>
+                )}
 
-              {!loadingHistory &&
-                conversations.map((conversation) => (
-                  <div
-                    key={conversation.id}
-                    className={`flex items-center rounded-lg ${
-                      conversation.id === activeId
-                        ? "bg-[#eaf1ff]"
-                        : "bg-fixops-background hover:bg-[#eaf1ff]"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={
-                        loadingMessages || managingConversation
-                      }
-                      onClick={() => {
-                        selectConversation(conversation.id);
-                        setError("");
-                      }}
-                      className="
-                      min-h-12 min-w-0 flex-1 cursor-pointer
-                      truncate rounded-lg px-2 py-2
-                      text-left text-sm
-                      disabled:cursor-not-allowed
-                    "
+                {!loadingHistory && conversations.length === 0 && (
+                  <p className="text-sm text-fixops-muted">
+                    저장된 대화가 없습니다. 첫 질문을 입력하면 대화가 시작됩니다.
+                  </p>
+                )}
+
+                {!loadingHistory &&
+                  conversations.map((conversation) => (
+                    <div
+                      key={conversation.id}
+                      className={`flex items-center rounded-lg ${
+                        conversation.id === activeId
+                          ? "bg-[#eaf1ff]"
+                          : "bg-fixops-background hover:bg-[#eaf1ff]"
+                      }`}
                     >
-                      {conversation.title}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={
+                          loadingMessages || managingConversation
+                        }
+                        onClick={() => {
+                          selectConversation(conversation.id);
+                          setError("");
+                        }}
+                        className="min-h-12 min-w-0 flex-1 cursor-pointer truncate rounded-lg p-2 text-left text-sm"
+                      >
+                        {conversation.title}
+                      </button>
 
-                    <button
-                      type="button"
-                      data-conversation-menu-trigger
-                      disabled={
-                        sending ||
-                        managingConversation ||
-                        loadingHistory ||
-                        loadingMessages
-                      }
-                      onClick={(event) => {
-                        toggleConversationMenu(event, conversation.id);
-                      }}
-                      aria-label={`${conversation.title} 메뉴`}
-                      aria-haspopup="menu"
-                      aria-expanded={conversationMenu?.id === conversation.id}
-                      className="
-                      mr-2 flex h-8 w-8 shrink-0 cursor-pointer
-                      items-center justify-center
-                      rounded-lg text-lg font-bold text-slate-500
-                      transition-colors hover:bg-slate-200
-                      hover:text-slate-800
-                      disabled:cursor-not-allowed disabled:opacity-40
-                    "
-                    >
-                      <span aria-hidden="true">···</span>
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        data-conversation-menu-trigger
+                        disabled={managingConversation || loadingHistory}
+                        onClick={(event) => {
+                          toggleConversationMenu(event, conversation.id);
+                        }}
+                        aria-label={`${conversation.title} 메뉴`}
+                        aria-haspopup="menu"
+                        aria-expanded={conversationMenu?.id === conversation.id}
+                        className="
+                          mr-2 flex h-11 w-11 shrink-0 cursor-pointer lg:h-8 lg:w-8
+                          items-center justify-center
+                          rounded-lg text-lg font-bold text-slate-500
+                          transition-colors hover:bg-slate-200
+                          hover:text-slate-800 disabled:opacity-40
+                        "
+                      >
+                        <span aria-hidden="true">···</span>
+                      </button>
+                    </div>
+                  ))}
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            aria-label="대화 목록 아래로 이동"
-            disabled={!listScroll.down}
-            onClick={() => moveConversationList(1)}
-            className={`
-              flex h-6 shrink-0 items-center justify-center
-              rounded-lg text-fixops-muted hover:bg-slate-100 mb-1
-              ${listScroll.down ? "" : "invisible"}
-            `}
-          >
-            <Icon name="chevron" size={16} />
-          </button>
+            <button
+              type="button"
+              aria-label="대화 목록 아래로 이동"
+              disabled={!listScroll.down}
+              onClick={() => moveConversationList(1)}
+              className={`
+                flex h-6 shrink-0 items-center justify-center
+                rounded-lg text-fixops-muted hover:bg-slate-100 my-1
+                ${listScroll.down ? "" : "invisible"}
+              `}
+            >
+              <Icon name="chevron" size={16} />
+            </button>
 
-          <div className="shrink-0 border-t border-fixops-border px-2 pt-4 pb-2">
-            <p className="text-xs leading-relaxed text-fixops-muted">
-              대화 내역은 서버에 저장되며 다시 로그인해도 유지됩니다.
-            </p>
+            <div className="shrink-0 border-t border-fixops-border px-2 pt-4 pb-2">
+              <p className="text-xs leading-relaxed text-fixops-muted">
+                대화 내역은 서버에 저장되며 다시 로그인해도 유지됩니다.
+              </p>
+            </div>
           </div>
         </aside>
 
         {/* 채팅 패널 */}
-        <div className="flex h-[max(560px,75dvh)] min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white lg:h-full">
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fixops-border px-4 py-4 sm:px-7 sm:py-5">
-            <h2 className="text-[19px] font-bold">✧ FixOps AI Assistant</h2>
+        <div className="flex h-[max(360px,70dvh)] min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] border border-fixops-border bg-white lg:h-full">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fixops-border py-2 px-4 sm:px-7 sm:py-5">
+            <h2 className="text-[19px] font-bold">
+              <Icon name="sparkles" className="inline-block mr-3" />
+              <span>FixOps AI Assistant</span>
+            </h2>
 
             {activeRole === "ADMIN" && (
               <Button
                 variant="secondary"
                 onClick={() => setDocumentModalOpen(true)}
                 disabled={!organizationId}
+                title="문서 관리"
+                aria-label="문서 관리"
+                className="max-sm:px-3 border-0 sm:border"
               >
-                문서 관리
+                <Icon name="file-search" className="sm:hidden"/>
+                <span className="hidden sm:inline">문서 관리</span>
               </Button>
             )}
           </div>
@@ -985,13 +966,13 @@ function ScopedAIChatPage() {
               {messages.map((item) => (
                 <div
                   key={item.id}
-                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-[13px] px-5 py-5 text-[14px] leading-7 ${
+                  className={`max-w-[95%] sm:max-w-[85%] min-w-0 whitespace-pre-wrap break-words rounded-[13px] px-3 py-3 sm:px-5 sm:py-5 text-[14px] leading-7 ${
                     item.role === "user"
                       ? "ml-auto bg-[#eaf1ff]"
                       : "mr-auto bg-fixops-background"
                   }`}
                 >
-                  <div>{item.content}</div>
+                  <div>{item.role === "assistant" ? <AssistantMessage content={item.content} /> : item.content}</div>
 
                   {item.failed && (
                     <button
@@ -1009,7 +990,6 @@ function ScopedAIChatPage() {
                         bg-white px-2.5 py-1 mt-2
                         text-xs font-semibold text-fixops-primary
                         transition-colors hover:bg-fixops-background
-                        disabled:cursor-not-allowed
                       "
                     >
                       다시 전송
@@ -1023,8 +1003,8 @@ function ScopedAIChatPage() {
               ))}
 
               {activeSending && (
-                <div className="mr-auto max-w-[85%] whitespace-pre-wrap break-words rounded-[13px] bg-fixops-background px-5 py-4 text-sm text-fixops-text">
-                  {streamContent || statusText}
+                <div className="mr-auto min-w-0 max-w-[95%] whitespace-pre-wrap break-words rounded-[13px] bg-fixops-background px-3 py-3 sm:max-w-[85%] sm:px-5 sm:py-4 text-sm text-fixops-text">
+                  {streamContent || <span role="status">{statusText}</span>}
                 </div>
               )}
             </div>
@@ -1054,7 +1034,7 @@ function ScopedAIChatPage() {
           {(error || currentRequest?.error) && (
             <div
               role="alert"
-              className="mx-6 mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="mx-3 mb-3 break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             >
               {error || currentRequest?.error}
             </div>
@@ -1085,7 +1065,7 @@ function ScopedAIChatPage() {
               className="
                 min-h-[42px] min-w-0 flex-1 resize-none
                 !border-0 bg-transparent
-                px-3 py-2.5 text-[14px] leading-6
+                px-3 py-2.5 text-base leading-6 sm:text-[14px]
                 text-fixops-text
                 !outline-none !ring-0 shadow-none
                 focus:!border-0 focus:!outline-none
@@ -1105,7 +1085,7 @@ function ScopedAIChatPage() {
                 !message.trim()
               }
               className="
-                flex h-10 shrink-0 items-center justify-center
+                flex h-11 shrink-0 items-center justify-center sm:h-10
                 rounded-full bg-fixops-primary px-5
                 text-xs font-bold text-white
                 hover:bg-fixops-primary-hover
@@ -1134,11 +1114,7 @@ function ScopedAIChatPage() {
             ref={conversationMenuRef}
             role="menu"
             aria-label="대화 관리"
-            className="
-            fixed z-[100] w-40 overflow-hidden
-            rounded-xl border border-slate-200
-            bg-white p-1 shadow-lg
-          "
+            className="fixed z-100 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
             style={{
               top: conversationMenu.top,
               left: conversationMenu.left,
@@ -1147,11 +1123,7 @@ function ScopedAIChatPage() {
             <button
               type="button"
               role="menuitem"
-              className="
-              flex w-full items-center rounded-lg
-              px-3 py-2 text-left text-sm
-              text-slate-700 hover:bg-slate-100
-            "
+              className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
               onClick={() => {
                 const conversation = conversations.find(
                   (item) => item.id === conversationMenu.id,
@@ -1173,11 +1145,9 @@ function ScopedAIChatPage() {
             <button
               type="button"
               role="menuitem"
-              className="
-              flex w-full items-center rounded-lg
-              px-3 py-2 text-left text-sm
-              text-red-600 hover:bg-red-50
-            "
+              disabled={requests[String(conversationMenu.id)]?.sending === true}
+              title={requests[String(conversationMenu.id)]?.sending ? "응답 생성이 끝난 후 삭제할 수 있습니다." : undefined}
+              className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => {
                 const conversation = conversations.find(
                   (item) => item.id === conversationMenu.id,

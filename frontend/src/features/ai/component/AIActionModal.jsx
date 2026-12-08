@@ -1,19 +1,49 @@
-import { useRef, useState } from "react";
-import { Alert, Button, Field, Modal } from "../../../components/ui";
+import { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  Button,
+  Field,
+  Modal,
+} from "../../../components/ui/index.jsx";
+import {
+  getAIErrorMessage,
+  getDocumentErrorMessage,
+} from "../util/errors.js";
 
-export default function ConversationActionModal({
+export default function AIActionModal({
   action,
-  conversation,
+  target,
+  targetType = "conversation",
   onClose,
   onConfirm,
 }) {
-  const [title, setTitle] = useState(conversation.title);
+  const isDocument = targetType === "document";
+  const isDelete = action === "delete";
+  const targetName = isDocument ? target.filename : target.title;
+  const targetLabel = isDocument ? "문서" : "대화";
+
+  const [title, setTitle] = useState(targetName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pendingRef = useRef(false);
 
-  const isDelete = action === "delete";
+  const pendingRef = useRef(false);
+  const cancelButtonRef = useRef(null);
+
   const trimmedTitle = title.trim();
+
+  useEffect(() => {
+    if (!isDelete) return;
+
+    const previousFocus = document.activeElement;
+
+    cancelButtonRef.current?.focus();
+
+    return () => {
+      if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
+    };
+  }, [isDelete]);
 
   function close() {
     if (!pendingRef.current) {
@@ -26,7 +56,10 @@ export default function ConversationActionModal({
 
     if (pendingRef.current) return;
 
-    if (!isDelete && (!trimmedTitle || trimmedTitle.length > 200)) {
+    if (
+      !isDelete &&
+      (!trimmedTitle || trimmedTitle.length > 200)
+    ) {
       setError("대화 이름은 1~200자로 입력해 주세요.");
       return;
     }
@@ -36,10 +69,20 @@ export default function ConversationActionModal({
     setError("");
 
     try {
-      await onConfirm(isDelete ? undefined : trimmedTitle);
+      await onConfirm(
+        isDelete ? undefined : trimmedTitle
+      );
+
       onClose();
     } catch (err) {
-      setError(err);
+      setError(
+        isDocument
+          ? getDocumentErrorMessage(
+              err,
+              "문서 삭제에 실패했습니다."
+            )
+          : getAIErrorMessage(err)
+      );
     } finally {
       pendingRef.current = false;
       setBusy(false);
@@ -49,30 +92,43 @@ export default function ConversationActionModal({
   return (
     <Modal
       open
-      title={isDelete ? "대화 삭제" : "대화 이름 수정"}
+      title={
+        isDelete
+          ? `${targetLabel} 삭제`
+          : "대화 이름 수정"
+      }
       description={
         isDelete
-          ? "삭제한 대화와 메시지는 복구할 수 없습니다."
+          ? isDocument
+            ? "삭제한 문서는 AI 검색에서 제외됩니다."
+            : "삭제한 대화와 메시지는 복구할 수 없습니다."
           : "대화 목록에 표시할 이름을 변경합니다."
       }
       onClose={close}
     >
-      <form onSubmit={handleSubmit} className="grid gap-5">
+      <form
+        onSubmit={handleSubmit}
+        className="grid gap-5"
+      >
         {isDelete ? (
           <div className="rounded-lg bg-fixops-background p-4">
             <p className="text-sm text-fixops-text">
-              다음 대화를 삭제하시겠습니까?
+              {isDocument
+                ? "다음 문서를 삭제하시겠습니까?"
+                : "다음 대화를 삭제하시겠습니까?"}
             </p>
 
             <p className="mt-2 break-words text-sm font-semibold">
-              {conversation.title}
+              {targetName}
             </p>
           </div>
         ) : (
           <Field
             label="대화 이름"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) =>
+              setTitle(event.target.value)
+            }
             maxLength={200}
             required
             disabled={busy}
@@ -80,10 +136,13 @@ export default function ConversationActionModal({
           />
         )}
 
-        {error && <Alert tone="error">{error}</Alert>}
+        {error && (
+          <Alert tone="error">{error}</Alert>
+        )}
 
         <div className="flex justify-end gap-2">
           <Button
+            ref={cancelButtonRef}
             variant="secondary"
             type="button"
             onClick={close}
@@ -99,7 +158,7 @@ export default function ConversationActionModal({
               busy ||
               (!isDelete &&
                 (!trimmedTitle ||
-                  trimmedTitle === conversation.title))
+                  trimmedTitle === targetName))
             }
           >
             {busy

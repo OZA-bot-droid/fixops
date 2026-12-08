@@ -1,4 +1,4 @@
-import api from "../../../api/client.js";
+import api, { unwrap } from "../../../api/client.js";
 
 export async function uploadRagDocument({
   file,
@@ -26,15 +26,20 @@ export async function uploadRagDocument({
     }
   );
 
-  return response.data?.data ?? response.data;
+  return unwrap(response);
 }
 
 export async function getRagDocuments({
   organizationId,
   complexId,
+  limit = 20,
+  cursor = null,
 }) {
-  const params =
-    complexId == null ? {} : { complex_id: complexId };
+  const params = {
+    ...(complexId == null ? {} : { complex_id: complexId }),
+    limit,
+    ...(cursor == null ? {} : { cursor }),
+  };
 
   const response = await api.get("/ai/documents", {
     params,
@@ -44,19 +49,23 @@ export async function getRagDocuments({
   });
 
   // FastAPI 원본 응답과 Gateway 래핑 응답 모두 지원
-  const documents =
-    response.data?.data ?? response.data;
+  const page = unwrap(response);
 
-  if (!Array.isArray(documents)) {
-    console.error(
-      "[AI] Invalid document list response:",
-      response.data
-    );
+  if (
+    !page ||
+    !Array.isArray(page.items) ||
+    !page.items.every((item) => typeof item.document_id === "string" && /^[1-9]\d*$/.test(item.document_id)) ||
+    typeof page.has_more !== "boolean" ||
+    (page.has_more
+      ? typeof page.next_cursor !== "string" || !/^[1-9]\d*$/.test(page.next_cursor) || page.items.at(-1)?.document_id !== page.next_cursor
+      : page.next_cursor !== null)
+  ) {
+    console.error("[AI] Invalid document list response");
 
     throw new Error("INVALID_DOCUMENT_LIST");
   }
 
-  return documents;
+  return page;
 }
 
 export async function deleteRagDocument({
@@ -74,29 +83,6 @@ export async function deleteRagDocument({
     },
     timeout: 30000,
   });
-}
-
-export async function reindexRagDocument({
-  documentId,
-  organizationId,
-  complexId,
-}) {
-  const params =
-    complexId == null ? {} : { complex_id: complexId };
-
-  const response = await api.post(
-    `/ai/documents/${documentId}/reindex`,
-    null,
-    {
-      params,
-      headers: {
-        "X-Organization-Id": organizationId,
-      },
-      timeout: 180000,
-    },
-  );
-
-  return response.data;
 }
 
 export async function updateRagDocumentVisibility({
@@ -120,5 +106,5 @@ export async function updateRagDocumentVisibility({
     }
   );
 
-  return response.data?.data ?? response.data;
+  return unwrap(response);
 }

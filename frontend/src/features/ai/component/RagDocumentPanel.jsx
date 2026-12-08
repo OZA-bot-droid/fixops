@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
+import { getDocumentErrorMessage } from "../util/errors.js";
+import AIActionModal from "./AIActionModal.jsx";
 
 import {
   getRagDocuments,
   uploadRagDocument,
   deleteRagDocument,
-  reindexRagDocument,
   updateRagDocumentVisibility,
 } from "../api/chatApi.js";
 
@@ -13,40 +14,6 @@ const VISIBILITY_OPTIONS = [
   { value: "RESTRICTED", label: "비공개" },
   { value: "COMPLEX", label: "공개" },
 ];
-
-// FixOps 공통 오류 응답 메시지 추출
-function getErrorMessage(error, fallback) {
-  const status = error.response?.status;
-
-  const message =
-    error.response?.data?.error?.message ??
-    error.response?.data?.detail;
-
-  if (status === 422) {
-    return (
-      typeof message === "string" &&
-      message !== "입력값을 확인해 주세요."
-        ? message
-        : "PDF 파일 형식이나 내용을 확인해 주세요."
-    );
-  }
-
-  if (status === 413) {
-    return "PDF 파일은 10MB 이하만 업로드할 수 있습니다.";
-  }
-
-  if (status === 403) {
-    return "해당 문서를 관리할 권한이 없습니다.";
-  }
-
-  if (status === 503) {
-    return "서버 연결에 문제가 있습니다. 잠시 후 다시 시도해 주세요.";
-  }
-
-  return typeof message === "string"
-    ? message
-    : fallback;
-}
 
 export default function RagDocumentPanel({
   organizationId,
@@ -56,16 +23,22 @@ export default function RagDocumentPanel({
 }) {
   const [file, setFile] = useState(null);
   const [documents, setDocuments] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [processingId, setProcessingId] = useState(null);       // 현재 처리 중인 문서 ID
-  const [processingType, setProcessingType] = useState(null);   // 삭제와 재색인 작업 구분
-
+  const [processingType, setProcessingType] = useState(null);   // 삭제와 공개 범위 변경 구분
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [message, setMessage] = useState("");
   const [listError, setListError] = useState("");
   const [actionError, setActionError] = useState("");
   const [visibility, setVisibility] = useState("RESTRICTED"); // PDF 공개 범위. 기본값은 제한 문서
   const [visibilityDrafts, setVisibilityDrafts] = useState({});
+
+  const requestGeneration = useRef(0);
+  const loadMoreLock = useRef(false);
 
   const validOrganization =
     organizationId != null &&
@@ -85,71 +58,86 @@ export default function RagDocumentPanel({
     );
 
   const canManage = role === "ADMIN";
-  const busy = uploading || processingId !== null;  // 업로드·삭제·재색인 중 다른 관리 작업 차단
+  const busy = uploading || processingId !== null || loadingDocuments;  // 문서 관리 작업 중 다른 작업 차단
 
   useEffect(() => {
-    let cancelled = false;
-
+    const generation = ++requestGeneration.current;
     setDocuments([]);
+    setNextCursor(null);
+    setHasMore(false);
+    loadMoreLock.current = false;
+    setLoadingMore(false);
+    setVisibilityDrafts({});
     setMessage("");
     setListError("");
     setActionError("");
 
-    if (!validScope) {
+    if (!validScope || !canManage) {
       setLoadingDocuments(false);
-      return;
+      return () => { ++requestGeneration.current; };
     }
 
     setLoadingDocuments(true);
-
     getRagDocuments({ organizationId, complexId })
-      .then((data) => {
-        if (cancelled) return;
-
-        if (!Array.isArray(data)) {
-          setListError(
-            "문서 목록 응답 형식이 올바르지 않습니다."
-          );
-          return;
-        }
-
-        setDocuments(data);
+      .then((page) => {
+        if (requestGeneration.current !== generation) return;
+        setDocuments(page.items);
+        setNextCursor(page.next_cursor);
+        setHasMore(page.has_more);
       })
       .catch((error) => {
-        if (cancelled) return;
-
-        setListError(
-          getErrorMessage(
-            error,
-            "문서 목록을 불러오지 못했습니다.",
-          )
-        );
+        if (requestGeneration.current !== generation) return;
+        setListError(getDocumentErrorMessage(error, "문서 목록을 불러오지 못했습니다."));
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoadingDocuments(false);
-        }
+        if (requestGeneration.current === generation) setLoadingDocuments(false);
       });
+    return () => { ++requestGeneration.current; };
+  }, [organizationId, complexId, organizationKind, validScope, canManage]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    organizationId,
-    complexId,
-    organizationKind,
-    validScope,
-  ]);
-
-  // 서버의 최신 문서 목록 재조회
   async function refreshDocuments() {
-    const data = await getRagDocuments({
-      organizationId,
-      complexId,
-    });
+    const generation = ++requestGeneration.current;
+    loadMoreLock.current = false;
+    setLoadingMore(false);
+    setLoadingDocuments(true);
+    try {
+      const page = await getRagDocuments({ organizationId, complexId });
+      if (requestGeneration.current !== generation) return;
+      setDocuments(page.items);
+      setNextCursor(page.next_cursor);
+      setHasMore(page.has_more);
+      setVisibilityDrafts({});
+      setListError("");
+    } finally {
+      if (requestGeneration.current === generation) setLoadingDocuments(false);
+    }
+  }
 
-    setDocuments(data);
+  async function loadMoreDocuments() {
+    if (!validScope || !canManage || !hasMore || nextCursor == null || loadMoreLock.current || loadingMore || loadingDocuments || busy) return;
+    loadMoreLock.current = true;
+    const generation = requestGeneration.current;
+    setLoadingMore(true);
     setListError("");
+    try {
+      const page = await getRagDocuments({ organizationId, complexId, cursor: nextCursor });
+      if (requestGeneration.current !== generation) return;
+      setDocuments((previous) => {
+        const seen = new Set(previous.map((item) => item.document_id));
+        return [...previous, ...page.items.filter((item) => !seen.has(item.document_id))];
+      });
+      setNextCursor(page.next_cursor);
+      setHasMore(page.has_more);
+    } catch (error) {
+      if (requestGeneration.current === generation) {
+        setListError(getDocumentErrorMessage(error, "다음 문서 목록을 불러오지 못했습니다."));
+      }
+    } finally {
+      if (requestGeneration.current === generation) {
+        loadMoreLock.current = false;
+        setLoadingMore(false);
+      }
+    }
   }
 
   async function handleUpload(event) {
@@ -177,10 +165,10 @@ export default function RagDocumentPanel({
           visibility,
         });
       } catch (error) {
-        console.error("[AI] PDF 업로드 실패:", error);
+        console.error("[AI] PDF 업로드 실패");
 
         setActionError(
-          getErrorMessage(
+          getDocumentErrorMessage(
             error,
             "PDF 업로드에 실패했습니다."
           )
@@ -205,7 +193,7 @@ export default function RagDocumentPanel({
       try {
         await refreshDocuments();
       } catch (error) {
-        console.error("[AI] 문서 목록 갱신 실패:", error);
+        console.error("[AI] 문서 목록 갱신 실패");
 
         setListError(
           "PDF는 등록되었지만 문서 목록 갱신에 실패했습니다."
@@ -216,62 +204,61 @@ export default function RagDocumentPanel({
     }
 
   async function handleVisibilityChange(document) {
-  if (!validScope || !canManage || busy) return;
+    if (!validScope || !canManage || busy) return;
 
-  const nextVisibility =
-    visibilityDrafts[document.document_id] ??
-    document.visibility;
+    const nextVisibility =
+      visibilityDrafts[document.document_id] ??
+      document.visibility;
 
-  if (nextVisibility === document.visibility) return;
+    if (nextVisibility === document.visibility) return;
 
-  setProcessingId(document.document_id);
-  setProcessingType("visibility");
-  setActionError("");
-  setMessage("");
+    setProcessingId(document.document_id);
+    setProcessingType("visibility");
+    setActionError("");
+    setMessage("");
 
-  try {
-    const result = await updateRagDocumentVisibility({
-      documentId: document.document_id,
-      organizationId,
-      complexId,
-      visibility: nextVisibility,
-    });
+    try {
+      const result = await updateRagDocumentVisibility({
+        documentId: document.document_id,
+        organizationId,
+        complexId,
+        visibility: nextVisibility,
+      });
 
-    setDocuments((previous) =>
-      previous.map((item) =>
-        item.document_id === document.document_id
-          ? { ...item, visibility: result.visibility }
-          : item
-      )
-    );
+      setDocuments((previous) =>
+        previous.map((item) =>
+          item.document_id === document.document_id
+            ? { ...item, visibility: result.visibility }
+            : item
+        )
+      );
 
-    setMessage(
-      `${document.filename}의 공개 범위를 ` +
-      `${result.visibility}로 변경했습니다.`
-    );
-  } catch (error) {
-    setActionError(
-      getErrorMessage(
-        error,
-        "문서 공개 범위 변경에 실패했습니다."
-      )
-    );
-  } finally {
-    setProcessingId(null);
-    setProcessingType(null);
+      const visibilityLabel = VISIBILITY_OPTIONS.find(
+        (option) => option.value === result.visibility
+      )?.label ?? result.visibility;
+
+      setMessage(
+        `${document.filename}의 공개 범위를 ` +
+        `${visibilityLabel}로 변경했습니다.`
+      );
+    } catch (error) {
+      setActionError(
+        getDocumentErrorMessage(
+          error,
+          "문서 공개 범위 변경에 실패했습니다."
+        )
+      );
+    } finally {
+      setProcessingId(null);
+      setProcessingType(null);
+    }
   }
-}
 
   // 삭제 확인 후 API 호출, 목록에서 제거
   async function handleDelete(document) {
-    if (!validScope || !canManage || busy) return;
-
-    const confirmed = window.confirm(
-      `"${document.filename}" 문서를 삭제할까요?\n` +
-      "삭제하면 AI 검색에서 제외됩니다."
-    );
-
-    if (!confirmed) return;
+    if (!validScope || !canManage || busy) {
+      throw new Error("문서를 삭제할 수 없는 상태입니다.");
+    }
 
     setProcessingId(document.document_id);
     setProcessingType("delete");
@@ -285,59 +272,21 @@ export default function RagDocumentPanel({
         complexId,
       });
 
-      setDocuments((previous) =>
+      setDocuments(previous =>
         previous.filter(
-          (item) =>
-            item.document_id !== document.document_id
+          item => item.document_id !== document.document_id
         )
       );
 
-      setMessage(
-        `${document.filename} 문서를 삭제했습니다.`
-      );
-    } catch (error) {
-      setActionError(
-        getErrorMessage(
-          error,
-          "문서 삭제에 실패했습니다.",
-        )
-      );
-    } finally {
-      setProcessingId(null);
-      setProcessingType(null);
-    }
-  }
+      setMessage(`${document.filename} 문서를 삭제했습니다.`);
 
-  // Embedding 재색인 요청, 결과 표시
-  async function handleReindex(document) {
-    if (!validScope || !canManage || busy) return;
-
-    setProcessingId(document.document_id);
-    setProcessingType("reindex");
-    setActionError("");
-    setMessage("");
-
-    try {
-      const result = await reindexRagDocument({
-        documentId: document.document_id,
-        organizationId,
-        complexId,
-      });
-
-      setMessage(
-        `${document.filename} 재색인 완료 ` +
-        `(${result.chunk_count}청크, ` +
-        `${result.embedding_dimension}차원)`
-      );
-
-      await refreshDocuments();
-    } catch (error) {
-      setActionError(
-        getErrorMessage(
-          error,
-          "문서 재색인 또는 목록 갱신에 실패했습니다.",
-        )
-      );
+      try {
+        await refreshDocuments();
+      } catch {
+        setListError(
+          "문서는 삭제되었지만 목록 갱신에 실패했습니다."
+        );
+      }
     } finally {
       setProcessingId(null);
       setProcessingType(null);
@@ -346,6 +295,17 @@ export default function RagDocumentPanel({
 
   return (
     <div className="space-y-6">
+      {deleteTarget && (
+        <AIActionModal
+          key={deleteTarget.document_id}
+          action="delete"
+          target={deleteTarget}
+          targetType="document"
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => handleDelete(deleteTarget)}
+        />
+      )}
+
       {!validScope && (
         <div
           role="status"
@@ -377,7 +337,7 @@ export default function RagDocumentPanel({
             onChange={(event) =>
               setFile(event.target.files?.[0] ?? null)
             }
-            className="block w-full rounded-lg border border-fixops-border bg-slate-50 p-3 text-sm text-fixops-text"
+            className="block min-w-0 max-w-full w-full rounded-lg border border-fixops-border bg-slate-50 p-3 text-sm text-fixops-text"
           />
 
           <div className="space-y-2">
@@ -423,20 +383,18 @@ export default function RagDocumentPanel({
 
       <div className="border-t border-fixops-border pt-5">
         <h3 className="mb-4 text-sm font-bold text-fixops-text">
-          등록된 문서 ({documents.length})
+          등록된 문서 (현재 {documents.length}건 표시)
         </h3>
 
         {!validScope ? (
           <p className="rounded-lg bg-slate-50 p-4 text-sm text-fixops-muted">
             문서 조회 범위가 선택되지 않았습니다.
           </p>
-        ) : loadingDocuments ? (
+        ) : !canManage ? (
+          <p className="rounded-lg bg-slate-50 p-4 text-sm text-fixops-muted">관리자만 문서를 조회할 수 있습니다.</p>
+        ) : loadingDocuments && documents.length === 0 ? (
           <p className="rounded-lg bg-slate-50 p-4 text-sm text-fixops-muted">
             문서 목록을 불러오는 중입니다...
-          </p>
-        ) : listError ? (
-          <p role="alert" className="text-sm text-red-600">
-            {listError}
           </p>
         ) : documents.length === 0 ? (
           <p className="rounded-lg bg-slate-50 p-4 text-sm text-fixops-muted">
@@ -444,88 +402,91 @@ export default function RagDocumentPanel({
           </p>
         ) : (
           <ul className="space-y-2">
-            {documents.map((document) => {
-              const processing =
-                processingId === document.document_id;
+            {documents.map((document) =>
+              <li
+                key={document.document_id}
+                className="rounded-lg border border-fixops-border bg-slate-50 p-4"
+              >
+                <p className="break-all text-sm font-semibold text-fixops-text">
+                  {document.filename}
+                </p>
 
-              return (
-                <li
-                  key={document.document_id}
-                  className="rounded-lg border border-fixops-border bg-slate-50 p-4"
-                >
-                  <p className="break-all text-sm font-semibold text-fixops-text">
-                    {document.filename}
-                  </p>
+                <p className="mt-1 text-xs text-fixops-muted">
+                  문서 ID: {document.document_id}
+                </p>
 
-                  <p className="mt-1 text-xs text-fixops-muted">
-                    문서 ID: {document.document_id}
-                  </p>
+                {canManage && (
+                  <div className="mt-3">
+                    <p className="mb-1 text-xs text-fixops-muted">
+                      공개 범위
+                    </p>
 
-                  {canManage && (
-                      <div className="mt-3 flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                          <CustomSelect
-                            label={`${document.filename} 공개 범위`}
-                            variant="compact"
-                            value={visibilityDrafts[document.document_id] ?? document.visibility}
-                            options={VISIBILITY_OPTIONS}
-                            disabled={busy || !validScope}
-                            onValueChange={value =>
-                              setVisibilityDrafts(previous => ({
-                                ...previous,
-                                [document.document_id]: value,
-                              }))
-                            }
-                          />
-                        </div>
-
-                        <Button variant="primary" size="sm"
-                          type="button"
-                          onClick={() => handleVisibilityChange(document)}
-                          disabled={
-                            busy ||
-                            !validScope ||
-                            (visibilityDrafts[document.document_id] ??
-                              document.visibility) === document.visibility
+                    <div className="flex items-stretch gap-2">
+                      <div className="min-w-0 flex-1">
+                        <CustomSelect
+                          value={
+                            visibilityDrafts[document.document_id] ??
+                            document.visibility
                           }
-                        >
-                          {processingId === document.document_id &&
-                          processingType === "visibility"
-                            ? "변경 중..."
-                            : "변경"}
-                        </Button>
+                          options={VISIBILITY_OPTIONS}
+                          disabled={busy || !validScope}
+                          onValueChange={value =>
+                            setVisibilityDrafts(previous => ({
+                              ...previous,
+                              [document.document_id]: value,
+                            }))
+                          }
+                        />
                       </div>
-                    )}
 
-                  {canManage && (
-                    <div className="mt-3 flex justify-end gap-2">
-                      <Button variant="secondary" size="sm"
+                      <Button
+                        variant="primary"
+                        size="sm"
                         type="button"
-                        disabled={busy || !validScope}
-                        onClick={() => handleReindex(document)}
+                        onClick={() => handleVisibilityChange(document)}
+                        disabled={
+                          busy ||
+                          !validScope ||
+                          (visibilityDrafts[document.document_id] ??
+                            document.visibility) === document.visibility
+                        }
                       >
-                        {processing &&
-                        processingType === "reindex"
-                          ? "재색인 중..."
-                          : "재색인"}
+                        {processingId === document.document_id &&
+                        processingType === "visibility"
+                          ? "변경 중..."
+                          : "변경"}
                       </Button>
 
-                      <Button variant="danger" size="sm"
+                      <Button
+                        variant="danger"
+                        size="sm"
                         type="button"
                         disabled={busy || !validScope}
-                        onClick={() => handleDelete(document)}
+                        onClick={() => setDeleteTarget(document)}
                       >
-                        {processing &&
+                        {processingId === document.document_id &&
                         processingType === "delete"
                           ? "삭제 중..."
                           : "삭제"}
                       </Button>
                     </div>
-                  )}
-                </li>
-              );
-            })}
+                  </div>
+                )}
+              </li>
+            )}
           </ul>
+        )}
+        {listError && validScope && canManage && !loadingDocuments && (
+          <div className="mt-3 space-y-2"><p role="alert" className="text-sm text-red-600">{listError}</p><Button variant="secondary" size="sm" type="button" disabled={busy || loadingMore} onClick={() => refreshDocuments().catch(error => setListError(getDocumentErrorMessage(error, "목록 갱신에 실패했습니다.")))}>목록 다시 불러오기</Button></div>
+        )}
+        {hasMore && !loadingDocuments && validScope && canManage && (
+          <div className="mt-4 flex justify-center">
+            <Button variant="secondary" size="md" type="button"
+              disabled={busy || loadingMore}
+              onClick={loadMoreDocuments}>
+              {loadingMore ? "불러오는 중..." : "문서 더 보기"}
+            </Button>
+          </div>
         )}
       </div>
     </div>
