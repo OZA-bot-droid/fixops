@@ -1,0 +1,9 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mutationOutcomeUnknown, createOutcomeGate } from './mutationOutcome.mjs';
+const response=(status,code)=>({response:{status,data:{error:{code}}}});
+for (const [name,e,expected] of [
+ ['timeout',{code:'ECONNABORTED'},true],['network',{code:'ERR_NETWORK'},true],['cancel',{code:'ERR_CANCELED'},true],['bad success body',new Error('INVALID_RESPONSE'),true],['auth generation',new Error('AUTH_STATE_CHANGED'),true],['gateway timeout',response(504,'DEPENDENCY_UNAVAILABLE'),true],['server error',response(500,'INTERNAL_ERROR'),true],['service unavailable',response(503,'DEPENDENCY_UNAVAILABLE'),true],['request timeout',response(408,'REQUEST_TIMEOUT'),true],['validation rejection',response(422,'ROSTER_VALIDATION_FAILED'),false],['conflict rejection',response(409,'INVALID_STATE_TRANSITION'),false],['rate limit',response(429,'RATE_LIMITED'),false],['forbidden',response(403,'ORG_ACCESS_DENIED'),false],['unauthorized',response(401,'SESSION_REVOKED'),false],['unstructured 400',{response:{status:400,data:'bad request'}},true],['unexpected 200',response(200,'INVALID_INPUT'),true],['missing code',response(409,undefined),true],['top-level code',{response:{status:400,data:{code:'INVALID_INPUT'}}},false],['invalid error code',response(400,'bad request'),true]
+]) test(name,()=>assert.equal(mutationOutcomeUnknown(e),expected));
+test('gate blocks immediately and only explicit acknowledgement clears it',()=>{const g=createOutcomeGate();assert.equal(g.isBlocked(),false);g.markUnknown();assert.equal(g.isBlocked(),true);g.markUnknown();assert.equal(g.isBlocked(),true);g.acknowledge();assert.equal(g.isBlocked(),false);});
+test('independent mounted forms do not share locks',()=>{const a=createOutcomeGate(),b=createOutcomeGate();a.markUnknown();assert.equal(b.isBlocked(),false);});

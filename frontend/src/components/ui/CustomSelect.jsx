@@ -343,7 +343,7 @@ export default function CustomSelect({
         aria-invalid={invalid || !!error || undefined}
         onClick={() => (open ? close(true) : show())}
         onKeyDown={handleKey}
-        className={`flex w-full min-w-0 items-center gap-2 rounded-[9px] border bg-white text-left text-fixops-text transition-colors duration-150 hover:bg-fixops-background focus-visible:border-fixops-primary disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${styles.trigger} ${invalid || error ? "border-fixops-danger" : open ? "border-fixops-primary ring-2 ring-fixops-primary/10" : "border-fixops-border"} ${className}`}
+        className={`fixops-input-control flex w-full min-w-0 items-center gap-2 text-left ${styles.trigger} ${className}`}
       >
         {context && (
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-fixops-background text-fixops-primary">
@@ -427,7 +427,7 @@ export default function CustomSelect({
                     setQuery(e.target.value);
                     setActive(-1);
                   }}
-                  className="h-10 w-full rounded-[9px] border border-fixops-border bg-white pl-9 pr-3 text-[13px] placeholder:text-fixops-muted focus:border-fixops-primary"
+                  className="fixops-input-control h-10 w-full pl-9 pr-3 text-[13px] placeholder:text-fixops-muted"
                 />
               </div>
             )}

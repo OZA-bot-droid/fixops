@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fallbackErrorMessage, canAcknowledgeOutcome } from './errorFeedback.mjs';
+for (const [status,word] of [[400,'입력값'],[401,'인증'],[403,'권한'],[404,'찾을'],[408,'초과'],[409,'최신'],[413,'크기'],[422,'검증'],[429,'제한'],[500,'서버 오류'],[502,'응답'],[503,'일시적'],[504,'초과']]) test(`HTTP ${status}`,()=>{const msg=fallbackErrorMessage({response:{status,data:{error:{message:'SECRET STACK'}}}});assert.ok(msg.includes(word));assert.ok(!msg.includes('SECRET'));});
+for (const code of ['ECONNABORTED','ETIMEDOUT']) test(code,()=>assert.match(fallbackErrorMessage({code}),/초과/));
+test('network',()=>assert.match(fallbackErrorMessage({}),/연결/));
+test('cancel',()=>assert.match(fallbackErrorMessage({code:'ERR_CANCELED'}),/취소/));
+test('unknown status',()=>assert.match(fallbackErrorMessage({response:{status:418}}),/처리/));
+const ready={blocked:true,busy:false,confirmed:true,lookupError:false};
+test('explicit confirmation',()=>assert.equal(canAcknowledgeOutcome(ready),true));
+for(const [key,value] of [['blocked',false],['busy',true],['confirmed',false],['lookupError',true]])test(`gate ${key}`,()=>assert.equal(canAcknowledgeOutcome({...ready,[key]:value}),false));
+test('missing state',()=>assert.equal(canAcknowledgeOutcome(),false));

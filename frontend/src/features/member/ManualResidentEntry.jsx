@@ -1,3 +1,6 @@
+import { useToast } from "../../components/ui/ToastProvider";
+import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
+import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
 import { validateResidentInput } from "./residentInput.mjs";
 import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, Card, CustomSelect, Field, Modal } from "../../components/ui";
@@ -9,11 +12,13 @@ import { residentLocationOptions } from "./residentLocationOptions.mjs";
 
 const empty = { name: "", contact: "" };
 export default function ManualResidentEntry({ organizationId, complexId }) {
+  const { notify } = useToast();
   const [open,setOpen]=useState(false), [busy,setBusy]=useState(false);
   const [data,setData]=useState(empty), [error,setError]=useState(""), [saved,setSaved]=useState(false);
   const [catalog,setCatalog]=useState(null), [loading,setLoading]=useState(false), [loadError,setLoadError]=useState("");
   const [buildingId,setBuildingId]=useState(""), [unitId,setUnitId]=useState(""), [revision,setRevision]=useState(0);
   const pending=useRef(false), mounted=useRef(false);
+  const outcome=useMutationOutcome();
   const buildingLabel=useId(), unitLabel=useId();
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   useEffect(()=>{
@@ -32,24 +37,26 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
   const building=catalog?.buildings.find(b=>b.value===buildingId);
   const unit=building?.units.find(u=>u.value===unitId);
   const input=validateResidentInput(data.name,data.contact);
-  const canSubmit=!!building&&!!unit&&!loading&&!loadError&&!busy&&input.valid;
+  const canSubmit=!!building&&!!unit&&!loading&&!loadError&&!busy&&!outcome.blocked&&input.valid;
   function close(){if(!pending.current){setOpen(false);setData(empty);setError("");setCatalog(null);setBuildingId("");setUnitId("");}}
   function refresh(){if(pending.current)return;setCatalog(null);setBuildingId("");setUnitId("");setLoadError("");setLoading(true);setRevision(v=>v+1);}
   async function submit(e){
-    e.preventDefault();if(pending.current||!canSubmit)return;
+    e.preventDefault();if(pending.current||outcome.isBlocked()||!canSubmit)return;
     pending.current=true;setBusy(true);setError("");
     try {
       const result=unwrap(await api.post(`/complexes/${complexId}/roster-entries`,{buildingNo:building.code,unitNo:unit.code,name:input.name,contact:input.contact}));
       if(result?.id==null)throw new Error("INVALID_RESPONSE");
-      if(mounted.current){setSaved(true);setOpen(false);setData(empty);setCatalog(null);setBuildingId("");setUnitId("");}
-    }catch(e){if(mounted.current){const code=errorCode(e);setError(code==="ROSTER_IMPORT_CONFLICT"?"이미 등록된 정보이거나 명부 상태가 변경되었습니다. 기존 정보를 확인해 주세요.":code==="ROSTER_VALIDATION_FAILED"?"입력값 또는 선택한 세대 정보를 확인해 주세요. 동·호수 목록을 다시 조회합니다.":explainError(e));if(code==="ROSTER_VALIDATION_FAILED"){setCatalog(null);setBuildingId("");setUnitId("");setRevision(v=>v+1);}}}
+      if(mounted.current){setSaved(true); notify("입주민 정보가 등록되었습니다.", { tone: "success", announce: false });setOpen(false);setData(empty);setCatalog(null);setBuildingId("");setUnitId("");}
+    }catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setError("");return;}const code=errorCode(e);setError(code==="ROSTER_IMPORT_CONFLICT"?"이미 등록된 정보이거나 명부 상태가 변경되었습니다. 기존 정보를 확인해 주세요.":code==="ROSTER_VALIDATION_FAILED"?"입력값 또는 선택한 세대 정보를 확인해 주세요. 동·호수 목록을 다시 조회합니다.":explainError(e));if(code==="ROSTER_VALIDATION_FAILED"){setCatalog(null);setBuildingId("");setUnitId("");setRevision(v=>v+1);}}}
     finally{pending.current=false;if(mounted.current)setBusy(false);}
   }
   return <Card className="mb-6 grid gap-3 p-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">입주민 직접 등록</h2><Button onClick={()=>{setSaved(false);setOpen(true);}}>입주민 추가</Button></div>
     <p className="text-sm text-fixops-muted">등록된 동·호수를 선택하여 명부 파일 없이 입주민 정보를 추가합니다. 등록 후 본인 확인 및 세대 연결이 필요합니다.</p>
+    {!open&&<MutationOutcomeNotice outcome={outcome} busy={busy} check="개별 입주민 관리 또는 등록코드 발급 목록에서 기존 명부를 확인해 주세요."/>}
     {saved&&<><Alert tone="success">입주민 정보가 등록되었습니다.</Alert><LinkButton to="/residents/registration-codes">등록코드 발급 관리</LinkButton></>}
     <Modal open={open} title="입주민 직접 등록" onClose={close}>
+      <MutationOutcomeNotice outcome={outcome} busy={busy} check="개별 입주민 관리 또는 등록코드 발급 목록에서 기존 명부를 확인해 주세요."/>
       <form className="grid gap-4" onSubmit={submit}>
         <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">세대 선택</p><Button variant="secondary" size="sm" disabled={busy||loading} onClick={refresh}>동·호수 다시 조회</Button></div>
         {loading&&<p role="status" className="text-sm text-fixops-muted">등록된 동·호수 조회 중…</p>}
