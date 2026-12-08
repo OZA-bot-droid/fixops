@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
 from app.rag.chunker import split_document
-from app.rag.pdf_extractor import PDFValidationError, extract_pdf_pages
+from app.rag.pdf_extractor import PDFValidationError
+from app.rag.pdf_isolation import extract_pdf_isolated as extract_pdf
 from app.rag.pgvector_store import PgVectorStore
 from app.rag.vector_search import (
     EmbeddingModel,
@@ -19,6 +20,7 @@ class IngestionResult:
     page_count: int
     chunk_count: int
     embedding_dimension: int
+    text_page_count: int
 
 
 # DB 저장 전 준비된 문서와 Embedding 데이터를 보관
@@ -29,8 +31,10 @@ class PreparedDocument:
     complex_id: int | None
     filename: str
     page_count: int
+    text_page_count: int
     indexed_chunks: list[IndexedChunk]
     embedding_dimension: int
+    embedding_model: str
     visibility: str = "RESTRICTED"
 
 
@@ -68,7 +72,7 @@ class RagIngestionPipeline:
     ) -> PreparedDocument:
 
         # 1. PDF에서 텍스트 페이지 추출
-        pages = extract_pdf_pages(
+        extracted = extract_pdf(
             pdf_bytes=pdf_bytes,
             document_id=document_id,
             organization_id=organization_id,
@@ -76,6 +80,7 @@ class RagIngestionPipeline:
             filename=filename,
         )
 
+        pages = extracted.pages
         if not pages:
             raise PDFValidationError("PDF contains no extractable text")
 
@@ -84,6 +89,7 @@ class RagIngestionPipeline:
             pages,
             chunk_size=self.chunk_size,
             chunk_overlap=self.chunk_overlap,
+            model_name=self.embedding_model.model_name,
         )
 
         if not chunks:
@@ -109,9 +115,11 @@ class RagIngestionPipeline:
             organization_id=organization_id,
             complex_id=complex_id,
             filename=filename,
-            page_count=len(pages),
+            page_count=extracted.page_count,
+            text_page_count=len(pages),
             indexed_chunks=indexed_chunks,
             embedding_dimension=dimension,
+            embedding_model=self.embedding_model.model_name,
             visibility=visibility,
         )
 
@@ -119,7 +127,6 @@ class RagIngestionPipeline:
     def persist(
         self,
         prepared: PreparedDocument,
-        visibility: str = "RESTRICTED",
     ) -> IngestionResult:
 
         if self.store is None:
@@ -145,9 +152,18 @@ class RagIngestionPipeline:
                 embedding=item.embedding,
             )
 
+        self.store.update_embedding_identity(
+            document_id=prepared.document_id,
+            organization_id=prepared.organization_id,
+            complex_id=prepared.complex_id,
+            embedding_model=prepared.embedding_model,
+            embedding_dimension=prepared.embedding_dimension,
+        )
+
         return IngestionResult(
             document_id=prepared.document_id,
             page_count=prepared.page_count,
+            text_page_count=prepared.text_page_count,
             chunk_count=len(prepared.indexed_chunks),
             embedding_dimension=prepared.embedding_dimension,
         )

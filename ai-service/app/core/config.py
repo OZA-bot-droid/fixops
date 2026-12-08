@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
     agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
+    agent_model_call_limit: int = Field(default=6, ge=1, le=25)
+    agent_tool_call_limit: int = Field(default=10, ge=1, le=50)
+    agent_input_token_budget: int = Field(default=24000, ge=1000, le=100000)
+
+    rag_min_similarity: float = Field(default=0.3, ge=-1.0, le=1.0)
 
     # Member Service 내부 권한 검증
     member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
