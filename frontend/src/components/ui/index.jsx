@@ -1,4 +1,5 @@
-import { useEffect, useId } from "react";
+import { useId } from "react";
+import useDialogLifecycle from "./useDialogLifecycle";
 import SelectField from "./SelectField";
 export { default as CustomSelect } from "./CustomSelect";
 import { buttonBase, buttonVariants, buttonSizes } from "./buttonStyles";
@@ -191,14 +192,7 @@ export function EmptyState({ title = "표시할 데이터가 없습니다.", mes
   );
 }
 export function Modal({ open, onClose, title, description, children, footer }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const dialogRef = useDialogLifecycle(open, onClose);
   if (!open) return null;
   return (
     <div
@@ -209,6 +203,8 @@ export function Modal({ open, onClose, title, description, children, footer }) {
       }}
     >
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}

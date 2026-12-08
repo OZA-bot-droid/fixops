@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import useDialogLifecycle from "../../components/ui/useDialogLifecycle";
 import { Alert, Button, Card, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { orders as workOrderApi } from "../workorder/api/workOrderApi";
@@ -45,13 +46,7 @@ export default function AssetDetailModal({ open, asset, locationPath, organizati
     return () => controller.abort();
   }, [allowed, asset?.id, complexId, open, organizationId, role]);
 
-  useEffect(() => {
-    if (!open) return;
-    // 공용 Modal을 수정하지 않고 이 설비 상세 팝업에서만 Escape 닫기를 처리한다.
-    const closeOnEscape = event => { if (event.key === "Escape") onClose?.(); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose, open]);
+  const dialogRef = useDialogLifecycle(!!open && !!asset, onClose);
 
   if (!open || !asset) return null;
   const location = locationPath || `위치 #${asset.locationId}`;
@@ -59,7 +54,7 @@ export default function AssetDetailModal({ open, asset, locationPath, organizati
 
   // 전용 팝업 레이아웃으로 공용 컴포넌트에 영향을 주지 않고 내부 내용만 스크롤한다.
   return <div role="presentation" className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4" onMouseDown={event => { if (event.target === event.currentTarget) onClose?.(); }}>
-    <section role="dialog" aria-modal="true" aria-label={asset.name} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col rounded-2xl bg-white p-7 shadow-2xl">
+    <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={asset.name} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col rounded-2xl bg-white p-7 shadow-2xl">
       <header className="flex shrink-0 items-start justify-between gap-3">
         <div><h2 className="text-xl font-bold">{asset.name}</h2><p className="mt-2 text-sm text-fixops-muted">{asset.assetCode || "설비코드 없음"} · {location}</p></div>
         <button type="button" onClick={onClose} aria-label="닫기" className="text-2xl text-fixops-muted">×</button>
