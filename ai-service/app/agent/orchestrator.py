@@ -319,7 +319,13 @@ async def run_agent(
 
             completed = successful_tools(result["messages"]) if required else set()
             if required and any(not (group & completed) for group in required):
-                logger.warning("[AI AGENT] Required fresh evidence missing")
+                logger.warning(
+                    "[AI AGENT] Required fresh evidence missing: "
+                    "required=%s completed=%s",
+                    [sorted(group) for group in required],
+                    sorted(completed),
+                )
+
                 return "이번 요청에서 필요한 최신 업무 정보를 확인하지 못했습니다. 조회 대상이나 조건을 확인해 다시 요청해 주세요. 이전 조회 결과를 현재 정보로 제공하지 않습니다."
 
             if separate_final and not execution.batch_skipped:

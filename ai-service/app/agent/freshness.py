@@ -6,12 +6,12 @@ from app.agent.request_scope import RequestDecision
 INVENTORY = frozenset({"search_parts", "get_part_stock", "get_low_stock_parts"})
 
 EVIDENCE_TOOL_GROUPS = {
-    "INVENTORY": frozenset({
+    "INVENTORY_QUANTITY": frozenset({
         "search_parts",
         "get_part_stock",
     }),
 
-    "INVENTORY_STOCK": frozenset({
+    "INVENTORY_DETAIL": frozenset({
         "get_part_stock",
     }),
 

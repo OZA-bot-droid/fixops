@@ -27,8 +27,8 @@ RequestRoute = Literal[
 
 
 EvidenceType = Literal[
-    "INVENTORY",
-    "INVENTORY_STOCK",
+    "INVENTORY_QUANTITY",
+    "INVENTORY_DETAIL",
     "INVENTORY_LOW_STOCK",
     "DOCUMENT_LIST",
     "DOCUMENT_SEARCH",
@@ -119,12 +119,14 @@ SCOPE_SYSTEM_MESSAGE = (
     "실제 조회 결과가 필요한 요청. "
 
     # 조회 근거
-    "INVENTORY: 부품 검색, 부품 목록, 현재 재고 수량. "
+    "INVENTORY_QUANTITY: 부품 검색, 부품 목록, "
+    "현재 재고 수량 조회 및 수량을 이용한 계산. "
 
-    "INVENTORY_STOCK: 특정 부품의 안전재고 등 "
-    "개별 재고 상세 정보. "
+    "INVENTORY_DETAIL: 특정 부품의 안전재고 및 "
+    "안전재고 미만 여부 등 상세 재고 정보 조회. "
+    "현재 재고 수량만 필요한 요청은 포함하지 않습니다. "
 
-    "INVENTORY_LOW_STOCK: 안전재고 미만 부품 목록. "
+    "INVENTORY_LOW_STOCK: 안전재고 미만 부품 목록 조회. "
 
     "DOCUMENT_LIST: 접근 가능한 등록 PDF 목록. "
 
@@ -160,8 +162,14 @@ SCOPE_SYSTEM_MESSAGE = (
     "그 외 실행 경로의 required_evidence는 "
     "빈 배열이어야 합니다. "
 
-    "여러 종류의 조회가 필요한 경우에는 "
+    "서로 다른 조회 근거가 필요한 경우에는 "
     "각각의 근거를 지정하세요. "
+    
+    "동일한 조회 결과로 요청을 충족할 수 있다면 "
+    "중복된 근거를 지정하지 마세요. "
+    
+    "동일 부품의 현재 재고와 안전재고를 함께 "
+    "확인하는 경우 INVENTORY_DETAIL로 분류하세요. "
 
     "업무 관련 단어가 포함되어 있다는 이유만으로 "
     "조회 요청으로 분류하지 마세요. "
