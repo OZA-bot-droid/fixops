@@ -30,6 +30,17 @@ export async function createAsset(organizationId, complexId, values) {
   return data;
 }
 
+// 같은 설비를 여러 설치 위치에 한 번에 등록한다.
+export async function createAssets(organizationId, complexId, values) {
+  const { data } = await api.post("/assets/bulk", {
+    ...values,
+    organizationId,
+    complexId: complexId ?? null,
+  });
+  if (!Array.isArray(data)) throw new Error("INVALID_RESPONSE");
+  return data;
+}
+
 export async function updateAsset(organizationId, complexId, id, values) {
   const { data } = await api.patch(`/assets/${id}`, values, {
     params: scope(organizationId, complexId),

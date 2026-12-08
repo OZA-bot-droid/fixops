@@ -3,9 +3,11 @@ package com.fixops.asset.asset.service;
 import com.fixops.asset.asset.dto.AssetCategoryResponse;
 import com.fixops.asset.asset.dto.AssetCategoryCreateRequest;
 import com.fixops.asset.asset.dto.AssetCategoryUpdateRequest;
+import com.fixops.asset.asset.dto.AssetBulkCreateRequest;
 import com.fixops.asset.asset.dto.AssetCreateRequest;
 import com.fixops.asset.asset.dto.AssetResponse;
 import com.fixops.asset.asset.dto.AssetUpdateRequest;
+import com.fixops.asset.asset.dto.ReportAssetOptionResponse;
 import com.fixops.asset.asset.entity.Asset;
 import com.fixops.asset.asset.entity.AssetCategory;
 import com.fixops.asset.asset.entity.AssetStatus;
@@ -14,8 +16,11 @@ import com.fixops.asset.asset.repository.AssetRepository;
 import com.fixops.asset.common.enums.IndustryType;
 import com.fixops.asset.location.entity.Location;
 import com.fixops.asset.location.entity.LocationStatus;
+import com.fixops.asset.location.entity.LocationType;
 import com.fixops.asset.location.repository.LocationRepository;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,6 +31,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Transactional(readOnly = true)
 public class AssetService {
+    private static final Set<String> RESIDENT_REPORT_CATEGORY_NAMES = Set.of(
+            "배관·누수", "욕실·배수", "난방", "전기", "문·창문", "기타");
+
     private final AssetRepository assets;
     private final AssetCategoryRepository categories;
     private final LocationRepository locations;
@@ -48,12 +56,37 @@ public class AssetService {
         return result.stream().map(AssetResponse::from).toList();
     }
 
+    /** USER 신고 화면에는 활성 COMMON_AREA 위치에 설치된 활성 설비만 제공한다. */
+    public List<ReportAssetOptionResponse> reportOptions(Long organizationId, Long complexId) {
+        return assets.findAllByOrganizationIdAndComplexIdAndStatusOrderByIdDesc(
+                        organizationId, complexId, AssetStatus.ACTIVE).stream()
+                .filter(asset -> asset.getLocation().getLocationType() == LocationType.COMMON_AREA)
+                .filter(asset -> isLocationHierarchyActive(asset.getLocation()))
+                .map(ReportAssetOptionResponse::from)
+                .toList();
+    }
+
     @Transactional
     public List<AssetCategoryResponse> categories(Long organizationId, IndustryType industryType) {
         // First category lookup also repairs organizations created after the database migration ran.
         categoryInitialization.initialize(organizationId, industryType);
         return categories.findAllByOrganizationIdAndIndustryTypeOrderByName(organizationId, industryType).stream()
                 .map(AssetCategoryResponse::from).toList();
+    }
+
+    /** 주민 신고 유형은 설비 관리용 전체 카테고리와 구분해 여섯 가지만 노출한다. */
+    public List<AssetCategoryResponse> reportCategories(Long organizationId) {
+        return categories(organizationId, IndustryType.BUILDING).stream()
+                .filter(category -> RESIDENT_REPORT_CATEGORY_NAMES.contains(category.name()))
+                .toList();
+    }
+
+    /** 공용시설 신고용으로 표시된 카테고리만 조직 범위에서 조회한다. */
+    public List<AssetCategoryResponse> publicFacilityCategories(Long organizationId) {
+        return categories.findAllByOrganizationIdAndIndustryTypeAndPublicReportableTrueOrderByName(
+                        organizationId, IndustryType.BUILDING).stream()
+                .map(AssetCategoryResponse::from)
+                .toList();
     }
 
     /** 중복 이름은 조직·산업 범위의 DB 제약으로 막고, 충돌은 409로 변환한다. */
@@ -121,6 +154,19 @@ public class AssetService {
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ASSET_CODE_ALREADY_EXISTS");
         }
+    }
+
+    /** 모든 위치 검증과 생성이 하나의 트랜잭션에서 성공해야 일괄 등록을 완료한다. */
+    @Transactional
+    public List<AssetResponse> createBulk(AssetBulkCreateRequest request, IndustryType organizationIndustry) {
+        if (new HashSet<>(request.locationIds()).size() != request.locationIds().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "DUPLICATE_LOCATION_IDS");
+        }
+        return request.locationIds().stream()
+                .map(locationId -> create(new AssetCreateRequest(
+                        request.organizationId(), request.complexId(), locationId, request.categoryId(),
+                        request.siteCode(), request.name(), request.description()), organizationIndustry))
+                .toList();
     }
 
     @Transactional

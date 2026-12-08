@@ -3,9 +3,11 @@ package com.fixops.asset.asset.controller;
 import com.fixops.asset.asset.dto.AssetCategoryResponse;
 import com.fixops.asset.asset.dto.AssetCategoryCreateRequest;
 import com.fixops.asset.asset.dto.AssetCategoryUpdateRequest;
+import com.fixops.asset.asset.dto.AssetBulkCreateRequest;
 import com.fixops.asset.asset.dto.AssetCreateRequest;
 import com.fixops.asset.asset.dto.AssetResponse;
 import com.fixops.asset.asset.dto.AssetUpdateRequest;
+import com.fixops.asset.asset.dto.ReportAssetOptionResponse;
 import com.fixops.asset.asset.service.AssetService;
 import com.fixops.asset.common.security.AssetAuthorization;
 import com.fixops.asset.common.enums.IndustryType;
@@ -49,6 +51,17 @@ public class AssetController {
         return assets.list(organizationId, complexId);
     }
 
+    /** USER 신고 화면에 단지의 활성 공용설비만 제공한다. */
+    @GetMapping("/report-options")
+    public List<ReportAssetOptionResponse> reportOptions(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId) {
+        var decision = authorization.requireReportOptionsRead(bearer, organizationId, complexId);
+        authorization.requireIndustry(decision, IndustryType.BUILDING);
+        return assets.reportOptions(organizationId, complexId);
+    }
+
     /** 로그인한 조직의 산업 유형별 설비 카테고리만 조회한다. */
     @GetMapping("/categories")
     public List<AssetCategoryResponse> categories(
@@ -60,6 +73,28 @@ public class AssetController {
         var decision = authorization.requireRead(bearer, organizationId, complexId);
         authorization.requireIndustry(decision, industryType);
         return assets.categories(organizationId, industryType);
+    }
+
+    /** USER 신고 화면에는 공동주택 수리 유형 여섯 가지만 제공한다. */
+    @GetMapping("/report-categories")
+    public List<AssetCategoryResponse> reportCategories(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId) {
+        var decision = authorization.requireReportOptionsRead(bearer, organizationId, complexId);
+        authorization.requireIndustry(decision, IndustryType.BUILDING);
+        return assets.reportCategories(organizationId);
+    }
+
+    /** 신고 화면에서 공용시설 5종을 조직 구성원에게 별도 목록으로 제공한다. */
+    @GetMapping("/public-facility-categories")
+    public List<AssetCategoryResponse> publicFacilityCategories(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId) {
+        var decision = authorization.requirePublicFacilityCategoriesRead(bearer, organizationId, complexId);
+        authorization.requireIndustry(decision, IndustryType.BUILDING);
+        return assets.publicFacilityCategories(organizationId);
     }
 
     /** 조직 관리자가 해당 조직에 새 설비 카테고리를 등록한다. */
@@ -102,6 +137,16 @@ public class AssetController {
         var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
         AssetResponse created = assets.create(request, authorization.organizationIndustry(decision));
         return ResponseEntity.created(URI.create("/api/assets/" + created.id())).body(created);
+    }
+
+    /** 하나의 카테고리·설비명을 여러 설치 위치에 같은 요청으로 등록한다. */
+    @PostMapping("/bulk")
+    public ResponseEntity<List<AssetResponse>> createBulk(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @Valid @RequestBody AssetBulkCreateRequest request) {
+        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        List<AssetResponse> created = assets.createBulk(request, authorization.organizationIndustry(decision));
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PatchMapping("/{id}")
