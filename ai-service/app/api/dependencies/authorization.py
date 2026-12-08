@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from contextlib import asynccontextmanager
 
 import httpx
+from opentelemetry.trace import SpanKind
+from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
 
 from app.core.config import get_settings
@@ -90,7 +92,10 @@ async def _request_member_authorization(
                 )
                 request.extensions["timeout"] = timeout.as_dict()
                 try:
-                    response = await client.send(request, follow_redirects=False)
+                    with operation_span("member.authorization", kind=SpanKind.CLIENT) as span:
+                        request.headers.update(trace_headers({}))
+                        response = await client.send(request, follow_redirects=False)
+                        span.set_attribute("http.response.status_code", response.status_code)
                 finally:
                     client.cookies.clear()
 
@@ -119,8 +124,8 @@ async def _request_member_authorization(
                     response.status_code,
                 )
 
-            # 재시도 전에 짧은 대기
-            await asyncio.sleep(0.2 * (attempt + 1))
+            # 일시적 장애만 기존 횟수 내에서 지수 백오프로 재시도한다.
+            await asyncio.sleep(0.2 * (2 ** attempt))
 
     # 정상적인 코드 흐름에서는 도달하지 않음
     raise HTTPException(
