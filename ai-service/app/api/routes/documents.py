@@ -20,9 +20,7 @@ from app.api.dependencies.authentication import (
 from app.api.dependencies.authorization import authorize_document_access
 from app.db.connection import connect_database
 from app.documents.service import (
-    DocumentReindexConflict,
     deactivate_pdf_document,
-    reindex_pdf_document,
     revoke_pdf_document_grant,
     save_pdf_document,
     update_pdf_document_visibility,
@@ -232,56 +230,6 @@ async def revoke_document_grant(
             status_code=404,
             detail="Document grant not found",
         )
-
-
-@router.post("/{document_id}/reindex")
-async def reindex_document(
-    document_id: int,
-    complex_id: int | None = None,
-    user: VerifiedUserContext = Depends(require_verified_user),
-    access_token: str = Depends(get_verified_access_token),
-):
-    """등록된 RAG 문서의 Embedding을 재생성한다."""
-
-    if document_id <= 0:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid document ID",
-        )
-
-    if user.role != "ADMIN":
-        raise HTTPException(
-            status_code=403,
-            detail="Document management permission denied",
-        )
-
-    scope = await authorize_document_access(
-        user=user,
-        complex_id=complex_id,
-        access_token=access_token,
-    )
-
-    try:
-        result = await run_in_threadpool(
-            reindex_pdf_document,
-            document_id=document_id,
-            organization_id=scope.organization_id,
-            complex_id=scope.complex_id,
-            member_id=scope.member_id,
-        )
-    except DocumentReindexConflict as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="Document changed during reindex",
-        ) from exc
-
-    if result is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found",
-        )
-
-    return result
 
 
 class DocumentVisibilityRequest(BaseModel):
