@@ -29,7 +29,7 @@ from app.observability.telemetry import configure_telemetry, shutdown_telemetry
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """FastAPI의 시작 및 종료 생명주기."""
+    """FastAPI의 시작 및 종료 생명주기"""
 
     # 시작: PostgreSQL Connection Pool 생성
     await run_in_threadpool(open_database_pool)
