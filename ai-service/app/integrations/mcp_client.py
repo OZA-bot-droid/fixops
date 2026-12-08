@@ -1,64 +1,202 @@
-"""MCP transport and response validation, independent of Agent tools."""
+"""Agent Tool과 독립적으로 MCP Server 통신 및 공통 응답 검증을 담당"""
 import asyncio
 import json
 import logging
 
 import httpx2
+from opentelemetry.trace import SpanKind
+from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from app.core.config import get_settings
+from app.integrations.inventory_response import validate_inventory_response, ALLOWED_INVENTORY_TOOLS
+from app.integrations.inventory_arguments import validate_inventory_arguments
 
 logger = logging.getLogger(__name__)
 
+# MCP 응답 Contract에서 허용하는 오류 코드 목록
 ERROR_CODES = {
-    "INVALID_INPUT", "UNAUTHENTICATED", "ORG_ACCESS_DENIED",
-    "RESOURCE_NOT_FOUND", "DEPENDENCY_UNAVAILABLE", "RATE_LIMITED",
+    "INVALID_INPUT",
+    "UNAUTHENTICATED",
+    "ORG_ACCESS_DENIED",
+    "RESOURCE_NOT_FOUND",
+    "DEPENDENCY_UNAVAILABLE",
+    "DEPENDENCY_TIMEOUT",
+    "RATE_LIMITED",
 }
 
 
 def validate_payload(payload: object) -> dict:
+    """MCP Tool의 공통 성공·실패 응답 구조와 Metadata를 검증"""
+
     if not isinstance(payload, dict):
         raise ValueError("Invalid MCP response")
+
+    tool_name = payload.get("toolName")
+    trace_id = payload.get("traceId")
+
+    # 1. 성공 및 실패 공통 메타데이터 검증
+    if (
+        not isinstance(tool_name, str)
+        or not tool_name.strip()
+        or len(tool_name) > 100
+        or not isinstance(trace_id, str)
+        or not trace_id.strip()
+        or len(trace_id) > 128
+    ):
+        raise ValueError("Invalid MCP response metadata")
+
+    # 2. 성공 응답 검증
     if payload.get("ok") is True:
-        if not isinstance(payload.get("data"), dict) or not isinstance(payload.get("meta"), dict):
+        if not isinstance(payload.get("data"), dict):
             raise ValueError("Invalid MCP success response")
+
         return payload
+
+    # 3. 실패 응답 검증
     error = payload.get("error")
-    if (payload.get("ok") is not False or not isinstance(error, dict)
-            or not isinstance(error.get("code"), str)
-            or error["code"] not in ERROR_CODES
-            or type(error.get("retryable")) is not bool):
+
+    if (
+        payload.get("ok") is not False
+        or not isinstance(error, dict)
+        or not isinstance(error.get("code"), str)
+        or error["code"] not in ERROR_CODES
+        or type(error.get("retryable")) is not bool
+    ):
         raise ValueError("Invalid MCP error response")
-    return {"ok": False, "error": {
-        "code": error["code"], "retryable": error["retryable"],
-    }}
+
+    # Contract에서 허용한 오류 정보만 반환
+    return {
+        "ok": False,
+        "error": {
+            "code": error["code"],
+            "retryable": error["retryable"],
+        },
+        "toolName": tool_name,
+        "traceId": trace_id,
+    }
 
 
-async def invoke_tool(name: str, arguments: dict, *, headers: dict) -> dict:
+async def invoke_tool(
+    name: str,
+    arguments: dict,
+    *,
+    headers: dict,
+) -> dict:
+    """MCP 호출에 대한 Span을 생성하고 Trace Context를 전달"""
+
+    with operation_span("mcp.invoke", kind=SpanKind.CLIENT):
+        return await _invoke_tool(
+            name,
+            arguments,
+            headers=trace_headers(headers),
+        )
+
+
+async def _invoke_tool(
+    name: str,
+    arguments: dict,
+    *,
+    headers: dict,
+) -> dict:
+    """MCP Server에 비동기 Tool 호출을 수행하고 응답 Contract를 검증"""
     settings = get_settings()
+
     try:
+        # 1. 허용된 Tool 및 입력값 검증
+        if name not in ALLOWED_INVENTORY_TOOLS:
+            raise ValueError("MCP tool not allowed")
+
+        validate_inventory_arguments(name, arguments)
+
+        # 2. MCP Server 호출
+        # MCP Client 연결 및 Tool 호출 과정에 전체 Timeout 적용
         async with asyncio.timeout(12):
+
+            # 인증 정보와 Trace Context를 포함하는 HTTP Client 생성
             async with httpx2.AsyncClient(
-                headers=headers, timeout=httpx2.Timeout(8.0), follow_redirects=False,
+                headers=headers,
+                timeout=httpx2.Timeout(8.0),
+                follow_redirects=False,
             ) as http_client:
-                async with Client(streamable_http_client(
-                    settings.mcp_server_url, http_client=http_client,
-                )) as client:
-                    listed = await client.list_tools()
-                    if name not in {item.name for item in listed.tools}:
-                        raise ValueError("MCP tool not registered")
-                    response = await client.call_tool(name, arguments=arguments)
-        if response.is_error:
-            raise ValueError("MCP execution error")
+
+                # Streamable HTTP 방식으로 MCP Server에 연결
+                async with Client(
+                    streamable_http_client(
+                        settings.mcp_server_url,
+                        http_client=http_client,
+                    )
+                ) as client:
+                    response = await client.call_tool(
+                        name,
+                        arguments=arguments,
+                    )
+
+        # 3. MCP 응답 데이터 추출
+        # 구조화된 응답인 structured_content를 우선 사용
         payload = response.structured_content
+
         if payload is None:
-            payload = json.loads("".join(
-                item.text for item in response.content
+
+            # 구조화된 응답이 없으면 Text Content에서 JSON 데이터 추출
+            raw_text = "".join(
+                item.text
+                for item in response.content
                 if getattr(item, "type", None) == "text"
-            ))
-        return validate_payload(payload)
+            )
+
+            # MCP SDK의 ToolError 메시지 접두어 제거
+            if response.is_error:
+                prefix = f"Error executing tool {name}: "
+
+                if raw_text.startswith(prefix):
+                    raw_text = raw_text[len(prefix):]
+
+            payload = json.loads(raw_text)
+
+        # 4. 공통 응답 구조 검증
+        payload = validate_payload(payload)
+
+        # 5. 요청한 Tool과 응답 Tool 일치 여부 확인
+        if payload["toolName"] != name:
+            raise ValueError("Mismatched MCP tool")
+
+        # 6. MCP 오류 상태와 응답 본문 일치 여부 확인
+        if response.is_error != (payload["ok"] is False):
+            raise ValueError("Inconsistent MCP response status")
+
+        # 7. Inventory 응답 검증
+        return validate_inventory_response(
+            name,
+            arguments,
+            payload,
+        )
+
+    except (TimeoutError, httpx2.TimeoutException) as exc:
+
+        # MCP 통신 중 Timeout 발생 시 상세 정보 없이 Tool 이름만 기록
+        logger.warning(
+            "MCP invocation timed out: tool=%s",
+            name,
+        )
+
+        raise HTTPException(
+            status_code=504,
+            detail="MCP request timed out",
+        ) from exc
+
     except Exception as exc:
-        logger.warning("MCP invocation failed: %s (%s)", name, type(exc).__name__)
-        raise HTTPException(status_code=503, detail="MCP data could not be verified") from exc
+
+        # 인증 정보 및 외부 응답이 노출되지 않도록 Exception 유형만 기록
+        logger.warning(
+            "MCP invocation failed: %s (%s)",
+            name,
+            type(exc).__name__,
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="MCP data could not be verified",
+        ) from exc
