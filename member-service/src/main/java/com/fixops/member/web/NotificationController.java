@@ -32,6 +32,12 @@ public class NotificationController {
     public ResponseEntity<Map<String,Object>> count(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         return ok(Map.of("count",service.unread(actor(token,organizationId,complexId),organizationId,complexId)));
     }
+    @PatchMapping("/read-all")
+    public ResponseEntity<Map<String,Object>> readAll(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
+        long member=actor(token,organizationId,complexId);
+        limiter.check("notification-read-all",Long.toString(member),6,60);
+        return ok(Map.of("updated",service.markAllRead(member,organizationId,complexId)));
+    }
     @PatchMapping("/{id}/read")
     public ResponseEntity<Map<String,Object>> read(@PathVariable long id,@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         if(id<=0)throw invalid();

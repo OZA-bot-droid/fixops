@@ -35,6 +35,15 @@ public class NotificationService {
         return db.queryForObject("SELECT count(*) FROM visible_member_notifications WHERE " + SCOPE + " AND read_at IS NULL", Long.class, member, organization, complex);
     }
     @Transactional
+    public int markAllRead(long member, long organization, Long complex) {
+        int changed = db.update("""
+            UPDATE member_notifications n SET read_at=GREATEST(now(),n.created_at)
+            WHERE n.read_at IS NULL AND n.id IN (SELECT id FROM visible_member_notifications WHERE
+            """ + SCOPE + " AND read_at IS NULL)", member, organization, complex);
+        if(changed>0) events.publishEvent(new NotificationSignals.Changed(member));
+        return changed;
+    }
+    @Transactional
     public void markRead(long member, long organization, Long complex, long id) {
         int changed = db.update("""
             UPDATE member_notifications n SET read_at=COALESCE(n.read_at,now())
