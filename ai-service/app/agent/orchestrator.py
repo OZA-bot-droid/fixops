@@ -3,19 +3,24 @@ import logging
 
 from fastapi import HTTPException
 from langchain.agents import create_agent
+from langchain_core.runnables import RunnableConfig
+from langgraph.errors import GraphRecursionError
+
 from app.agent.freshness import required_tool_groups, successful_tools
 from app.agent.token_budget import build_budget_middleware
 from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
 from app.agent.final_answer import stream_final_answer
-from langchain_core.runnables import RunnableConfig
-from langgraph.errors import GraphRecursionError
-
 from app.core.config import get_settings
 from app.integrations.llm import get_llm
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.chat import ChatTurn
-from app.agent.request_scope import classify_request_scope, OUT_OF_SCOPE_MESSAGE, UNCLEAR_MESSAGE
+from app.agent.request_scope import (
+    classify_request_scope,
+    OUT_OF_SCOPE_MESSAGE,
+    UNCLEAR_MESSAGE,
+    READ_ONLY_MESSAGE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +64,7 @@ async def run_agent(
             input_budget = settings.agent_input_token_budget
 
             # 사용자 요청의 업무 범위 판별
-            scope = await classify_request_scope(
+            decision = await classify_request_scope(
                 model=model,
                 message=message,
                 history=history,
@@ -67,14 +72,40 @@ async def run_agent(
                 input_budget=input_budget,
             )
 
-            # 분류 과정에서 사용한 모델 호출 횟수 차감
             model_limit -= 1
 
-            if scope == "OUT_OF_SCOPE":
+            logger.info(
+                "[AI ROUTING] route=%s evidence=%s",
+                decision.route,
+                decision.required_evidence,
+            )
+
+            # Agent 실행이 필요 없는 요청
+            if decision.route == "OUT_OF_SCOPE":
                 return OUT_OF_SCOPE_MESSAGE
 
-            if scope == "UNCLEAR":
+            if decision.route == "UNCLEAR":
                 return UNCLEAR_MESSAGE
+
+            if decision.route == "MUTATION_ONLY":
+                return READ_ONLY_MESSAGE
+
+            # 역할별 Tool 구성
+            if user.role in ("ADMIN", "TECHNICIAN"):
+                agent_tools = list(extra_tools or [])
+            else:
+                agent_tools = []
+
+            names = [tool.name for tool in agent_tools]
+
+            if len(names) != len(set(names)):
+                raise RuntimeError(
+                    "Duplicate Agent Tool names"
+                )
+
+            # 실제 제공된 기능만 고정 답변으로 안내
+            if decision.route == "IDENTITY":
+                return build_identity_answer(set(names))
 
             if model_limit < 1:
                 raise HTTPException(
@@ -82,19 +113,23 @@ async def run_agent(
                     detail="AI 모델 호출 제한을 초과했습니다.",
                 )
 
-            # 역할별 Agent Tool 구성
-            if user.role in ("ADMIN", "TECHNICIAN"):
-                agent_tools = list(extra_tools or [])
-            else:
+            # 조회가 필요 없는 업무 질문에는 Tool을 제공하지 않음
+            if decision.route == "DIRECT_ANSWER":
                 agent_tools = []
 
-            # 중복 Tool 이름 검사
-            names = [tool.name for tool in agent_tools]
+            required = required_tool_groups(decision)
 
-            if len(names) != len(set(names)):
-                raise RuntimeError("Duplicate Agent Tool names")
+            # 필요한 조회 기능을 사용할 수 없는 경우
+            available_names = {
+                tool.name
+                for tool in agent_tools
+            }
 
-            required = required_tool_groups(message, history) if user.role in ("ADMIN", "TECHNICIAN") else []
+            if required and any(
+                not (group & available_names)
+                for group in required
+            ):
+                return "현재 계정 또는 서비스에서는 요청하신 업무 정보를 조회할 수 없습니다."
 
             # Collection summaries use one deterministic, bounded read, not LLM fan-out.
             summary_data = None
@@ -135,6 +170,17 @@ async def run_agent(
                     },
                 ),
             )
+
+            if decision.route == "DIRECT_ANSWER":
+                messages[0]["content"] += (
+                    " 이번 요청에는 업무 조회 Tool이 "
+                    "제공되지 않습니다. "
+                    "현재 재고, 설비 상태, 예약 상태 등 "
+                    "실시간 업무 데이터를 확인했다고 말하지 마세요. "
+                    "일반적인 업무 지식과 이전 대화의 "
+                    "설명만 제공하세요. "
+                    "과거 데이터를 현재 정보로 표현하지 마세요."
+                )
 
             if summary_data is not None:
                 messages[0]["content"] += (
@@ -325,6 +371,70 @@ def build_agent_messages(
     )
 
     return messages
+
+
+def build_identity_answer(
+    available_tool_names: set[str],
+) -> str:
+    """현재 제공된 Tool을 기준으로 AI 지원 기능을 안내"""
+
+    capabilities = []
+
+    if "search_facility_manuals" in available_tool_names:
+        capabilities.append(
+            "설비 매뉴얼 및 PDF 내용 검색"
+        )
+
+    if "list_facility_documents" in available_tool_names:
+        capabilities.append(
+            "접근 가능한 등록 PDF 목록 조회"
+        )
+
+    if "summarize_facility_documents" in available_tool_names:
+        capabilities.append(
+            "등록 문서별 발췌 내용 요약"
+        )
+
+    if "search_parts" in available_tool_names:
+        capabilities.append(
+            "부품 정보 및 현재 재고 조회"
+        )
+
+    if "get_part_stock" in available_tool_names:
+        capabilities.append(
+            "개별 부품 재고 및 안전재고 조회"
+        )
+
+    if "get_low_stock_parts" in available_tool_names:
+        capabilities.append(
+            "안전재고 미만 부품 조회"
+        )
+
+    answer = (
+        "저는 FixOps AI Assistant예요! "
+        "시설 관리 업무를 지원하는 조회 전용 도우미입니다."
+    )
+
+    if capabilities:
+        answer += "\n\n현재 지원 가능한 기능은 다음과 같아요.\n\n"
+
+        answer += "\n".join(
+            f"- {capability}"
+            for capability in capabilities
+        )
+
+    else:
+        answer += (
+            "\n\n현재 계정에서 사용할 수 있는 "
+            "업무 조회 도구가 없습니다."
+        )
+
+    answer += (
+        "\n\n업무 데이터의 직접 변경이나 "
+        "예약 확정은 수행하지 않습니다."
+    )
+
+    return answer
 
 
 def build_system_message(
