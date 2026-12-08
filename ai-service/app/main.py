@@ -21,6 +21,7 @@ from app.api.exception_handlers import (
 from app.api.dependencies.authorization import member_authorization_lifespan
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
+from app.core.safe_logging import configure_safe_logging
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.db.connection import close_database_pool, open_database_pool, get_database_pool
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
@@ -47,6 +48,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s - %(message)s",
 )
+configure_safe_logging()
 
 # FastAPI란? API와 비즈니스 로직을 구현한 비동기 웹 프레임워크
 # FastAPI : 웹 API 애플리케이션을 생성하는 클래스
