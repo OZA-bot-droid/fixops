@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -43,8 +44,14 @@ public class StockQueryService {
      * @param partId 주면 그 부품 하나만 (부품 목록에서 SKU·부품명을 눌렀을 때). null 이면 전체
      * @param type   RECEIPT / USAGE / STOCK_RETURN / ADJUSTMENT. null 이면 전체
      * @param q      SKU 나 부품명에 이 글자가 들어간 것만 (대소문자 무시). null·빈칸이면 전체
+     * @param from   이 시각 이후 기록만 (포함). null 이면 처음부터 (2026-12-07)
+     * @param to     이 시각 이전 기록만 (미포함). null 이면 지금까지. 화면은 "종료일 다음 날 0시" 를 보낸다
      */
-    public PageResult<MovementResult> movements(long organizationId, Long partId, String type, String q, int page, int size) {
+    public PageResult<MovementResult> movements(long organizationId, Long partId, String type, String q,
+                                                Instant from, Instant to, int page, int size) {
+        if (from != null && to != null && !from.isBefore(to)) {
+            throw new IllegalArgumentException("시작 시각(from)이 끝 시각(to)보다 앞이어야 합니다.");
+        }
         if (type != null && !MOVEMENT_TYPES.contains(type)) {
             throw new IllegalArgumentException("type 은 RECEIPT, USAGE, STOCK_RETURN, ADJUSTMENT 중 하나여야 합니다.");
         }
@@ -77,16 +84,26 @@ public class StockQueryService {
             args.add(like);
             args.add(like);
         }
-        String from = " FROM (" + inner + ") m JOIN part p ON p.id = m.part_id"
+        // 기간도 그 시점 재고를 계산한 뒤(바깥)에 건다 (2026-12-07). 안쪽에서 거르면 기간 앞의 입고·사용이 빠져서
+        // "변동 후 재고" 가 기간 첫 기록부터 0 에서 다시 더해진다
+        if (from != null) {
+            where.add("m.created_at >= ?");
+            args.add(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        }
+        if (to != null) {
+            where.add("m.created_at < ?");
+            args.add(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        }
+        String fromSql = " FROM (" + inner + ") m JOIN part p ON p.id = m.part_id"
                 + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where));
 
-        Long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class, args.toArray());
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + fromSql, Long.class, args.toArray());
 
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(size);
         pageArgs.add((long) page * size);
         List<MovementResult> content = jdbc.query(
-                "SELECT m.*, p.sku, p.name" + from + " ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
+                "SELECT m.*, p.sku, p.name" + fromSql + " ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new MovementResult(
                         rs.getLong("id"), rs.getLong("part_id"), rs.getString("sku"), rs.getString("name"),
                         rs.getString("movement_type"), rs.getInt("quantity_delta"), rs.getLong("balance_after"),

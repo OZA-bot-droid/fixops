@@ -1,5 +1,6 @@
 import api, { unwrap } from "../../api/client";
 import { getSnapshot } from "../../api/authSession";
+import { orders } from "../workorder/api/workOrderApi";
 
 /**
  * 부품·재고 API (inventory-service, Gateway 경유 /api/inventory/**)
@@ -84,9 +85,55 @@ export async function adjustStock({ partId, quantityDelta, reason }, key) {
 /** 지금 로그인한 회원 번호 ("내가 기록한 사용"에만 [반납] 버튼을 보이려고). 서버도 본인인지 다시 확인한다 */
 export const currentMemberId = () => getSnapshot()?.user?.id ?? null;
 
-/** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 IN_PROGRESS 일 때만 */
+/** 부품 사용 = 재고 차감 (POST /inventory/usages). ADMIN·배정된 TECHNICIAN, 작업 ASSIGNED·IN_PROGRESS 일 때만 (2026-12-07) */
 export async function recordUsage({ workOrderId, partId, quantity }, key) {
   return unwrap(await api.post("/inventory/usages", { workOrderId, partId, quantity, operationKey: key }, idem(key)));
+}
+
+/**
+ * 부품을 쓸 수 있는 작업지시 목록 (WorkOrder 서비스, 2026-12-07) — 부품 사용 등록 창의 작업지시 고르기
+ *   mine=true(기술자) → GET /work-orders/my (나에게 배정된 것), false(관리자) → GET /work-orders (조직 전체)
+ *   배정됨(ASSIGNED)·진행 중(IN_PROGRESS) 을 따로 물어 합친다 (서버가 상태를 하나씩만 거른다). 각각 최대 100건
+ *   진행 중을 먼저, 같은 상태 안에서는 최근 번호 먼저
+ */
+export async function listUsableWorkOrders({ mine }, signal) {
+  const order = { IN_PROGRESS: 0, ASSIGNED: 1 };
+  const pages = await Promise.all(["IN_PROGRESS", "ASSIGNED"].map((status) =>
+    orders.list(mine, withScope({ status, page: 0, size: 100 }), signal)));
+  return pages.flatMap((p) => p?.content ?? [])
+    .map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo }))
+    .sort((a, b) => order[a.status] - order[b.status] || b.id - a.id);
+}
+
+/**
+ * 작업지시 목록 (WorkOrder, 2026-12-07) — 사용 내역 화면이 "작업 관리" 화면과 같은 작업지시를 보이도록
+ *   mine=true(기술자) → GET /work-orders/my (내 배정 작업), false(관리자) → GET /work-orders (조직 전체 작업지시)
+ *   100건씩 최대 5번 (상태 상관없이). 500건이 넘으면 truncated = true
+ */
+export async function listWorkOrders({ mine }, signal) {
+  const items = [];
+  let truncated = false;
+  for (let page = 0; page < 5; page += 1) {
+    const res = await orders.list(mine, withScope({ page, size: 100 }), signal);
+    const rows = res?.content ?? [];
+    items.push(...rows.map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo ?? null })));
+    if (rows.length < 100) break;
+    if (page === 4) truncated = true;
+  }
+  return { items, truncated };
+}
+
+/** 내 배정 작업 (기술자) */
+export const listMyWorkOrders = (signal) => listWorkOrders({ mine: true }, signal);
+
+/**
+ * 여러 부품 한 번에 사용 (POST /inventory/usages/batch, 2026-12-07)
+ *   items: [{ partId, quantity }] 최대 20개, 같은 부품 두 번 X. 한 트랜잭션: 전부 성공 또는 전부 실패
+ *   실패하면 error.details.partId 에 문제 부품 번호 (재고 부족 · 비활성)
+ *   결과: { workOrderId, operationKey, usages: [{ usageId, partId, quantity, remainingQuantity, ... }] }
+ */
+export async function recordUsageBatch({ workOrderId, items }, key) {
+  return unwrap(await api.post("/inventory/usages/batch", { workOrderId, items, operationKey: key }, idem(key)));
 }
 
 /**
@@ -122,9 +169,23 @@ export async function listMovements({ type = "ALL", q = "", partId } = {}, signa
 }
 
 /** 쪽 나누기 버전: { items, total } */
-export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0, size = 20 } = {}, signal) {
+/**
+ * 날짜 칸 값("2026-12-07", 내 컴퓨터 기준)을 서버에 보낼 기간으로 (2026-12-07)
+ *   from: 시작일 0시 (포함), to: 종료일 "다음 날" 0시 (미포함) → 종료일 하루 전체가 들어간다
+ */
+export function dateRangeToInstants(fromDate, toDate) {
+  const start = (ymd) => new Date(`${ymd}T00:00:00`);
+  const next = (ymd) => { const d = start(ymd); d.setDate(d.getDate() + 1); return d; };
+  return {
+    from: fromDate ? start(fromDate).toISOString() : undefined,
+    to: toDate ? next(toDate).toISOString() : undefined,
+  };
+}
+
+/** from·to: 기간 (ISO 시각, dateRangeToInstants 로 만든다). 없으면 전체 */
+export async function listMovementsPage({ type = "ALL", q = "", partId, from, to, page = 0, size = 20 } = {}, signal) {
   const res = unwrap(await api.get("/inventory/movements", {
-    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, page, size }), signal,
+    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, from, to, page, size }), signal,
   }));
   return {
     total: res.totalElements,
@@ -142,11 +203,11 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, page = 0
  *   서버는 한 번에 100건까지라 100건씩 차례로 받는다. 너무 많으면(max) 거기서 멈추고 잘렸다고 알려 준다.
  *   onProgress(받은 수, 전체 수): 화면에 "내려받는 중 120/350" 을 보여 주기 위해
  */
-export async function listAllMovements({ type = "ALL", q = "", partId } = {}, { max = 10000, onProgress, signal } = {}) {
+export async function listAllMovements({ type = "ALL", q = "", partId, from, to } = {}, { max = 10000, onProgress, signal } = {}) {
   const items = [];
   let total = 0;
   for (let page = 0; ; page += 1) {
-    const res = await listMovementsPage({ type, q, partId, page, size: 100 }, signal);
+    const res = await listMovementsPage({ type, q, partId, from, to, page, size: 100 }, signal);
     total = res.total;
     items.push(...res.items);
     onProgress?.(items.length, total);
@@ -161,14 +222,23 @@ export async function listAllMovements({ type = "ALL", q = "", partId } = {}, { 
 // ---------------------------------------------------------------------------
 
 // 서버 응답 → 화면 이름 (요청자 이름은 Member 소유라 아직 번호만)
+// 승인 취소 (2026-12-07): 서버가 승인한 요청을 반려하면 사유 앞에 이 글자를 붙인다 (PartRequestService.APPROVAL_CANCEL_PREFIX)
+const APPROVAL_CANCEL_PREFIX = "승인 취소: ";
+const isApprovalCanceled = (r) => r.status === "REJECTED" && (r.rejectReason || "").startsWith(APPROVAL_CANCEL_PREFIX);
+
 const toRequestView = (r) => ({
   requestId: r.requestId, requestType: r.requestType || "STOCK", partId: r.partId,   // REACTIVATE: 다시 사용 요청 (2026-12-02)
   partName: r.partId ? `${r.sku} · ${r.partName}` : r.partName,
   sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
   workOrderId: r.workOrderId,
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
-  status: r.status, rejectReason: r.rejectReason, requester: `회원 #${r.requestedBy}`,
+  status: r.status, requester: `회원 #${r.requestedBy}`,
+  // 승인 취소면 배지를 "승인 취소" 로, 사유는 앞 글자를 떼고 보여 준다
+  approvalCanceled: isApprovalCanceled(r),
+  displayStatus: isApprovalCanceled(r) ? "APPROVAL_CANCELED" : r.status,
+  rejectReason: isApprovalCanceled(r) ? r.rejectReason.slice(APPROVAL_CANCEL_PREFIX.length) : r.rejectReason,
   requestedAt: r.requestedAt, decidedAt: r.decidedAt, receivedAt: r.receivedAt || null,   // receivedAt: 이 요청으로 입고한 시각
+  receivedQuantity: r.receivedQuantity ?? null,   // 실제 입고 수량 (요청 수량과 다를 수 있다, 2026-12-07)
   images: r.images || [],   // 첨부 사진 정보 (내용은 fetchPartRequestImage 로 따로)
 });
 
@@ -229,7 +299,7 @@ const MESSAGES = {
   PART_INACTIVE: "사용 중지된 부품입니다. 입고·사용·요청할 수 없습니다.",
   INSUFFICIENT_STOCK: "재고가 부족합니다.",
   IDEMPOTENCY_KEY_REUSE: "같은 요청 키가 다른 내용으로 사용되었습니다. 새로 시도해 주세요.",
-  WORK_ORDER_NOT_IN_PROGRESS: "진행 중인 작업에만 부품을 사용할 수 있습니다.",
+  WORK_ORDER_NOT_IN_PROGRESS: "배정되었거나 진행 중인 작업에만 부품을 사용할 수 있습니다.",
   DEPENDENCY_UNAVAILABLE: "작업 정보를 확인할 수 없어 처리하지 않았습니다. 잠시 후 다시 시도해 주세요.",
   INVALID_INPUT: "입력값을 확인해 주세요.",
   INVALID_STATE_TRANSITION: "이미 처리된 요청입니다.",

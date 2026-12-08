@@ -1,3 +1,5 @@
+import NotificationBell from "./NotificationBell";
+import { ToastProvider } from "../ui/ToastProvider";
 import { canSeeNavigation } from "../../features/member/onboardingPolicy";
 import {
   OnboardingAccessProvider,
@@ -108,6 +110,14 @@ function LayoutContent() {
             <p className="min-w-0 break-words text-sm text-fixops-muted">
               FixOps <span className="mx-2">/</span> {title}
             </p>
+            <NotificationBell
+              user={user}
+              organizationId={activeOrganizationId}
+              membershipId={activeMembershipId}
+              role={activeRole}
+              kind={activeOrganizationKind}
+              complexId={activeComplexId}
+            />
           </div>
           <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
             {user?.platformAdmin !== true && (
@@ -127,9 +137,11 @@ function LayoutContent() {
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <Outlet
-            key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
-          />
+          <ToastProvider key={String(user?.id ?? "none") + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
+            <Outlet
+              key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
+            />
+          </ToastProvider>
         </main>
       </div>
     </div>

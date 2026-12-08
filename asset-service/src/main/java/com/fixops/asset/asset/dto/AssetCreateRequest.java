@@ -11,5 +11,5 @@ public record AssetCreateRequest(
         @NotNull @Positive Long locationId,
         @NotNull @Positive Long categoryId,
         @Size(max = 40) String siteCode,
-        @jakarta.validation.constraints.NotBlank @Size(max = 200) String name,
-        @Size(max = 2000) String description) {}
+        @jakarta.validation.constraints.NotBlank @Size(max = 20) String name,
+        @Size(max = 30) String description) {}

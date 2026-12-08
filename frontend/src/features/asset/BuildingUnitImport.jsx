@@ -140,7 +140,8 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
         </div>
         <div className="flex items-center gap-3"><Button variant="secondary" disabled={busy||page===0} onClick={()=>setPage(v=>v-1)}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(visibleUnits.length/50))} 페이지</span><Button variant="secondary" disabled={busy||(page+1)*50>=visibleUnits.length} onClick={()=>setPage(v=>v+1)}>다음</Button></div>
       </div>
-      <div className="sticky bottom-0 z-10 grid gap-2 rounded-xl border border-fixops-border bg-white p-4 shadow-lg">
+      {/* 모바일에서는 스크롤을 따라오지 않게 문서 흐름에 두고, 넓은 화면에서만 하단 고정을 유지한다. */}
+      <div className="grid gap-2 rounded-xl border border-fixops-border bg-white p-4 shadow-lg sm:sticky sm:bottom-0 sm:z-10">
         <p className="font-bold">선택 {selected.length} / {preview.units.length}세대 · {roots.find(x=>String(x.id)===effectiveRoot)?.name||"단지 루트 미선택"}</p>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed&&confirmedRoot===effectiveRoot} disabled={busy||!effectiveRoot||!selected.length} onChange={e=>{setConfirmed(e.target.checked);setConfirmedRoot(effectiveRoot);}}/> 선택한 모든 전유부가 현재 관리 단지에 속하는 실제 주거 세대임을 확인했습니다.</label>
         {blockers.length>0&&!busy&&<p className="text-sm text-fixops-muted" role="status">등록 조건: {blockers.join(" · ")}</p>}

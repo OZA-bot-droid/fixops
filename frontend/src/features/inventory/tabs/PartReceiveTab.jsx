@@ -3,6 +3,7 @@ import { Alert, Button, Card, Field } from "../../../components/ui";
 import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, updatePart, uploadPartImage } from "../inventoryApi";
 import { ImagePicker, PartImage, usePrefillRequestImage } from "../inventoryImages";
 import useLoad from "./useLoad";
+import { receiveDiffHint } from "../inventoryUi";
 
 /**
  * ADMIN · 부품 등록·입고 (Figma 25)
@@ -14,12 +15,17 @@ import useLoad from "./useLoad";
  *   안전 재고(기존 부품): 바꿨을 때만 입고 전에 PATCH /inventory/parts/{id} { safetyStock }
  *     입고 수량 0 이면 입고 없이 안전 재고·사진만 저장한다
  *   부품 요청 관리의 [입고 등록 →] 으로 오면 요청에 첨부된 사진을 사진칸으로 불러온다 (필요 없으면 × 로 뺀다)
+ *   요청으로 왔으면 요청한 부품을 고정한다 (2026-12-07): 기존 부품 입고는 부품 칸을 바꿀 수 없고,
+ *     [신규 부품]/[기존 부품 입고] 전환도 막는다. 요청과 연결된 입고를 마치면 풀려서 일반 입고를 이어서 할 수 있다.
+ *     (다른 부품으로 바꾸면 요청과 연결되지 않은 채 요청의 메모·사진이 다른 부품에 저장되는 문제가 있었다)
  * 멱등 키는 폼마다 하나. 실패 후 다시 저장하면 같은 키로 재시도, 성공하면 새 키.
  */
 export default function PartReceiveTab({ prefill }) {
   // 부품 요청 관리에서 [입고 등록]으로 오면: 등록된 부품이면 "기존 부품 입고", 새 부품이면 "신규 부품"으로 미리 채움
   const [mode, setMode] = useState(prefill && !prefill.partId ? "new" : prefill ? "existing" : "new");
   const [notice, setNotice] = useState("");
+  const [requestDone, setRequestDone] = useState(false);   // 요청과 연결된 입고를 마쳤나 (그 뒤로는 일반 입고)
+  const locked = !!prefill?.requestId && !requestDone;        // 요청한 부품 고정 중
   return (
     <>
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
@@ -29,12 +35,15 @@ export default function PartReceiveTab({ prefill }) {
             <h2 className="text-[18px] font-bold">기본 정보</h2>
             <div className="flex gap-2 text-[12px]">
               {[["new", "신규 부품"], ["existing", "기존 부품 입고"]].map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setMode(k)}
-                  className={`rounded-full px-4 py-2 font-semibold ${mode === k ? "bg-blue-50 text-fixops-primary" : "bg-fixops-background text-fixops-muted"}`}>{l}</button>
+                <button key={k} type="button" onClick={() => setMode(k)} disabled={locked && mode !== k}
+                  title={locked && mode !== k ? `부품 요청 #${prefill.requestId} 를 처리하는 중이라 바꿀 수 없습니다` : undefined}
+                  className={`rounded-full px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${mode === k ? "bg-blue-50 text-fixops-primary" : "bg-fixops-background text-fixops-muted"}`}>{l}</button>
               ))}
             </div>
           </div>
-          {mode === "new" ? <NewPartForm onDone={setNotice} prefill={prefill} /> : <ExistingReceiptForm onDone={setNotice} prefill={prefill} />}
+          {mode === "new"
+            ? <NewPartForm onDone={setNotice} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />
+            : <ExistingReceiptForm onDone={setNotice} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />}
         </Card>
         <Card className="h-fit p-6">
           <h2 className="text-[16px] font-bold">입력 가이드</h2>
@@ -51,7 +60,7 @@ export default function PartReceiveTab({ prefill }) {
   );
 }
 
-function NewPartForm({ onDone, prefill }) {
+function NewPartForm({ onDone, prefill, requestDone, onRequestDone }) {
   const empty = { sku: "", name: "", category: "", unit: "EA", safetyStock: 0, initialQuantity: 0 };
   // 미등록 부품 요청에서 왔으면 기술자가 적은 부품 정보를 채운다 (관리자가 확인·수정 후 저장)
   const [form, setForm] = useState(() => prefill && !prefill.partId
@@ -63,7 +72,6 @@ function NewPartForm({ onDone, prefill }) {
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const fromRequest = !!(prefill && !prefill.partId && prefill.image);
-  const [requestDone, setRequestDone] = useState(false);   // 요청에서 온 입고를 이미 마쳤으면 다음 저장부터는 요청과 연결하지 않는다
   usePrefillRequestImage(prefill && !prefill.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
 
   async function submit(e) {
@@ -77,7 +85,7 @@ function NewPartForm({ onDone, prefill }) {
       // 미등록 부품 요청에서 왔으면 그 요청에 "입고 완료"를 남긴다 (입고 수량이 있을 때만)
       const partRequestId = prefill && !prefill.partId && !requestDone ? prefill.requestId : undefined;
       if (qty > 0) await receiveStock({ partId: part.id, quantity: qty, note: "최초 입고", partRequestId }, keys.receipt);
-      if (qty > 0 && partRequestId) setRequestDone(true);
+      if (qty > 0 && partRequestId) onRequestDone();
       onDone(`${part.sku} · ${part.name} 을(를) 등록했습니다${qty > 0 ? ` (입고 ${qty})` : ""}.`);
       setForm(empty);
       setImages([]);
@@ -98,7 +106,8 @@ function NewPartForm({ onDone, prefill }) {
         <Field label="분류" placeholder="예: 펌프" value={form.category} onChange={set("category")} />
         <Field label="단위" placeholder="EA" value={form.unit} onChange={set("unit")} />
         <Field label="안전 재고" type="number" min="0" value={form.safetyStock} onChange={set("safetyStock")} hint="이 수량보다 적으면 부족으로 표시" />
-        <Field label="최초 입고 수량" type="number" min="0" value={form.initialQuantity} onChange={set("initialQuantity")} hint="0이면 등록만 합니다" />
+        <Field label="최초 입고 수량" type="number" min="0" value={form.initialQuantity} onChange={set("initialQuantity")}
+          hint={(prefill && !prefill.partId && receiveDiffHint(prefill.quantity, form.initialQuantity)) || "0이면 등록만 합니다"} />
       </div>
       <ImagePicker files={images} onChange={setImages} onError={setError} disabled={saving}
         label="부품 사진 (선택, 1장)"
@@ -108,7 +117,7 @@ function NewPartForm({ onDone, prefill }) {
   );
 }
 
-function ExistingReceiptForm({ onDone, prefill }) {
+function ExistingReceiptForm({ onDone, prefill, requestDone, onRequestDone }) {
   const { data, reload } = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
   const parts = data?.content || [];
   const [form, setForm] = useState(() => prefill?.partId
@@ -128,7 +137,7 @@ function ExistingReceiptForm({ onDone, prefill }) {
   const categoryValue = form.category ?? selected?.category ?? "";
   const categoryChanged = selected != null && form.category !== null && form.category.trim() !== (selected.category || "");
   const fromRequest = !!(prefill?.partId && prefill.image);
-  const [requestDone, setRequestDone] = useState(false);   // 요청에서 온 입고를 이미 마쳤으면 다음 입고부터는 요청과 연결하지 않는다
+  const partLocked = !!prefill?.partId && !requestDone;   // 요청한 부품 고정 (2026-12-07)
   // 요청한 그 부품을 입고할 때만 요청과 연결한다 (다른 부품으로 바꾸면 일반 입고)
   const partRequestId = prefill?.partId && !requestDone && String(prefill.partId) === form.partId ? prefill.requestId : undefined;
   usePrefillRequestImage(prefill?.partId ? prefill.image : null, setImages);   // 요청 사진 불러오기
@@ -156,7 +165,7 @@ function ExistingReceiptForm({ onDone, prefill }) {
       const done = [];
       if (qty > 0) {
         const r = await receiveStock({ partId, quantity: qty, note: form.note, partRequestId }, key);
-        if (partRequestId) setRequestDone(true);
+        if (partRequestId) onRequestDone();
         done.push(`입고했습니다. 현재 재고 ${r.remainingQuantity}`);
       }
       if (safetyChanged) done.push(`안전 재고 ${selected.safetyStock} → ${Number(form.safetyStock)}`);
@@ -177,11 +186,14 @@ function ExistingReceiptForm({ onDone, prefill }) {
   return (
     <form onSubmit={submit} className="grid gap-5">
       {error && <Alert tone="error">{error}</Alert>}
-      <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart}>
+      <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart} disabled={partLocked}
+        hint={partLocked ? `부품 요청 #${prefill.requestId} 에서 요청한 부품입니다. 입고를 마치면 다른 부품을 고를 수 있습니다.` : undefined}>
         <option value="">부품을 선택하세요</option>
         {parts.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (현재 {p.quantity})</option>)}
       </Field>
-      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")} hint="0이면 입고 없이 안전 재고·분류·사진만 저장합니다" />
+      {/* 요청으로 들어왔으면 요청 수량과 다를 때 안내 (실제 들어온 수량을 적는다, 2026-12-07) */}
+      <Field label="입고 수량" type="number" min="0" value={form.quantity} onChange={set("quantity")}
+        hint={(partRequestId && receiveDiffHint(prefill.quantity, form.quantity)) || "0이면 입고 없이 안전 재고·분류·사진만 저장합니다"} />
       {/* 부품 기본 정보 수정 (안전 재고·분류). 바꾼 것만 입고와 함께 저장된다 */}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="안전 재고" type="number" min="0" value={safetyValue} onChange={set("safetyStock")} disabled={!form.partId}

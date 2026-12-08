@@ -50,11 +50,11 @@ public class Asset {
     @Column(name = "asset_code", nullable = false, length = 100)
     private String assetCode;
 
-    @NotBlank @Size(max = 200)
+    @NotBlank @Size(max = 20)
     @Column(nullable = false, length = 200)
     private String name;
 
-    @Size(max = 2000)
+    @Size(max = 30)
     @Column(length = 2000)
     private String description;
 

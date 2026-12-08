@@ -31,6 +31,14 @@ public class AssetAuthorization {
     public Decision requireRead(String bearer,Long org,Long complex){
         return require(bearer,org,complex,Set.of("ADMIN","TECHNICIAN"));
     }
+    /** USER 신고 화면에는 허용된 공동주택 공용설비 조회만 제공한다. */
+    public Decision requireReportOptionsRead(String bearer,Long org,Long complex){
+        return require(bearer,org,complex,Set.of("USER"));
+    }
+    /** 공용시설 신고 카테고리는 조직 구성원 모두에게 읽기만 허용한다. */
+    public Decision requirePublicFacilityCategoriesRead(String bearer,Long org,Long complex){
+        return require(bearer,org,complex,Set.of("ADMIN","TECHNICIAN","USER"));
+    }
     public Decision requireWrite(String bearer,Long org,Long complex){
         return require(bearer,org,complex,Set.of("ADMIN"));
     }

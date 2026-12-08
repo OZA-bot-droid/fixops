@@ -145,7 +145,38 @@ const REQUEST_STATUS = {
   REQUESTED: ["요청됨", "bg-blue-50 text-fixops-primary"],
   APPROVED: ["승인", "bg-emerald-50 text-emerald-700"],
   REJECTED: ["반려", "bg-red-50 text-red-700"],
+  APPROVAL_CANCELED: ["승인 취소", "bg-amber-50 text-amber-700"],   // 승인했지만 들여올 수 없어 취소 (2026-12-07, 서버 상태는 REJECTED)
 };
+/**
+ * 요청 수량과 실제 입고 수량 비교 문구 (2026-12-07)
+ *   같으면 "10개", 다르면 "8개 (요청 10개)". 입고 수량을 모르면(예전 기록) 빈 문자열
+ */
+export function receivedQuantityText(request) {
+  const got = request.receivedQuantity;
+  if (got == null) return "";
+  return got === request.quantity ? `${got}개` : `${got}개 (요청 ${request.quantity}개)`;
+}
+
+/** 입고 화면에서 요청 수량과 다르게 적었을 때 안내: "요청 10개 → 입고 8개 (2개 적음)" (같으면 null) */
+export function receiveDiffHint(requested, actual) {
+  const a = Number(actual);
+  if (requested == null || !Number.isFinite(a) || a <= 0 || a === requested) return null;
+  const diff = a - requested;
+  return `요청 ${requested}개 → 입고 ${a}개 (${Math.abs(diff)}개 ${diff > 0 ? "많음" : "적음"}). 이유는 메모에 남겨 주세요.`;
+}
+
+/** 요청 목록의 "입고 완료" 한 줄: 입고 완료 · 8개 (요청 10개) · 12. 07. 오후 07:15 */
+export function ReceivedNote({ request }) {
+  if (!request.receivedAt) return null;
+  const qty = receivedQuantityText(request);
+  const differs = request.receivedQuantity != null && request.receivedQuantity !== request.quantity;
+  return (
+    <p className="mt-1 text-[11px] font-semibold text-fixops-success">
+      입고 완료{qty && <> · <span className={differs ? "text-amber-700" : ""}>{qty}</span></>} · {formatTime(request.receivedAt)}
+    </p>
+  );
+}
+
 export function RequestBadge({ status }) {
   const [label, tone] = REQUEST_STATUS[status] || [status, "bg-slate-100 text-slate-600"];
   return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${tone}`}>{label}</span>;

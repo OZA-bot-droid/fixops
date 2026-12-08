@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../../components/ui";
 import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
-import { Pagination, Pills, RequestBadge, Table, formatTime } from "../inventoryUi";
+import { Pagination, Pills, ReceivedNote, RequestBadge, Table, formatTime, receivedQuantityText } from "../inventoryUi";
 import { RequestImageThumbs } from "../inventoryImages";
 import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
 import { ReactivateTag } from "./PartRequestTab";
@@ -12,6 +12,9 @@ import { ReactivateTag } from "./PartRequestTab";
  *   승인은 "기록만" 한다. 재고는 바뀌지 않고, 실제 입고는 관리자가 따로 등록한다
  *   → 승인된 요청의 [입고 등록] 버튼이 "부품 등록·입고" 탭으로 부품·수량을 채워서 보낸다.
  *   ✅ GET /inventory/part-requests, POST /{id}/approve, POST /{id}/reject (D12)
+ *   승인 취소 (2026-12-07): 승인했지만 거래처 품절·단종 등으로 들여올 수 없으면 [승인 취소] (사유 필수).
+ *     서버는 반려(POST /{id}/reject)로 처리하고 사유 앞에 "승인 취소: " 를 붙인다. 화면은 "승인 취소" 배지로 보여 준다.
+ *     입고 전인 일반 부품 요청만 (다시 사용·정보 변경 요청은 승인할 때 이미 반영돼서 취소 불가)
  *   다시 사용 요청(REACTIVATE, 2026-12-02): 기술자가 사용 중지된 부품을 다시 쓰게 해 달라는 요청.
  *     승인하면 서버가 부품을 다시 사용 중(ACTIVE)으로 바꾼다. 입고 등록은 없다.
  */
@@ -19,7 +22,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
   const [status, setStatus] = useState("REQUESTED");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [rejecting, setRejecting] = useState(null);   // 반려 사유를 입력할 요청
+  const [rejecting, setRejecting] = useState(null);   // 반려(또는 승인 취소) 사유를 입력할 요청
   const [page, setPage, fixEmpty] = usePage(status);   // 상태 필터를 바꾸면 1쪽부터
   const { loading, data, reload } = useLoad((signal) => listPartRequestsPage({ status, page, size: PAGE_SIZE }, signal), [status, page]);
   useEffect(() => fixEmpty(data), [data, fixEmpty]);   // 승인·반려로 이 쪽이 비면 앞 쪽으로
@@ -41,7 +44,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
           : isInfoChange(req)
             ? `${req.partName} 정보 변경을 반영했습니다.`
             : `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
-        : `${req.partName} 요청을 반려했습니다.`);
+        : req.status === "APPROVED" ? `${req.partName} ${req.quantity}개 요청의 승인을 취소했습니다.` : `${req.partName} 요청을 반려했습니다.`);
       setRejecting(null);
       reload();
     } catch (e) {
@@ -67,7 +70,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
     ) },
     { key: "quantity", label: "수량", render: (r) => (r.requestType === "REACTIVATE" ? "—" : isInfoChange(r) ? "정보 변경" : r.quantity) },
     { key: "reason", label: "사유", render: (r) => <div>{r.reason || "—"}<RequestImageThumbs request={r} /></div> },
-    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.status} />{r.receivedAt && <p className="mt-1 text-[11px] font-semibold text-fixops-success">입고 완료 · {formatTime(r.receivedAt)}</p>}{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
+    { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.displayStatus} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
@@ -79,7 +82,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
           <Button size="sm" variant="secondary" disabled>반영 완료 ✓</Button>
         )}
         {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && r.receivedAt && (
-          <Button size="sm" variant="secondary" disabled title={`입고 완료 ${formatTime(r.receivedAt)}`}>입고 완료 ✓</Button>
+          <Button size="sm" variant="secondary" disabled title={`입고 완료 ${receivedQuantityText(r)} ${formatTime(r.receivedAt)}`.replace(/\s+/g, " ")}>입고 완료 ✓</Button>
         )}
         {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
           <Button size="sm" variant="secondary"
@@ -88,6 +91,10 @@ export default function PartRequestAdminTab({ onNavigate }) {
               image: r.images?.[0] ? { requestId: r.requestId, imageId: r.images[0].imageId, fileName: r.images[0].fileName } : null })}>
             입고 등록 →
           </Button>
+        )}
+        {/* 승인했지만 들여올 수 없을 때 (품절·단종). 입고 전 일반 요청만 */}
+        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
+          <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>승인 취소</Button>
         )}
       </div>
     ) },
@@ -99,7 +106,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
       {error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
       <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 p-5">
         <Pills value={status} onChange={setStatus}
-          options={[{ value: "REQUESTED", label: "대기 중" }, { value: "APPROVED", label: "승인" }, { value: "REJECTED", label: "반려" }, { value: "ALL", label: "전체" }]} />
+          options={[{ value: "REQUESTED", label: "대기 중" }, { value: "APPROVED", label: "승인" }, { value: "REJECTED", label: "반려·승인 취소" }, { value: "ALL", label: "전체" }]} />
         <p className="text-[12px] text-fixops-muted">승인은 기록만 합니다. 재고는 입고를 등록해야 늘어납니다.</p>
       </Card>
       <Card className="p-3">
@@ -112,12 +119,18 @@ export default function PartRequestAdminTab({ onNavigate }) {
   );
 }
 
+/** 반려 창. 승인된 요청이면 "승인 취소" 창 (같은 반려 API, 서버가 사유 앞에 "승인 취소: " 를 붙인다) */
 function RejectModal({ request, onClose, onSubmit }) {
   const [reason, setReason] = useState("");
+  const cancel = request.status === "APPROVED";
+  const action = cancel ? "승인 취소" : "반려";
   return (
-    <Modal open onClose={onClose} title="부품 요청 반려" description={`${request.requester} · ${request.partName} ${request.quantity}개`}
-      footer={<><Button variant="secondary" onClick={onClose}>취소</Button><Button variant="danger" disabled={!reason.trim()} onClick={() => onSubmit(reason.trim())}>반려</Button></>}>
-      <Field label="반려 사유" as="textarea" placeholder="예: 기존 PRT-0001로 대체 가능" value={reason} onChange={(e) => setReason(e.target.value)} hint="요청한 기술자에게 그대로 보입니다." />
+    <Modal open onClose={onClose} title={cancel ? "부품 요청 승인 취소" : "부품 요청 반려"} description={`${request.requester} · ${request.partName} ${request.quantity}개`}
+      footer={<><Button variant="secondary" onClick={onClose}>닫기</Button><Button variant="danger" disabled={!reason.trim()} onClick={() => onSubmit(reason.trim())}>{action}</Button></>}>
+      <Field label={`${action} 사유`} as="textarea" maxLength={cancel ? 493 : 500}
+        placeholder={cancel ? "예: 거래처 품절로 입고 불가. 다음 달 다시 요청해 주세요." : "예: 기존 PRT-0001로 대체 가능"}
+        value={reason} onChange={(e) => setReason(e.target.value)}
+        hint={cancel ? "아직 입고 전인 요청만 취소할 수 있습니다. 요청한 기술자에게 \"승인 취소\" 와 사유가 보입니다." : "요청한 기술자에게 그대로 보입니다."} />
     </Modal>
   );
 }

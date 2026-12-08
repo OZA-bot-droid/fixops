@@ -1,3 +1,4 @@
+import { fallbackErrorMessage } from "./errorFeedback.mjs";
 const messages = {
   EMAIL_VERIFICATION_REQUIRED: "이메일 인증을 먼저 완료해 주세요.",
   INVALID_CREDENTIALS: "이메일 또는 비밀번호를 확인해 주세요.",
@@ -50,6 +51,5 @@ export function explainError(error) {
     ].includes(error?.message)
   )
     return "인증 상태가 변경되었습니다. 다시 시도해 주세요.";
-  if (!error?.response) return "서버 연결 또는 요청 상태를 확인해 주세요.";
-  return error.response.data?.error?.message || "요청을 처리할 수 없습니다.";
+  return fallbackErrorMessage(error);
 }
