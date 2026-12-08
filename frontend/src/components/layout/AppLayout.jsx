@@ -1,3 +1,4 @@
+import { ToastProvider } from "../ui/ToastProvider";
 import { canSeeNavigation } from "../../features/member/onboardingPolicy";
 import {
   OnboardingAccessProvider,
@@ -127,9 +128,11 @@ function LayoutContent() {
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <Outlet
-            key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
-          />
+          <ToastProvider key={String(user?.id ?? "none") + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
+            <Outlet
+              key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
+            />
+          </ToastProvider>
         </main>
       </div>
     </div>

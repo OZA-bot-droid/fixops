@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import ReadRetryNotice from "./ReadRetryNotice";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
@@ -10,6 +11,7 @@ import { Alert, Button, Card, Field, Modal, StatusBadge } from "../../components
 const base = "/resident-enrollments/direct/review";
 const SIZE = 20;
 function DirectResidentReviewPanel({ organizationId, complexId }) {
+  const { notify } = useToast();
   const [page,setPage] = useState(0), [revision,setRevision] = useState(0);
   const [result,setResult] = useState({items:[],loading:true,error:""});
   const [selected,setSelected] = useState(null), [name,setName] = useState(""), [contact,setContact] = useState("");
@@ -37,7 +39,7 @@ function DirectResidentReviewPanel({ organizationId, complexId }) {
       const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,approve:selected.approve,residenceConfirmed:selected.approve&&confirmed,...(selected.approve?{name:input.name,contact:input.contact}:{})}));
       if(data?.status!==(selected.approve?"APPROVED":"REJECTED"))throw new Error("INVALID_RESPONSE");
       if(!mounted.current)return;
-      setNotice(selected.approve?"승인되었습니다. 신청자는 다시 로그인해야 합니다.":"반려되었습니다.");
+      setNotice(selected.approve?"승인되었습니다. 신청자는 다시 로그인해야 합니다.":"반려되었습니다."); notify(selected.approve ? "직접 신청이 승인되었습니다." : "직접 신청이 반려되었습니다.", { tone: "success", announce: false });
       setSelected(null);setName("");setContact("");setConfirmed(false);setPage(0);setRevision(v=>v+1);
     }catch(e){if(mounted.current&&mutationOutcomeUnknown(e)){outcome.markUnknown();setSelected(null);setName("");setContact("");setConfirmed(false);setPage(0);setRevision(v=>v+1);return;}if(mounted.current)setError(errorCode(e)==="INVALID_STATE_TRANSITION"?"세대, 기존 명부 또는 권한 상태가 변경되었거나 중복되었습니다. 확인 후 다시 시도해 주세요.":explainError(e));}
     finally{pending.current=false;if(mounted.current)setBusy(false);}

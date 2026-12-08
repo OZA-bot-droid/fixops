@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import ReadRetryNotice from "./ReadRetryNotice";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
@@ -21,6 +22,7 @@ export default function DirectResidentApplicationPanel(){
   return <DirectForm key={user.id}/>;
 }
 function DirectForm(){
+  const { notify } = useToast();
   const [query,setQuery]=useState("");
   const [search,setSearch]=useState(null);
   const [rawResult,setResult]=useState({items:[],loading:false,error:""});
@@ -82,7 +84,7 @@ function DirectForm(){
       const data=unwrap(await api.post(base,payload));
       if(getGeneration()!==generation||!mounted.current)return;
       if(!data?.id||data.status!=="PENDING_REVIEW")throw new Error("INVALID_RESPONSE");
-      setNotice("신청이 접수되었습니다. 관리사무소의 실제 거주 확인 및 심사를 기다려 주세요.");setConfirm(false);setComplex(null);setBuilding("");setUnit("");reloadHistory();
+      setNotice("신청이 접수되었습니다. 관리사무소의 실제 거주 확인 및 심사를 기다려 주세요."); notify("입주민 직접 신청이 접수되었습니다.", { tone: "success", announce: false });setConfirm(false);setComplex(null);setBuilding("");setUnit("");reloadHistory();
     }catch(e){
       if(getGeneration()!==generation||!mounted.current)return;
       setConfirm(false);reloadHistory();

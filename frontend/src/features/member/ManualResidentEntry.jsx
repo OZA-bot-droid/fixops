@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
 import { validateResidentInput } from "./residentInput.mjs";
@@ -11,6 +12,7 @@ import { residentLocationOptions } from "./residentLocationOptions.mjs";
 
 const empty = { name: "", contact: "" };
 export default function ManualResidentEntry({ organizationId, complexId }) {
+  const { notify } = useToast();
   const [open,setOpen]=useState(false), [busy,setBusy]=useState(false);
   const [data,setData]=useState(empty), [error,setError]=useState(""), [saved,setSaved]=useState(false);
   const [catalog,setCatalog]=useState(null), [loading,setLoading]=useState(false), [loadError,setLoadError]=useState("");
@@ -44,7 +46,7 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
     try {
       const result=unwrap(await api.post(`/complexes/${complexId}/roster-entries`,{buildingNo:building.code,unitNo:unit.code,name:input.name,contact:input.contact}));
       if(result?.id==null)throw new Error("INVALID_RESPONSE");
-      if(mounted.current){setSaved(true);setOpen(false);setData(empty);setCatalog(null);setBuildingId("");setUnitId("");}
+      if(mounted.current){setSaved(true); notify("입주민 정보가 등록되었습니다.", { tone: "success", announce: false });setOpen(false);setData(empty);setCatalog(null);setBuildingId("");setUnitId("");}
     }catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setError("");return;}const code=errorCode(e);setError(code==="ROSTER_IMPORT_CONFLICT"?"이미 등록된 정보이거나 명부 상태가 변경되었습니다. 기존 정보를 확인해 주세요.":code==="ROSTER_VALIDATION_FAILED"?"입력값 또는 선택한 세대 정보를 확인해 주세요. 동·호수 목록을 다시 조회합니다.":explainError(e));if(code==="ROSTER_VALIDATION_FAILED"){setCatalog(null);setBuildingId("");setUnitId("");setRevision(v=>v+1);}}}
     finally{pending.current=false;if(mounted.current)setBusy(false);}
   }

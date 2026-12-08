@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import ReadRetryNotice from "./ReadRetryNotice";
 import MutationOutcomeNotice, { useMutationOutcome } from "./MutationOutcomeNotice";
 import { mutationOutcomeUnknown } from "./mutationOutcome.mjs";
@@ -9,6 +10,7 @@ import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 const base="/resident-enrollments/management", SIZE=20;
 export default function ResidentExitPanel({organizationId,complexId}){
+  const { notify } = useToast();
   const [query,setQuery]=useState(""),[search,setSearch]=useState({q:"",page:0,revision:0});
   const [rawResult,setResult]=useState({items:[],loading:true,error:""});
   const currentResult=rawResult.request===search&&rawResult.organizationId===organizationId&&rawResult.complexId===complexId;
@@ -21,7 +23,7 @@ export default function ResidentExitPanel({organizationId,complexId}){
   function open(item,action){if(pending.current||outcome.isBlocked()||result.loading)return;setSelected({item,action});setConfirmed(false);setError("");setNotice("");}
   function close(){if(!pending.current){setSelected(null);setConfirmed(false);setError("");}}
   function refresh(){setSearch(s=>({...s,revision:s.revision+1,recovered:false}));}
-  async function decide(){if(!selected||!confirmed||pending.current||outcome.isBlocked())return;pending.current=true;setBusy(true);setError("");try{const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,expectedConnectionId:selected.item.connection_id??null,action:selected.action,confirmed:true}));if(data?.linked!==false||data.status!==(selected.action==="MOVE_OUT"?"MOVED_OUT":"ACTIVE"))throw new Error("INVALID_RESPONSE");if(mounted.current){setSelected(null);setConfirmed(false);setNotice("처리했습니다. 연결된 회원은 다시 로그인해야 합니다.");refresh();}}catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setSelected(null);setConfirmed(false);refresh();}else setError(explainError(e));}}finally{pending.current=false;if(mounted.current)setBusy(false);}}
+  async function decide(){if(!selected||!confirmed||pending.current||outcome.isBlocked())return;pending.current=true;setBusy(true);setError("");try{const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,expectedConnectionId:selected.item.connection_id??null,action:selected.action,confirmed:true}));if(data?.linked!==false||data.status!==(selected.action==="MOVE_OUT"?"MOVED_OUT":"ACTIVE"))throw new Error("INVALID_RESPONSE");if(mounted.current){setSelected(null);setConfirmed(false);setNotice("처리했습니다. 연결된 회원은 다시 로그인해야 합니다."); notify("입주민 관리 작업이 완료되었습니다.", { tone: "success", announce: false });refresh();}}catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setSelected(null);setConfirmed(false);refresh();}else setError(explainError(e));}}finally{pending.current=false;if(mounted.current)setBusy(false);}}
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">개별 입주민 퇴거·연결 관리</h2>
     <Alert>퇴거는 명부를 퇴거 상태로 변경합니다. 연결 해제는 명부를 유지하며, 이후 기존 인증 절차로 다시 연결될 수 있습니다.</Alert>
