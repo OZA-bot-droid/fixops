@@ -127,7 +127,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Button variant="secondary" onClick={q.reload}>
                     최신 정보 조회
                   </Button>
-                  {staffOperation(ctx,"BOOKING_APPROVE") && b.canRespond && !b.responseExpired && (
+                  {staffOperation(ctx,"BOOKING_APPROVE") && (!ctx.household || sameId(b.requestedBy, ctx.actor)) && b.canRespond && !b.responseExpired && (
                     <>
                       <Button
                         variant="danger"
@@ -148,7 +148,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       </Button>
                     </>
                   )}
-                  {staffOperation(ctx,"BOOKING_WRITE") && b.canCancel && (
+                  {staffOperation(ctx,"BOOKING_WRITE") && (!ctx.household || sameId(b.requestedBy, ctx.actor)) && b.canCancel && (
                     <Button
                       variant="danger"
                       onClick={() => setAction("cancel")}
@@ -156,7 +156,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       예약 취소
                     </Button>
                   )}
-                  {staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
+                  {!ctx.household && staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
                     <Button onClick={() => setAction("complete")}>
                       방문 완료
                     </Button>

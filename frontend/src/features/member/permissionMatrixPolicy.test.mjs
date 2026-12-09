@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {permissionRows} from "./permissionMatrixPolicy.mjs";
+test("matrix retains only eligible codes and includes unbundled permissions",()=>{const p=[{code:"A"},{code:"C"}];const rows=permissionRows({bundles:[{code:"X",display_name:"X"}],bundleItems:[{bundle_code:"X",permission_code:"A"},{bundle_code:"X",permission_code:"B"}]},p);assert.deepEqual(rows.map(r=>r.permissions.map(x=>x.code)),[["A"],["C"]]);});

@@ -65,7 +65,7 @@ export const listMembers = async (
     }),
   );
 
-export const listAdminInvitations=async(org,page,signal)=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20},signal}));
+export const listAdminInvitations=async(org,page,signal,view="current")=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20,view},signal}));
 export const issueAdminInvitation=async(org,email,complexIds)=>unwrap(await api.post(`/organizations/${org}/invitations`,{email,role:"ADMIN",complexIds}));
 export const revokeAdminInvitation=async(org,id)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/revoke`));
 export const adminCatalog=async(org,signal)=>unwrap(await api.get(`/organizations/${org}/admin-permission-catalog`,{signal}));
@@ -74,3 +74,7 @@ export const replaceAdminScope=async(org,id,expectedScopeVersion,complexIds)=>un
 export const replaceAdminPermissions=async(org,id,expectedScopeVersion,selections)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/permissions`,{expectedScopeVersion,selections}));
 
 export const adminLifecycleStatus=async(org,signal)=>unwrap(await api.get(`/organizations/${org}/admin-lifecycle`,{signal}));
+export const activateAdmin=async(org,id,expectedScopeVersion)=>unwrap(await api.post(`/organizations/${org}/admin-lifecycle/invitations/${id}/activate`,{expectedScopeVersion}));
+export const activeAdminState=async(org,target)=>unwrap(await api.get(`/organizations/${org}/admin-lifecycle/${target}`));
+export const replaceActiveAdmin=async(org,target,expected,complexIds,selections)=>api.patch(`/organizations/${org}/admin-lifecycle/${target}/permissions`,{expected,complexIds,selections});
+export const revokeActiveAdmin=async(org,target,expected)=>api.post(`/organizations/${org}/admin-lifecycle/${target}/revoke`,expected);

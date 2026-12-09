@@ -2,11 +2,13 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import { isHousehold, householdScope } from "../features/member/onboardingPolicy";
+import HouseholdProfilePage from "../features/member/HouseholdProfilePage";
 import RoleGuard from "../components/guards/RoleGuard";
 import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import AdminPermissionManagementPage from "../features/member/AdminPermissionManagementPage";
 import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
@@ -14,7 +16,7 @@ import InventoryPage from "../features/inventory/InventoryPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
-import ComplexAccessPage from "../features/member/ComplexAccessPage";
+
 import PlatformComplexReviewPage from "../features/member/PlatformComplexReviewPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout from "../components/layout/AppLayout";
@@ -104,7 +106,7 @@ function Protected({ children, platform = false, verified = false }) {
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
   if (isHousehold(user)) {
     if (platform || !householdScope(user)) return <div role="alert" className="p-8">세대 계정 권한을 확인할 수 없습니다. 관리사무소에 문의해 주세요.</div>;
-    if (!["/member","/workorder","/booking"].includes(pathname.replace(/\/+$/, "") || "/")) return <Navigate to="/member" replace />;
+    if (!["/member","/workorder","/booking","/household/profile"].includes(pathname.replace(/\/+$/, "") || "/")) return <Navigate to="/member" replace />;
     return children;
   }
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
@@ -153,6 +155,7 @@ export default function App() {
             >
               <Route path="/member" element={<MemberHome />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/household/profile" element={<HouseholdProfilePage />} />
               <Route
                 path="/email-verification"
                 element={<EmailVerificationPage />}
@@ -197,10 +200,13 @@ export default function App() {
                 >
                   <Route
                     path="/complexes/access"
-                    element={<ComplexAccessPage />}
+                    element={<Navigate to="/members/permissions?tab=complex" replace />}
                   />
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/permissions" />}>
+                  <Route path="/members/permissions" element={<AdminPermissionManagementPage />} />
                 </Route>
                 <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route

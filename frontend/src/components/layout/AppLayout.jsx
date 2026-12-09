@@ -31,8 +31,10 @@ const titles = {
   "/organizations/apply": "서비스 도입 신청",
   "/organizations/join": "조직 가입·초대 수락",
   "/platform/organizations": "조직 승인 관리",
-  "/members/manage": "회원·역할 관리",
+  "/members/manage": "구성원 관리",
+  "/members/permissions": "권한 관리",
   "/profile": "내 프로필·계정 설정",
+  "/household/profile": "내 세대 정보",
   "/audit": "권한 변경 감사 로그",
   "/email-verification": "이메일 인증",
   "/complexes/register": "단지 등록·관리권 신청",
@@ -68,7 +70,7 @@ function LayoutContent() {
   } = useOrganization();
   const visibleNav = nav.filter((item) => item.buildingManagement ? allowsBuildingOnboarding({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,adminPermissionsLoading,adminPermissionsError},eligible,"manage") :
     allowsBusinessRoute({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
-    memberRouteAllowed({activeRole,activeOrganizationId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
+    memberRouteAllowed({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
     (item.url !== "/ai" || canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) &&
     (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,

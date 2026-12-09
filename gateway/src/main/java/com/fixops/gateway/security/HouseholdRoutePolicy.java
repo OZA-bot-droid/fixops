@@ -14,10 +14,19 @@ final class HouseholdRoutePolicy {
             path.equals("/api/locations/household-unit")||
             path.equals("/api/assets/household-unit")||
             path.matches("/api/organizations/[1-9][0-9]{0,18}/complexes/[1-9][0-9]{0,18}/resident-units/mine")||
+            path.equals("/api/schedules/requested-by-me")||
+            path.equals("/api/schedules/available")||
+            path.equals("/api/schedules/calendar/closed-days")||
+            path.matches("/api/schedules/[1-9][0-9]{0,18}")||
+            path.matches("/api/schedules/[1-9][0-9]{0,18}/proposals")||
+            path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}/(booking-context|booking-history)")||
             path.equals("/api/work-orders/report/my")||
             path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}");
         if(HttpMethod.POST.equals(method))return path.equals("/api/members/logout")||
-            path.equals("/api/work-orders/report/create");
+            path.equals("/api/work-orders/report/create")||
+            path.equals("/api/schedules")||
+            path.matches("/api/schedules/[1-9][0-9]{0,18}/(cancel|proposals)")||
+            path.matches("/api/schedules/[1-9][0-9]{0,18}/proposals/[1-9][0-9]{0,18}/(accept|reject)");
         if(HttpMethod.PATCH.equals(method))return path.equals("/api/members/me/notifications/read-all")||
             path.matches("/api/members/me/notifications/[1-9][0-9]{0,18}/read")||
             path.matches("/api/work-orders/report/[1-9][0-9]{0,18}");

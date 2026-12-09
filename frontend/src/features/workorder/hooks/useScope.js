@@ -34,6 +34,7 @@ export function useScope() {
     scope,
 
     role: o.activeRole,
+    household: user?.accountType === "HOUSEHOLD",
     hasOperation: code=>allowsAdminOperation(o,code),
 
     actor: user?.id,

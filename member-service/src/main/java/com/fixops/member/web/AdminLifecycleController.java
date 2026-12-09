@@ -33,11 +33,27 @@ public class AdminLifecycleController {
   service.status(org,id);
   throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
  }
+ private long requireEnabled(long org,JwtAuthenticationToken token){
+  long id=actor(token);limiter.check("admin-lifecycle-write",Long.toString(id),10,60);
+  if(!Boolean.TRUE.equals(service.status(org,id).get("enabled")))throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+  return id;
+ }
+ public record Activation(String expectedScopeVersion){}
+ @PostMapping("/invitations/{invitation}/activate")
+ public ResponseEntity<Map<String,Object>> activate(@PathVariable long org,@PathVariable long invitation,@RequestBody Activation request,JwtAuthenticationToken token){
+  long id=requireEnabled(org,token);
+  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.activate(org,id,invitation,request.expectedScopeVersion())));
+ }
+ @GetMapping("/{target}")
+ public ResponseEntity<Map<String,Object>> current(@PathVariable long org,@PathVariable long target,JwtAuthenticationToken token){
+  long id=actor(token);limiter.check("admin-lifecycle-read",Long.toString(id),30,60);
+  return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.currentState(org,id,target)));
+ }
  public record Change(AdminLifecycleService.State expected,List<Long> complexIds,List<AdminInvitationPermissionService.Selection> selections){}
  @PatchMapping("/{target}/permissions")
- public void replace(@PathVariable long org,@PathVariable long target,@RequestBody Change request,JwtAuthenticationToken token){requireDisabled(org,token);}
+ public void replace(@PathVariable long org,@PathVariable long target,@RequestBody Change request,JwtAuthenticationToken token){long id=requireEnabled(org,token);service.replace(org,id,target,request.expected(),request.complexIds(),request.selections());}
  @PostMapping("/{target}/revoke")
- public void revoke(@PathVariable long org,@PathVariable long target,@RequestBody AdminLifecycleService.State expected,JwtAuthenticationToken token){requireDisabled(org,token);}
+ public void revoke(@PathVariable long org,@PathVariable long target,@RequestBody AdminLifecycleService.State expected,JwtAuthenticationToken token){long id=requireEnabled(org,token);service.revoke(org,id,target,expected);}
  @PostMapping("/{target}/transfer")
  public void transfer(@PathVariable long org,@PathVariable long target,@RequestBody AdminLifecycleService.State expected,JwtAuthenticationToken token){requireDisabled(org,token);}
 }
