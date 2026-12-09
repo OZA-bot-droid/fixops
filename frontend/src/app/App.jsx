@@ -8,6 +8,7 @@ import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import AdminPermissionManagementPage from "../features/member/AdminPermissionManagementPage";
 import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
@@ -203,6 +204,9 @@ export default function App() {
                   />
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/permissions" />}>
+                  <Route path="/members/permissions" element={<AdminPermissionManagementPage />} />
                 </Route>
                 <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route

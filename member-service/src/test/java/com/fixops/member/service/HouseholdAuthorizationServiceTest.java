@@ -15,6 +15,15 @@ class HouseholdAuthorizationServiceTest {
     private void active(){
         when(db.queryForList(anyString(),eq(1L))).thenReturn(List.of(Map.of("membership_id",2L,"organization_id",3L,"complex_id",4L,"location_id",5L,"occupancy_version",2L)));
     }
+    @Test void displayNameUsesAuthorizedComplexAndOrganization(){
+        var scope = new HouseholdAuthorizationService.Scope(1L,2L,3L,4L,5L,2L);
+        when(db.queryForList(contains("c.display_name"),eq(String.class),eq(4L),eq(3L)))
+            .thenReturn(List.of(" 실제 단지명 "));
+        assertEquals(Optional.of("실제 단지명"),service.displayName(scope));
+        when(db.queryForList(contains("c.display_name"),eq(String.class),eq(4L),eq(3L)))
+            .thenReturn(List.of(" "));
+        assertTrue(service.displayName(scope).isEmpty());
+    }
     @Test void previousOccupantDenied(){
         active();
         assertThrows(ResponseStatusException.class,()->service.requireSession(1L,sid,1L));

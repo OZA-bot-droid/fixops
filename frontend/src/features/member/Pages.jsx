@@ -1,3 +1,4 @@
+import { useProfileTabs, ProfileTabPanel, ProfileNotificationNotice } from "./ProfileTabs";
 import SessionManagementPanel from "./SessionManagementPanel";
 import EmailFindForm from "./EmailFindForm";
 import MemberPhonePanel from "./MemberPhonePanel";
@@ -632,6 +633,7 @@ export function PlatformOrganizations() {
 export function ProfilePage() {
   const { user, signOut, signOutAll, signingOut } = useAuth();
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+  const { tab, tabs, navigation } = useProfileTabs(user?.platformAdmin ? ["profile", "security", "notification"] : ["profile", "organization", "security", "notification"]);
   return (
     <>
       <PageHeader
@@ -641,16 +643,10 @@ export function ProfilePage() {
         "
       />
 
-      <div
-        className="
-        grid items-start gap-7
-        xl:grid-cols-[
-          minmax(0,735px)
-          minmax(270px,335px)
-        ]
-      "
-      >
-        <div className="grid gap-7">
+      {navigation}
+      <div className="grid gap-7">
+        <ProfileTabPanel tab="profile" active={tab}>
+          <div className="grid gap-7">
           <Card className="p-7">
             <h2
               className="
@@ -692,17 +688,18 @@ export function ProfilePage() {
                 readOnly
               />
 
-              <Field
-                label="소속 조직 수"
-                value={String(user?.memberships?.length || 0)}
-                disabled
-                readOnly
-              />
+
             </div>
           </Card>
 
           <Card className="p-7"><MemberPhonePanel key={user?.id} user={user} /></Card>
+          </div>
+        </ProfileTabPanel>
+        {tabs.includes("organization") && <ProfileTabPanel tab="organization" active={tab}>
           <MyOrganizationsCard />
+        </ProfileTabPanel>}
+        <ProfileTabPanel tab="security" active={tab}>
+          <div className="grid gap-7">
           <Card className="p-7">
             <h2
               className="
@@ -800,8 +797,6 @@ export function ProfilePage() {
               </div>
             </div>
           </Card>
-        </div>
-
         <Card className="p-6">
           <h2 className="font-bold">계정 보안 안내</h2>
 
@@ -815,6 +810,9 @@ export function ProfilePage() {
             로그아웃 기능을 이용하세요.
           </p>
         </Card>
+          </div>
+        </ProfileTabPanel>
+        <ProfileTabPanel tab="notification" active={tab}><ProfileNotificationNotice /></ProfileTabPanel>
       </div>
 
       <Modal

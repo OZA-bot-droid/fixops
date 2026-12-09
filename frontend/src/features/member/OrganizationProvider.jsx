@@ -80,7 +80,7 @@ function OrganizationScope({ user, userId, children }) {
     return <Context.Provider value={{ memberships: active ? [active] : [], activeOrganizationId: active?.organizationId ?? null,
       activeMembershipId: active?.membershipId ?? null, activeRole: active?.role ?? null,
       activeOrganizationKind: active?.organizationKind ?? null, activeOrganizationName: active?.organizationName ?? null,
-      complexes: fixed ? [{id:fixed.complexId, name:fixed.complexName || `단지 #${fixed.complexId}`}] : [],
+      complexes: fixed ? [{id:fixed.complexId, name:fixed.complexName?.trim() || "소속 단지"}] : [],
       activeComplexId: fixed?.complexId ?? null, activeLocationId: fixed?.locationId ?? null,
       complexesLoading:false, complexesError:fixed ? "" : "세대 권한을 확인할 수 없습니다.",
       adminKind:null,adminPermissions:[],adminPermissionsLoading:false,adminPermissionsError:"",hasAdminPermission:()=>false,reloadAdminPermissions:()=>{},
