@@ -35,6 +35,16 @@ public class HouseholdAuthorizationService {
         var r=rows.getFirst();
         return new Scope(memberId,n(r,"membership_id"),n(r,"organization_id"),n(r,"complex_id"),n(r,"location_id"),n(r,"occupancy_version"));
     }
+    // Display metadata only; never participates in scope equality or JWT authorization.
+    public java.util.Optional<String> displayName(Scope scope){
+        return db.queryForList("""
+            select c.display_name from apartment_complexes c
+            join complex_managements cm on cm.complex_id=c.id
+            where c.id=? and cm.organization_id=? and cm.status='ACTIVE'
+              and c.verification_status='VERIFIED'
+            """, String.class, scope.complexId(), scope.organizationId()).stream()
+            .filter(name -> name != null && !name.isBlank()).map(String::strip).findFirst();
+    }
     public Scope requireSession(long memberId,UUID sid,long version){
         var scope=current(memberId);
         if(version<=0||scope.occupancyVersion()!=version)throw denied();

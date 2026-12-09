@@ -34,11 +34,25 @@ class DefaultHouseholdAdmissionTest {
         verify(validator, never()).isActive(jwt);
     }
 
-    @Test void blockedRoutesRemainBlockedBeforeSessionLookup() {
-        for (String path : List.of("/api/ai/chat", "/api/inventory/items", "/api/organizations", "/internal/authorization/check")) {
-            assertFalse(granted(MockServerWebExchange.from(MockServerHttpRequest.get(path))));
+    @Test void activeHouseholdBlockedRoutesReturnAccessDeniedAfterSessionLookup() {
+        when(validator.isHouseholdActive(jwt)).thenReturn(Mono.just(true));
+        var paths = List.of("/api/ai/chat", "/api/inventory/items", "/api/organizations", "/internal/authorization/check");
+        for (String path : paths) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+            assertFalse(granted(exchange));
+            assertEquals("ORG_ACCESS_DENIED", exchange.getAttribute(SessionAuthorizationManager.SESSION_ERROR));
         }
-        verifyNoInteractions(validator);
+        verify(validator, times(paths.size())).isHouseholdActive(jwt);
+        verify(validator, never()).isActive(jwt);
+    }
+
+    @Test void inactiveHouseholdOnBlockedRouteStillFailsSessionValidation() {
+        when(validator.isHouseholdActive(jwt)).thenReturn(Mono.just(false));
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/inventory/items"));
+        assertFalse(granted(exchange));
+        assertEquals("SESSION_NOT_ACTIVE", exchange.getAttribute(SessionAuthorizationManager.SESSION_ERROR));
+        verify(validator).isHouseholdActive(jwt);
+        verify(validator, never()).isActive(jwt);
     }
 
     @Test void inactiveHouseholdFailsClosed() {

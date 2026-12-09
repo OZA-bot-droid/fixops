@@ -51,7 +51,6 @@ services:
   rabbitmq:
     image: rabbitmq:4.2.9-management
     hostname: rabbitmq
-    profiles: ["messaging"]
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fixops_local}
@@ -196,7 +195,7 @@ services:
       DB_PORT: 5432
       DB_NAME: ai_db
       DB_USER: ai_app
-      DB_PASSWORD: ${AI_DB_PASSWORD:?required}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?required}
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres: { condition: service_healthy }

@@ -57,14 +57,23 @@ export default function AccountEditFields({ kind, user }) {
   return (
     <form onSubmit={submit} className="grid gap-3 mt-4">
       {profile ? (
-        <Field
-          label="이름"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-          maxLength={100}
-          disabled={busy}
-        />
+        <div className="flex items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <Field
+              label="이름"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={100}
+              disabled={busy}
+            />
+          </div>
+          <div className="shrink-0">
+            <Button type="submit" disabled={busy || !valid}>
+              {busy ? "처리 중…" : "이름 저장"}
+            </Button>
+          </div>
+        </div>
       ) : (
         <>
           <h3 className="text-sm font-semibold">비밀번호 변경</h3>
@@ -108,11 +117,11 @@ export default function AccountEditFields({ kind, user }) {
       )}
       {error && <Alert tone="error">{error}</Alert>}
       {saved && <Alert tone="success">이름이 변경되었습니다.</Alert>}
-      <div className="flex justify-end">
+      {!profile && <div className="flex justify-end">
         <Button type="submit" disabled={busy || !valid}>
-          {busy ? "처리 중…" : profile ? "이름 저장" : "비밀번호 변경"}
+          {busy ? "처리 중…" : "비밀번호 변경"}
         </Button>
-      </div>
+      </div>}
     </form>
   );
 }

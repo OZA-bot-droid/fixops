@@ -455,7 +455,12 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
         var view=memberView(member,scopes);
         view.put("occupancyVersion",scope.occupancyVersion());
-        view.put("householdScope",Map.of("organizationId",scope.organizationId(),"complexId",scope.complexId(),"locationId",scope.locationId()));
+        var householdView = new LinkedHashMap<String,Object>();
+        householdView.put("organizationId", scope.organizationId());
+        householdView.put("complexId", scope.complexId());
+        householdView.put("locationId", scope.locationId());
+        householdAuthorization.displayName(scope).ifPresent(name -> householdView.put("complexName", name));
+        view.put("householdScope", householdView);
         return view;
     }
 
