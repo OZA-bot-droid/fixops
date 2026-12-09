@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuth } from "../../member/AuthProvider";
 
 import { Alert, Button } from "../../../components/ui";
 
@@ -37,6 +38,8 @@ function formatDuration(minutes) {
 }
 
 export function ReportBooking({ item, goBooking }) {
+  const {user}=useAuth();
+  const household=user?.accountType==="HOUSEHOLD";
   // 예약 정보 조회
   const q = useQuery(item.id, (signal) => reports.context(item.id, signal));
 
@@ -55,7 +58,7 @@ export function ReportBooking({ item, goBooking }) {
 
           // 신규 방문 예약 가능 여부
           const canBook =
-            !hasActiveSchedule &&
+            !household && !hasActiveSchedule &&
             c.canRequestBooking &&
             c.bookingOwnerRole === "USER";
 

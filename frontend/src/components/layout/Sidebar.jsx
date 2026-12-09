@@ -107,6 +107,7 @@ export default function Sidebar({
             onNavigate={onClose}
           />
         ))}
+        {isHousehold(user) && <div className="grid gap-1 border-t border-white/10 pt-3"><SidebarLink to="/household/profile" icon="user" onClick={onClose}>내 세대 정보</SidebarLink></div>}
         {!isHousehold(user) && <div className="grid gap-1 border-t border-white/10 pt-3">
           {user?.emailVerified === true && !user?.platformAdmin && (
             <SidebarLink

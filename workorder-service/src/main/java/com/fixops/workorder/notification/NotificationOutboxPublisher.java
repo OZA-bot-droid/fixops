@@ -28,11 +28,12 @@ public class NotificationOutboxPublisher {
 
     @Scheduled(fixedDelayString="5000",scheduler="notificationScheduler")
     public void publishPending(){
-        // Household events remain parked until ingress and consumer isolation are enabled.
+        // Admit complete authoritative V3 scopes; historical incomplete rows remain parked.
         var events=db.query("""
             SELECT * FROM notification_event_outbox
             WHERE delivered_at IS NULL AND published_at IS NULL
-              AND reporter_occupancy_version IS NULL AND next_attempt_at<=now()
+              AND ((reporter_occupancy_version IS NULL AND reporter_home_location_id IS NULL)
+                OR (reporter_occupancy_version > 0 AND reporter_home_location_id > 0 AND complex_id > 0)) AND next_attempt_at<=now()
             ORDER BY occurred_at,event_id LIMIT 10
             """,(rs,i)->new NotificationEvent(rs.getObject("event_id",UUID.class),rs.getObject("report_id",Long.class),
                 rs.getObject("work_order_id",Long.class),rs.getLong("organization_id"),
@@ -45,7 +46,8 @@ public class NotificationOutboxPublisher {
                 UPDATE notification_event_outbox
                 SET publish_claim=?,next_attempt_at=now()+interval '60 seconds',attempt_count=attempt_count+1
                 WHERE event_id=? AND delivered_at IS NULL AND published_at IS NULL
-                  AND reporter_occupancy_version IS NULL AND next_attempt_at<=now()
+                  AND ((reporter_occupancy_version IS NULL AND reporter_home_location_id IS NULL)
+                OR (reporter_occupancy_version > 0 AND reporter_home_location_id > 0 AND complex_id > 0)) AND next_attempt_at<=now()
                 """,claim,event.eventId());
             if(claimed!=1)continue;
             try{

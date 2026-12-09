@@ -71,6 +71,7 @@ function BookingContent({ base }) {
           onReload={resident.reload}
         />
       )}
+      {ctx.household && <Alert>세대 계정은 현재 예약 조회만 지원합니다. 신규 예약 및 일정 변경은 관리사무소에 문의해 주세요.</Alert>}
       {id ? (
         <BookingDetail key={id} id={id} ctx={ctx} onBack={back} />
       ) : creating ? (
@@ -80,7 +81,7 @@ function BookingContent({ base }) {
               ← 예약 목록
             </Button>
           </div>
-          {ctx.role === "USER" && rid ? (
+          {ctx.role === "USER" && rid && !ctx.household ? (
             <ReportTarget ctx={ctx} reportId={rid}>
               {(target) => (
                 <RequestForm

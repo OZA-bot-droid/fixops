@@ -35,4 +35,13 @@ class NotificationTechnicianIngressTest {
         verifyNoMoreInteractions(db);
         verifyNoInteractions(signals);
     }
+    @Test void householdAssignmentTargetsOnlyAssignedTechnician(){
+        var household=new NotificationIngressService.Event(UUID.randomUUID(),null,10L,20L,30L,40L,50L,6L,"WORK_ORDER_ASSIGNED",Instant.now(),60L,70L,41L);
+        when(db.update(contains("notification_event_receipts"),eq(household.eventId()))).thenReturn(1);
+        when(db.queryForList(contains("om.role='TECHNICIAN'"),eq(70L),eq(20L),eq(30L),eq(30L))).thenReturn(List.of(Map.of("id",71L,"member_id",70L)));
+        when(db.update(contains("'TECHNICIAN'"),eq(household.eventId()),eq(71L),eq(30L),eq(40L),eq(household.eventType()),eq(10L))).thenReturn(1);
+        assertEquals("ACCEPTED",service.receiveBroker(household));
+        verify(signals).publishEvent(new NotificationSignals.Changed(70L));
+        verifyNoMoreInteractions(signals);
+    }
 }
