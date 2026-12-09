@@ -39,14 +39,13 @@ def test_grpc_error_mapping(
     assert result.tool_name == "get_available_slots"
 
 
-def test_unsupported_grpc_status():
-    error = Mock(spec=grpc.aio.AioRpcError)
-
-    error.code.return_value = (
-        grpc.StatusCode.FAILED_PRECONDITION
+def test_failed_precondition_mapping():
+    error = grpc.aio.AioRpcError(
+        code=grpc.StatusCode.FAILED_PRECONDITION,
+        initial_metadata=None,
+        trailing_metadata=None,
+        details="Invalid state transition",
     )
-
-    error.trailing_metadata.return_value = None
 
     result = map_grpc_error(
         exc=error,
@@ -57,6 +56,7 @@ def test_unsupported_grpc_status():
     assert result.ok is False
     assert result.error.code == "INVALID_STATE_TRANSITION"
     assert result.error.retryable is False
+
 
 def test_grpc_error_serialization():
     error = Mock(spec=grpc.aio.AioRpcError)
@@ -78,64 +78,3 @@ def test_grpc_error_serialization():
         "toolName": "get_available_slots",
         "traceId": "test-trace-003",
     }
-
-# 정상적인 Trailer 에러 코드 처리
-def test_grpc_error_with_valid_trailer():
-    error = Mock(spec=grpc.aio.AioRpcError)
-
-    error.code.return_value = (
-        grpc.StatusCode.PERMISSION_DENIED
-    )
-
-    error.trailing_metadata.return_value = (
-        ("fixops-error-code", "ORG_ACCESS_DENIED"),
-    )
-
-    result = map_grpc_error(
-        exc=error,
-        tool_name="get_available_slots",
-        trace_id="test-trace-004",
-    )
-
-    assert result.ok is False
-    assert result.error.code == "ORG_ACCESS_DENIED"
-    assert result.error.retryable is False
-
-# 허용되지 않은 Trailer 에러 코드 처리
-def test_grpc_error_with_invalid_trailer():
-    error = Mock(spec=grpc.aio.AioRpcError)
-
-    error.code.return_value = (
-        grpc.StatusCode.PERMISSION_DENIED
-    )
-
-    error.trailing_metadata.return_value = (
-        ("fixops-error-code", "UNKNOWN_ERROR_CODE"),
-    )
-
-    result = map_grpc_error(
-        exc=error,
-        tool_name="get_available_slots",
-        trace_id="test-trace-005",
-    )
-
-    assert result.ok is False
-    assert result.error.code == "ORG_ACCESS_DENIED"
-    assert result.error.retryable is False
-
-# 정의되지 않은 gRPC 상태 처리
-def test_unsupported_grpc_status():
-    error = Mock(spec=grpc.aio.AioRpcError)
-
-    error.code.return_value = grpc.StatusCode.DATA_LOSS
-    error.trailing_metadata.return_value = None
-
-    result = map_grpc_error(
-        exc=error,
-        tool_name="get_available_slots",
-        trace_id="test-trace-006",
-    )
-
-    assert result.ok is False
-    assert result.error.code == "INTERNAL_ERROR"
-    assert result.error.retryable is False

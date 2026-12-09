@@ -70,6 +70,7 @@ async def execute_grpc_tool(
             }
             for slot in response.slots
         ],
+        "checkedAt": response.checked_at,
     }
 
     return build_tool_success(

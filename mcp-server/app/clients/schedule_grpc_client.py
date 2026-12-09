@@ -88,10 +88,6 @@ class ScheduleGrpcClient:
     def __init__(self, stub: schedule_pb2_grpc.ScheduleQueryServiceStub) -> None:
         self.stub = stub
 
-        self.service_key = service_key
-
-        self.timeout = timeout
-
 
     # 예약 가능 시간 조회
     async def get_available_slots(

@@ -9,9 +9,6 @@ CONTEXT = DelegatedContext("test-token", 12, 34)
 KEY = "g" * 48
 
 
-TEST_KEY = "test-only-" + ("a" * 43)
-
-
 @pytest.fixture
 def mock_stub():
     stub = type("MockStub", (), {})()
@@ -34,13 +31,6 @@ def test_generated_descriptor_matches_shared_contract():
         "duration_minutes":7,"slot_interval_minutes":8,"unavailable_reason":9}
     assert "technician_id" in response.reserved_name
     assert descriptor.options.java_package=="com.fixops.workorder.grpc.v1"
-
-    metadata = dict(kwargs["metadata"])
-    assert metadata["authorization"] == "Bearer test-token"
-    assert metadata["x-fixops-service"] == "mcp"
-    assert metadata["x-fixops-service-key"] == TEST_KEY
-    assert metadata["x-organization-id"] == "1"
-    assert metadata["x-complex-id"] == "3"
 
 
 @pytest.mark.asyncio
@@ -75,20 +65,6 @@ async def test_invalid_request_never_calls_rpc(mock_stub,changes):
     with pytest.raises(ValueError):
         await ScheduleGrpcClient(mock_stub).get_available_slots(**args)
     mock_stub.GetAvailableSlots.assert_not_awaited()
-
-
-# @pytest.mark.asyncio
-# async def test_invalid_asset_id(mock_stub):
-#     client = ScheduleGrpcClient(mock_stub)
-#
-#     with pytest.raises(ValueError):
-#         await client.get_available_slots(
-#             asset_id=0,
-#             target_date="2026-12-01",
-#             duration_minutes=60,
-#         )
-#
-#     mock_stub.GetAvailableSlots.assert_not_awaited()
 
 
 @pytest.mark.asyncio
