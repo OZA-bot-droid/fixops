@@ -285,7 +285,8 @@ public class BookingAccessPolicy {
                 }
 
 
-                // 최초 신고자 본인인지 검증
+                // 최초 신고자 본인 및 세대 예약 범위 검증
+                requireHouseholdBookingTarget(workOrder, decision);
                 requireReportOwner(workOrder, decision);
             }
 
@@ -475,6 +476,7 @@ public class BookingAccessPolicy {
 
             case USER -> {
 
+                requireHouseholdBookingTarget(workOrder, decision);
                 if (!Objects.equals(schedule.getRequestedBy(), userId)) {
 
                     throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
@@ -485,6 +487,14 @@ public class BookingAccessPolicy {
         }
     }
 
+
+    private void requireHouseholdBookingTarget(WorkOrder order, AuthorizationDecision decision) {
+        if ("HOUSEHOLD".equals(decision.accountType()) &&
+                (order.getBookingOwnerRole() != BookingOwnerRole.USER ||
+                 !Objects.equals(order.getLocationId(), decision.homeLocationId()))) {
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+    }
 
     // 연결된 신고의 실제 소유자 여부
     private boolean isReportOwner(WorkOrder workOrder, Long userId) {
