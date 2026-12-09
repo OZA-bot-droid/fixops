@@ -284,7 +284,7 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     @adapt_tool_result
     async def get_asset_info(
-        assetId: Annotated[int, Field(ge=1, description="조회할 설비 번호")],
+        assetId: Annotated[int, Field(strict=True, ge=1, description="조회할 설비 번호")],
         ctx: Context,
     ) -> dict[str, Any]:
         """현재 선택한 업무 조직·단지에서 설비 한 건의 정보를 조회한다."""
@@ -300,8 +300,8 @@ def register(mcp: Any) -> None:
     @adapt_tool_result
     async def search_assets(
         query: Annotated[str, Field(min_length=1, max_length=100, description="설비명, 코드, 카테고리 또는 설명 검색어")],
-        complexId: Annotated[int | None, Field(ge=1, description="검색할 단지 번호. 생략하면 현재 선택 단지 사용")] = None,
-        limit: Annotated[int, Field(ge=1, le=MAX_SEARCH_LIMIT, description="최대 결과 수 (1~50)")] = DEFAULT_SEARCH_LIMIT,
+        complexId: Annotated[Annotated[int, Field(strict=True, ge=1)] | None, Field(description="검색할 단지 번호. 생략하면 현재 선택 단지 사용")] = None,
+        limit: Annotated[int, Field(strict=True, ge=1, le=MAX_SEARCH_LIMIT, description="최대 결과 수 (1~50)")] = DEFAULT_SEARCH_LIMIT,
         *,
         ctx: Context,
     ) -> dict[str, Any]:

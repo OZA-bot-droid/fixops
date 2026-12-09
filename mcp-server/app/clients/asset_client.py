@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from pydantic import TypeAdapter, ValidationError
 
 import httpx
 
@@ -11,7 +12,9 @@ from app.clients.http_client import (
     get_with_retry,
 )
 from app.core.config import get_settings
+from app.schemas.asset import AssetResponse
 
+ASSET_LIST_ADAPTER = TypeAdapter(list[AssetResponse])
 
 class AssetClientError(RuntimeError):
     """Asset 응답·연결 오류를 안전한 코드로 전달한다."""
@@ -92,25 +95,28 @@ class AssetRestClient:
         except ValueError as exc:
             raise AssetClientError("INVALID_ASSET_RESPONSE") from exc
 
-        if not isinstance(payload, list):
-            raise AssetClientError("INVALID_ASSET_RESPONSE")
+        try:
+            assets = ASSET_LIST_ADAPTER.validate_python(
+                payload,
+                strict=True,
+            )
 
-        for item in payload:
-            if not isinstance(item, dict):
-                raise AssetClientError("INVALID_ASSET_RESPONSE")
+        except ValidationError as exc:
+            raise AssetClientError("INVALID_ASSET_RESPONSE") from exc
 
+        seen_ids: set[int] = set()
+
+        for asset in assets:
             if (
-                type(item.get("id")) is not int
-                or item["id"] <= 0
-                or type(item.get("organizationId")) is not int
-                or item["organizationId"] != organization_id
-                or "complexId" not in item
-                or (
-                    item["complexId"] is not None
-                    and type(item["complexId"]) is not int
-                )
-                or item["complexId"] != complex_id
+                asset.organization_id != organization_id
+                or asset.complex_id != complex_id
+                or asset.id in seen_ids
             ):
                 raise AssetClientError("INVALID_ASSET_RESPONSE")
 
-        return payload
+            seen_ids.add(asset.id)
+
+        return [
+            asset.model_dump(by_alias=True)
+            for asset in assets
+        ]
