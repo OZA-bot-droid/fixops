@@ -1,10 +1,18 @@
 """MCP Tool의 업무 데이터 조회 결과에 대한 Source Schema를 정의"""
+
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    AwareDatetime,
+    model_validator,
+)
 
 
 class McpSource(BaseModel):
-    """Inventory MCP Tool의 조회 대상, 조회 시각 및 공개 범위를 정의하는 Source Model"""
+    """MCP Tool의 조회 대상, 조회 시각 및 공개 범위를 정의"""
 
     # Schema에 정의되지 않은 추가 필드 입력 방지
     model_config = ConfigDict(extra="forbid")
@@ -13,7 +21,7 @@ class McpSource(BaseModel):
     kind: Literal["mcp"]
 
     # 조회한 업무 데이터의 원본 Service
-    source_service: Literal["inventory"]
+    source_service: Literal["inventory", "asset"]
 
     # 조회 대상 Resource ID
     # part:list 또는 part:양의 정수 형식만 허용
@@ -23,7 +31,42 @@ class McpSource(BaseModel):
     checked_at: AwareDatetime
 
     # 업무 데이터 조회에 사용한 MCP Tool 이름
-    tool_name: Literal["search_parts", "get_part_stock", "get_low_stock_parts"]
+    tool_name: Literal[
+        "search_parts",
+        "get_part_stock",
+        "get_low_stock_parts",
+        "get_asset_info",
+        "search_assets",
+    ]
 
     # 조회된 업무 데이터의 공개 범위
-    visibility: Literal["organization"]
+    visibility: Literal["organization", "complex"]
+
+    # @model_validator : 여러 필드 사이의 관계를 검증
+    @model_validator(mode="after")
+    def validate_source(self) -> "McpSource":
+        """Service, Resource, Tool 및 공개 범위의 정합성을 검증"""
+
+        if self.source_service == "inventory":
+            if (
+                self.tool_name not in (
+                    "search_parts",
+                    "get_part_stock",
+                    "get_low_stock_parts",
+                )
+                or not self.resource_id.startswith("part:")
+                or self.visibility != "organization"
+            ):
+                raise ValueError("Invalid inventory source")
+
+        elif self.source_service == "asset":
+            if (
+                self.tool_name not in (
+                    "get_asset_info",
+                    "search_assets",
+                )
+                or not self.resource_id.startswith("asset:")
+            ):
+                raise ValueError("Invalid asset source")
+
+        return self

@@ -1,12 +1,11 @@
-"""대화 이력에 포함된 RAG 문서의 현재 접근권한 검증."""
+"""대화 이력에 포함된 RAG 문서의 현재 접근권한 검증"""
 
 import psycopg
 from pydantic import ValidationError
 from app.schemas.mcp_source import McpSource
 
-# Internal capability marker; real document IDs are strictly positive.
 _DOCUMENT_LISTING_ADMIN = -1
-_INVENTORY_STAFF = -2
+_MCP_STAFF = -2
 _DOCUMENT_LISTING_STAFF = -3
 
 REVOKED_MESSAGE = (
@@ -16,24 +15,38 @@ REVOKED_MESSAGE = (
 
 
 def _valid_dependencies(source: dict) -> bool:
+    """접근 권한 의존성에 포함된 ID 목록의 형식 및 허용 범위를 검증"""
     ids = source.get("ids")
+
     return (
         isinstance(ids, list)
         and bool(ids)
-        and all(type(i) is int and (i > 0 or i in (-1, -2, -3)) for i in ids)
+        and all(
+            type(i) is int
+            and (
+                i > 0 or i in (-1, -2, -3)
+            ) for i in ids
+        )
     )
 
 
 def inherited_access_dependencies(sources: list[dict]) -> list[dict]:
-    """Compact already ACL-validated history into internal capability dependencies."""
+    """ACL 검증이 완료된 Source에서 문서 접근 권한 의존성을 추출하고 내부 관리 형식으로 변환"""
+
     ids = referenced_document_ids([{"role": "assistant", "sources": sources}])
     if not message_is_accessible({"role": "assistant", "sources": sources}, ids):
         raise ValueError("Invalid inherited access dependencies")
-    return [{"kind": "access_dependencies", "ids": sorted(ids)}] if ids else []
+
+    return [
+        {
+            "kind": "access_dependencies",
+            "ids": sorted(ids)
+        }
+    ] if ids else []
 
 
 def referenced_document_ids(messages: list[dict]) -> set[int]:
-    """과거 AI 답변에서 참조한 문서 ID를 수집한다."""
+    """과거 AI 답변에서 참조한 문서 ID 수집"""
     ids: set[int] = set()
 
     for message in messages:
@@ -51,19 +64,28 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
                 continue
 
             if source.get("kind") == "access_dependencies":
+
                 if _valid_dependencies(source):
                     ids.update(source["ids"])
+
                 continue
 
             if source.get("kind") == "mcp":
-                ids.add(_INVENTORY_STAFF)
+                ids.add(_MCP_STAFF)
                 continue
 
             if source.get("kind") == "document_listing":
-                ids.add(_DOCUMENT_LISTING_STAFF if source.get("listing_role") == "TECHNICIAN" else _DOCUMENT_LISTING_ADMIN)
+
+                ids.add(
+                    _DOCUMENT_LISTING_STAFF
+                    if source.get("listing_role") == "TECHNICIAN"
+                    else _DOCUMENT_LISTING_ADMIN
+                )
                 dependencies = source.get("document_ids")
+
                 if isinstance(dependencies, list):
                     ids.update(i for i in dependencies if type(i) is int and i > 0)
+
                 continue
 
             document_id = source.get("document_id")
@@ -82,7 +104,7 @@ def get_allowed_document_ids(
     complex_id: int | None,
     role: str,
 ) -> set[int]:
-    """현재 조직·단지와 공개 범위 및 Grant를 검증한다."""
+    """현재 조직·단지와 공개 범위 및 Grant 검증"""
 
     if role not in ("ADMIN", "TECHNICIAN", "USER"):
         raise ValueError("Invalid document access role")
@@ -90,13 +112,18 @@ def get_allowed_document_ids(
     if role == "USER" or not document_ids:
         return set()
 
-    capabilities = ({_DOCUMENT_LISTING_ADMIN}
-                    if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
-                    else set())
-    if role in ("ADMIN", "TECHNICIAN") and _INVENTORY_STAFF in document_ids:
-        capabilities.add(_INVENTORY_STAFF)
+    capabilities = (
+        {_DOCUMENT_LISTING_ADMIN}
+        if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
+        else set()
+    )
+
+    if role in ("ADMIN", "TECHNICIAN") and _MCP_STAFF in document_ids:
+        capabilities.add(_MCP_STAFF)
+
     if role in ("ADMIN", "TECHNICIAN") and _DOCUMENT_LISTING_STAFF in document_ids:
         capabilities.add(_DOCUMENT_LISTING_STAFF)
+
     document_ids = {i for i in document_ids if i > 0}
     if not document_ids:
         return capabilities
@@ -159,21 +186,26 @@ def message_is_accessible(
             return False
 
         if source.get("kind") == "access_dependencies":
+
             if not _valid_dependencies(source) or not set(source["ids"]).issubset(allowed_ids):
                 return False
+
             continue
 
         if source.get("kind") == "mcp":
-            if _INVENTORY_STAFF not in allowed_ids:
+            if _MCP_STAFF not in allowed_ids:
                 return False
+
             try:
                 McpSource.model_validate(source)
             except ValidationError:
                 return False
+
             continue
 
         if source.get("kind") == "document_listing":
             dependencies = source.get("document_ids")
+
             if (
                 source.get("listing_role", "ADMIN") not in ("ADMIN", "TECHNICIAN")
                 or (_DOCUMENT_LISTING_STAFF if source.get("listing_role") == "TECHNICIAN" else _DOCUMENT_LISTING_ADMIN) not in allowed_ids
@@ -182,6 +214,7 @@ def message_is_accessible(
                        for i in dependencies)
             ):
                 return False
+
             continue
 
         document_id = source.get("document_id")
@@ -207,7 +240,7 @@ def filter_history_messages(
     messages: list[dict],
     allowed_ids: set[int],
 ) -> list[dict]:
-    """권한이 없는 AI 답변과 대응되는 사용자 질문을 제외한다."""
+    """권한이 없는 AI 답변과 대응되는 사용자 질문 제외"""
 
     filtered = []
     index = 0
@@ -224,9 +257,7 @@ def filter_history_messages(
                 assistant_message,
                 allowed_ids,
             ):
-                filtered.extend(
-                    [user_message, assistant_message]
-                )
+                filtered.extend([user_message, assistant_message])
             index += 2
         else:
             index += 1
@@ -238,7 +269,7 @@ def mask_inaccessible_messages(
     messages: list[dict],
     allowed_ids: set[int],
 ) -> list[dict]:
-    """대화 조회 시 접근권한이 없는 답변을 마스킹한다."""
+    """대화 조회 시 접근권한이 없는 답변 마스킹"""
 
     result = []
 
@@ -250,9 +281,11 @@ def mask_inaccessible_messages(
             item["sources"] = []
 
         else:
-            # Internal access metadata must not reach the public RagSource schema.
-            item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") not in ("document_listing", "access_dependencies")]
+            item["sources"] = [
+                source
+                for source in item.get("sources", [])
+                if source.get("kind") not in ("document_listing", "access_dependencies")
+            ]
 
         result.append(item)
 
@@ -268,7 +301,7 @@ def mask_cached_response(
     complex_id: int | None,
     role: str,
 ) -> dict:
-    """이미 저장된 멱등성 응답에도 현재 문서 권한을 적용한다."""
+    """이미 저장된 멱등성 응답에도 현재 문서 권한 적용"""
 
     result = dict(response)
     assistant = result.get("assistant_message")
