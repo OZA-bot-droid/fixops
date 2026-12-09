@@ -65,24 +65,52 @@ public class WorkOrderAuthorization {
     }
 
 
+    // Migrated create/read operations only. Legacy methods remain for booking and mutations.
+    public AuthorizationDecision requireCreateOperation(String bearer,Long org,Long complex,boolean reportBased){
+        return authorizationService.requireWorkOrderOperation(bearer,org,complex,
+            reportBased?"WORKORDER_CREATE_FROM_REPORT":"WORKORDER_CREATE");
+    }
+
+    public AuthorizationDecision requireAdminRead(String bearer,Long org,Long complex){
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,org,complex,"WORKORDER_ADMIN_READ");
+        if(decision.role()!=MemberRole.ADMIN)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
+    public AuthorizationDecision requireReadOperation(String bearer,WorkOrder workOrder){
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,
+            workOrder.getOrganizationId(),workOrder.getComplexId(),"WORKORDER_READ");
+        if(decision.role()!=MemberRole.ADMIN && (decision.role()!=MemberRole.TECHNICIAN
+            || !Objects.equals(workOrder.getAssignedTo(),decision.memberId())))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
     // 작업 상태 변경 권한
     public AuthorizationDecision requireStatusChange(String bearer, WorkOrder workOrder, WorkOrderStatus nextStatus) {
 
-        AuthorizationDecision decision = requireRead(bearer, workOrder);
-
-
-        if (decision.role() == MemberRole.ADMIN) {
-
-            return decision;
-        }
-
-
-        if (decision.role() == MemberRole.TECHNICIAN && (nextStatus == WorkOrderStatus.IN_PROGRESS || nextStatus == WorkOrderStatus.COMPLETED)) {
-
-            return decision;
-        }
-
-
+        if(nextStatus==null)throw new BusinessException(ErrorCode.INVALID_INPUT);
+        String operation=switch(nextStatus){
+            case IN_PROGRESS -> "WORKORDER_START";
+            case COMPLETED -> "WORKORDER_COMPLETE";
+            case CANCELLED, REJECTED -> "WORKORDER_ADMIN_STATUS";
+            default -> throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        };
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,
+            workOrder.getOrganizationId(),workOrder.getComplexId(),operation);
+        if(decision!=null && decision.role()==MemberRole.ADMIN)return decision;
+        if(decision!=null && decision.role()==MemberRole.TECHNICIAN
+            && (nextStatus==WorkOrderStatus.IN_PROGRESS||nextStatus==WorkOrderStatus.COMPLETED)
+            && decision.memberId()!=null && Objects.equals(workOrder.getAssignedTo(),decision.memberId()))return decision;
         throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+    }
+
+    public void requireAssignmentTarget(String bearer,WorkOrder workOrder,Long technicianId){
+        authorizationService.requireAssignmentTarget(bearer,workOrder.getOrganizationId(),workOrder.getComplexId(),technicianId);
+    }
+    public AuthorizationDecision requireAssignmentOperation(String bearer,WorkOrder order,Long technicianId){
+        var decision=authorizationService.requireAssignmentOperation(bearer,order.getOrganizationId(),order.getComplexId(),technicianId);
+        if(decision==null||decision.role()!=MemberRole.ADMIN)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
     }
 }

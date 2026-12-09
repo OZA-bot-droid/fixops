@@ -5,6 +5,7 @@ import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.response.PageResult;
 import com.fixops.inventory.common.security.CurrentMember;
 import com.fixops.inventory.common.security.InventoryAuthorization;
+import com.fixops.inventory.common.security.InventoryAuthorization.Operation;
 import com.fixops.inventory.stock.dto.MovementResult;
 import com.fixops.inventory.stock.dto.UsageHistoryResult;
 import com.fixops.inventory.stock.service.StockQueryService;
@@ -65,7 +66,7 @@ public class StockQueryController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_READ);   // ADMIN, TECHNICIAN
         if (!member.isAdmin() && partId == null) {
             throw new OrgAccessDeniedException();   // 기술자는 부품별 이력만
         }
@@ -89,7 +90,7 @@ public class StockQueryController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_READ);
 
         return ApiResponse.ok(queryService.usages(member.organizationId(), workOrderId, partId, page, size));   // 200
     }

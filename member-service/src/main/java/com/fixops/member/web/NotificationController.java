@@ -3,6 +3,8 @@ package com.fixops.member.web;
 import com.fixops.member.service.NotificationService;
 import com.fixops.member.service.RequestRateLimiter;
 import java.util.Map;
+import java.util.UUID;
+import com.fixops.member.service.HouseholdAuthorizationService;
 import org.springframework.http.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +16,25 @@ public class NotificationController {
     private final NotificationService service;
     private final RequestRateLimiter limiter;
     public NotificationController(NotificationService service, RequestRateLimiter limiter) { this.service=service; this.limiter=limiter; }
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdAuthorizationService households;
+    private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
+    private boolean household(JwtAuthenticationToken token){
+        Object type=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        if("HOUSEHOLD".equals(type))return true;
+        if(!"PERSONAL".equals(type)||token.getToken().hasClaim("occupancy_version"))throw denied();
+        return false;
+    }
+    private HouseholdAuthorizationService.Scope householdScope(JwtAuthenticationToken token,long member,long org,Long complex){
+        Object raw=token.getToken().getClaims().get("occupancy_version");
+        if(!(raw instanceof Integer||raw instanceof Long))throw denied();
+        UUID sid;
+        try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}
+        catch(IllegalArgumentException|NullPointerException ex){throw denied();}
+        var scope=households.requireSession(member,sid,((Number)raw).longValue());
+        if(scope.organizationId()!=org||complex==null||scope.complexId()!=complex)throw denied();
+        return scope;
+    }
     private long actor(JwtAuthenticationToken token, long org, Long complex) {
         if(org<=0 || (complex!=null && complex<=0)) throw invalid();
         long actor=Long.parseLong(token.getName());
@@ -26,22 +47,44 @@ public class NotificationController {
     public ResponseEntity<Map<String,Object>> list(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,
         @RequestParam(required=false) Long before,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="false") boolean unreadOnly,JwtAuthenticationToken token){
         if(size<1||size>50||(before!=null&&before<=0))throw invalid();
-        return ok(service.list(actor(token,organizationId,complexId),organizationId,complexId,before,size,unreadOnly));
+        long member=actor(token,organizationId,complexId);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            var page=service.listHousehold(scope,before,size,unreadOnly);
+            if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
+            return ok(page);
+        }
+        return ok(service.list(member,organizationId,complexId,before,size,unreadOnly));
     }
     @GetMapping("/unread-count")
     public ResponseEntity<Map<String,Object>> count(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
-        return ok(Map.of("count",service.unread(actor(token,organizationId,complexId),organizationId,complexId)));
+        long member=actor(token,organizationId,complexId);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            long count=service.unreadHousehold(scope);
+            if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
+            return ok(Map.of("count",count));
+        }
+        return ok(Map.of("count",service.unread(member,organizationId,complexId)));
     }
     @PatchMapping("/read-all")
     public ResponseEntity<Map<String,Object>> readAll(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         long member=actor(token,organizationId,complexId);
         limiter.check("notification-read-all",Long.toString(member),6,60);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            return ok(Map.of("updated",service.markAllReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")))));
+        }
         return ok(Map.of("updated",service.markAllRead(member,organizationId,complexId)));
     }
     @PatchMapping("/{id}/read")
     public ResponseEntity<Map<String,Object>> read(@PathVariable long id,@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         if(id<=0)throw invalid();
-        service.markRead(actor(token,organizationId,complexId),organizationId,complexId,id);
+        long member=actor(token,organizationId,complexId);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            service.markReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
+        }else service.markRead(member,organizationId,complexId,id);
         return ok(Map.of("id",Long.toString(id),"read",true));
     }
 }

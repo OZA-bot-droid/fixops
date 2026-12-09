@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { usageCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
 import { Button } from "../../../components/ui";
 import { listParts } from "../inventoryApi";
@@ -17,16 +19,16 @@ import useLoad from "./useLoad";
  *   사용 등록: ✅ POST /inventory/usages/batch (여러 부품 한 번에, 창 안에서 [+ 부품 추가])
  */
 export default function UsageByWorkOrderTab() {
+  const caps=usageCapabilities(useOrganization());
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const parts = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), [open]);
+  const parts = useLoad((signal) => open && caps.write ? listParts({ status: "ACTIVE", size: 100 }, signal) : Promise.resolve(null), [open,caps.write]);
 
   return (
     <>
       {notice && <p className="mb-3 text-[13px] text-emerald-700">{notice}</p>}
-      <WorkOrderUsageBoard admin reloadKey={notice}
-        actions={<Button onClick={() => setOpen(true)}>+ 부품 사용 등록</Button>} />
-      {open && (
+      {caps.read ? <WorkOrderUsageBoard admin reloadKey={notice} actions={caps.write && <Button onClick={() => setOpen(true)}>+ 부품 사용 등록</Button>} /> : caps.write && <Button onClick={() => setOpen(true)}>+ 부품 사용 등록</Button>}
+      {open && caps.write && (
         <UsePartModal open onClose={() => setOpen(false)} parts={parts.data?.content || []}
           onDone={(r) => setNotice(`부품 ${r.usages?.length ?? 0}종 사용을 등록했습니다 (WO-${r.workOrderId}, ${new Date().toLocaleTimeString("ko-KR")}).`)} />
       )}

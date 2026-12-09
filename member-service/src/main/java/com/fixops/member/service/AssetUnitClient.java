@@ -58,6 +58,22 @@ public class AssetUnitClient {
             return java.util.List.copyOf(result.units());
         } catch(org.springframework.web.client.RestClientException ex){throw unavailable();}
     }
+    public record ReportTarget(Long organizationId,Long complexId,Long locationId,String locationType){}
+    public ReportTarget reportTarget(long org,long complex,long location){
+        if(key.length()<43)throw unavailable();
+        try{
+            var result=client.get().uri(b->b.path("/internal/member/units/report-target")
+                .queryParam("organizationId",org).queryParam("complexId",complex).queryParam("locationId",location).build())
+                .headers(h->h.setBearerAuth(key)).retrieve().body(ReportTarget.class);
+            if(result==null||!Long.valueOf(org).equals(result.organizationId())||!Long.valueOf(complex).equals(result.complexId())
+                ||!Long.valueOf(location).equals(result.locationId())||result.locationType()==null||!java.util.Set.of("UNIT","COMMON_AREA").contains(result.locationType()))throw unavailable();
+            return result;
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==403||ex.getStatusCode().value()==404)
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+            throw unavailable();
+        }catch(org.springframework.web.client.RestClientException ex){throw unavailable();}
+    }
     private static boolean validDirectCode(String code){return code!=null&&!code.isBlank()&&code.length()<=40&&code.equals(code.trim());}
 
 }

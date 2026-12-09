@@ -17,7 +17,7 @@ from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access
+from app.api.dependencies.authorization import authorize_document_management
 from app.db.connection import connect_database
 from app.documents.service import (
     DocumentReindexConflict,
@@ -56,10 +56,11 @@ async def upload_document(
             detail="Document upload permission denied",
         )
 
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     if (
@@ -113,10 +114,11 @@ async def list_documents(
             detail="Document management permission denied",
         )
 
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_READ",
     )
 
     def fetch_documents():
@@ -128,7 +130,10 @@ async def list_documents(
                 member_id=scope.member_id,
             )
 
-    return await run_in_threadpool(fetch_documents)
+    result = await run_in_threadpool(fetch_documents)
+    await authorize_document_management(user=user, complex_id=complex_id,
+        access_token=access_token, permission_code="AI_DOCUMENT_READ")
+    return result
 
 
 @router.delete(
@@ -157,10 +162,11 @@ async def delete_document(
         )
 
     # Member Service에서 현재 조직·단지 권한 확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     # DB 문서 범위 및 Grant 확인 후 비활성화
@@ -212,10 +218,11 @@ async def revoke_document_grant(
         )
 
     # Member Service에서 조직·단지 권한 재확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     revoked = await run_in_threadpool(
@@ -255,10 +262,11 @@ async def reindex_document(
             detail="Document management permission denied",
         )
 
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     try:
@@ -310,10 +318,11 @@ async def update_document_visibility(
         )
 
     # Member Service에서 조직·단지 권한 확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     updated = await run_in_threadpool(

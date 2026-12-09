@@ -4,6 +4,8 @@ import com.fixops.member.service.ComplexService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -93,11 +95,15 @@ public class ComplexController {
         return Api.ok(service.access(actor(token),id,complexId,memberId,req.grant()));
     }
 
-    // 로그인한 사용자의 본인 세대 정보 조회
+    // Existing WorkOrder/Booking response contract, but household-only authorization.
     @GetMapping("/organizations/{id}/complexes/{complexId}/resident-units/mine")
-    public Map<String, Object> findMyResidentUnits(@PathVariable long id, @PathVariable long complexId,
-                                                   JwtAuthenticationToken token) {
-
-        return Api.ok(service.findMyResidentUnits(actor(token), id, complexId));
+    public ResponseEntity<Map<String,Object>> findMyResidentUnits(@PathVariable long id,@PathVariable long complexId,
+                                                                  JwtAuthenticationToken token){
+        Object version=token.getToken().getClaims().get("occupancy_version");
+        if(!"HOUSEHOLD".equals(token.getToken().getClaims().get("account_type"))
+            || !(version instanceof Integer || version instanceof Long) || ((Number)version).longValue()<=0)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(
+            service.findMyResidentUnits(actor(token),id,complexId,((Number)version).longValue())));
     }
 }

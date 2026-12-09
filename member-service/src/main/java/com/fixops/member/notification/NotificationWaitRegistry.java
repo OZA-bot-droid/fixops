@@ -4,26 +4,30 @@ import java.util.*;
 
 /** Bounded, process-local one-shot wait registry; callbacks run outside the monitor. */
 public final class NotificationWaitRegistry {
-    private final Map<Long, Set<Registration>> waiting = new HashMap<>();
+    private final Map<Key, Set<Registration>> waiting = new HashMap<>();
     private final int maxTotal, maxPerMember;
     private int count;
+    private record Key(long member,Long version) {
+        Key { if(member<=0||(version!=null&&version<=0))throw new IllegalArgumentException(); }
+    }
     public NotificationWaitRegistry(int maxTotal, int maxPerMember) {
         if (maxTotal < 1 || maxPerMember < 1) throw new IllegalArgumentException();
         this.maxTotal=maxTotal; this.maxPerMember=maxPerMember;
     }
     public final class Registration implements AutoCloseable {
-        private final long member;
+        private final Key member;
         private final Runnable callback;
-        private Registration(long member, Runnable callback) { this.member=member; this.callback=callback; }
+        private Registration(Key member, Runnable callback) { this.member=member; this.callback=callback; }
         @Override public void close() { remove(this); }
     }
-    public synchronized Registration register(long member, Runnable callback) {
-        if (member <= 0) throw new IllegalArgumentException();
+    public Registration register(long member,Runnable callback){return register(member,null,callback);}
+    public synchronized Registration register(long member,Long version,Runnable callback) {
+        Key key=new Key(member,version);
         Objects.requireNonNull(callback);
-        var current=waiting.get(member);
-        if (count>=maxTotal || (current!=null && current.size()>=maxPerMember)) return null;
-        var registration=new Registration(member,callback);
-        waiting.computeIfAbsent(member, ignored->new LinkedHashSet<>()).add(registration);
+        int memberCount=waiting.entrySet().stream().filter(e->e.getKey().member()==member).mapToInt(e->e.getValue().size()).sum();
+        if (count>=maxTotal || memberCount>=maxPerMember) return null;
+        var registration=new Registration(key,callback);
+        waiting.computeIfAbsent(key, ignored->new LinkedHashSet<>()).add(registration);
         count++;
         return registration;
     }
@@ -33,10 +37,12 @@ public final class NotificationWaitRegistry {
             count--; if(group.isEmpty()) waiting.remove(registration.member);
         }
     }
-    public void signal(long member) {
+    public void signal(long member){signal(member,null);}
+    public void signal(long member,Long version) {
+        Key key=new Key(member,version);
         List<Registration> targets;
         synchronized(this) {
-            var group=waiting.remove(member);
+            var group=waiting.remove(key);
             if(group==null)return;
             count-=group.size(); targets=List.copyOf(group);
         }

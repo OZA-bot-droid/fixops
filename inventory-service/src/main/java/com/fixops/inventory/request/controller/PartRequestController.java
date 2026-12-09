@@ -4,6 +4,8 @@ import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.response.PageResult;
 import com.fixops.inventory.common.security.CurrentMember;
 import com.fixops.inventory.common.security.InventoryAuthorization;
+import com.fixops.inventory.common.security.InventoryAuthorization.Operation;
+import com.fixops.inventory.common.exception.auth.OrgAccessDeniedException;
 import com.fixops.inventory.request.dto.PartReactivationRequest;
 import com.fixops.inventory.request.dto.PartRequestCreateRequest;
 import com.fixops.inventory.request.dto.PartRequestImageFile;
@@ -66,7 +68,7 @@ public class PartRequestController {
             @RequestParam(required = false) @Positive Long complexId,                        // BUILDING 이면 단지 (권한 확인에만 사용)
             @Valid @RequestBody PartRequestCreateRequest request) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_WRITE);
 
         PartRequestResult result = service.create(member.organizationId(), member.memberId(), request);
         return ResponseEntity.created(URI.create("/api/inventory/part-requests/" + result.requestId()))
@@ -86,7 +88,7 @@ public class PartRequestController {
             @Valid @RequestPart("request") PartRequestCreateRequest request,
             @RequestPart(value = "images", required = false) List<MultipartFile> images) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_WRITE);
 
         PartRequestResult result = service.create(member.organizationId(), member.memberId(), request, images);
         return ResponseEntity.created(URI.create("/api/inventory/part-requests/" + result.requestId()))
@@ -107,7 +109,7 @@ public class PartRequestController {
             @RequestParam(required = false) @Positive Long organizationId,
             @RequestParam(required = false) @Positive Long complexId,
             @Valid @RequestBody PartReactivationRequest request) {
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_WRITE);
         PartRequestResult result = service.requestReactivation(member.organizationId(), member.memberId(), request);
         return ResponseEntity.created(URI.create("/api/inventory/part-requests/" + result.requestId()))
                 .body(ApiResponse.ok(result));   // 201
@@ -121,7 +123,7 @@ public class PartRequestController {
             @PathVariable @Positive long requestId,
             @PathVariable @Positive long imageId) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_READ);
         Long onlyRequester = member.isAdmin() ? null : member.memberId();   // TECHNICIAN 은 자기 요청 사진만
 
         PartRequestImageFile file = service.image(member.organizationId(), requestId, imageId, onlyRequester);
@@ -141,7 +143,7 @@ public class PartRequestController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_READ);
 
         // TECHNICIAN 은 항상 자기 요청만. 파라미터로 바꿀 수 없게 서버가 정한다
         Long requestedBy = member.isAdmin() ? null : member.memberId();
@@ -155,8 +157,13 @@ public class PartRequestController {
             @RequestParam(required = false) @Positive Long complexId,                        // BUILDING 이면 단지 (권한 확인에만 사용)
             @PathVariable @Positive long requestId) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
-        return ApiResponse.ok(service.approve(member.organizationId(), member.memberId(), requestId));   // 200
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_APPROVE);
+        return ApiResponse.ok(service.approve(member.organizationId(), member.memberId(), requestId, () -> {
+            CurrentMember change = authorization.requireOperation(bearerToken, organizationId, complexId,
+                    Operation.PART_REQUEST_APPROVE_CHANGE);
+            if (!change.isAdmin() || change.memberId() != member.memberId()
+                    || change.organizationId() != member.organizationId()) throw new OrgAccessDeniedException();
+        }));   // 200
     }
 
     @PostMapping("/{requestId}/reject")
@@ -167,7 +174,7 @@ public class PartRequestController {
             @PathVariable @Positive long requestId,
             @Valid @RequestBody PartRequestRejectRequest request) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_REQUEST_APPROVE);
         return ApiResponse.ok(service.reject(member.organizationId(), member.memberId(), requestId, request.rejectReason()));   // 200
     }
 }

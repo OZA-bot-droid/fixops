@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {canLinkProfile,profileLinkRequest} from "./householdProfileLink.mjs";
+const row={member_id:40,occupancy_status:"ACTIVE",occupancy_version:2,profile_source:"NONE"};
+const result={memberId:"40",occupancyStatus:"ACTIVE",occupancyVersion:"2",rosterVersion:"3",candidates:[{rosterEntryId:"70"}]};
+test("NONE links current occupancy",()=>assert.deepEqual(profileLinkRequest(row,result,"70",false),{expectedOccupancyVersion:"2",expectedOccupancyStatus:"ACTIVE",expectedProfileSource:"NONE",rosterVersion:"3",rosterEntryId:"70",confirmReplaceManual:false}));
+test("manual requires explicit confirmation",()=>{const manual={...row,profile_source:"MANUAL"};assert.throws(()=>profileLinkRequest(manual,result,"70",false));assert.equal(profileLinkRequest(manual,result,"70",true).confirmReplaceManual,true);});
+test("roster and vacant blocked",()=>{assert.equal(canLinkProfile({...row,profile_source:"ROSTER"}),false);assert.equal(canLinkProfile({...row,occupancy_status:"VACANT"}),false);});
+test("wrong version and candidate blocked",()=>{assert.throws(()=>profileLinkRequest(row,{...result,occupancyVersion:"1"},"70",false));assert.throws(()=>profileLinkRequest(row,result,"71",false));});
+test("wrong member blocked",()=>assert.throws(()=>profileLinkRequest(row,{...result,memberId:"41"},"70",false)));

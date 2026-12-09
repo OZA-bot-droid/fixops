@@ -4,6 +4,7 @@ import com.fixops.inventory.common.image.StoredImage;
 import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.security.CurrentMember;
 import com.fixops.inventory.common.security.InventoryAuthorization;
+import com.fixops.inventory.common.security.InventoryAuthorization.Operation;
 import com.fixops.inventory.part.dto.PartCreateRequest;
 import com.fixops.inventory.part.dto.PartPageResult;
 import com.fixops.inventory.part.dto.PartResult;
@@ -86,7 +87,7 @@ public class PartController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(defaultValue = "sku,asc") String sort) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_READ);
 
         Pageable pageable = PageRequest.of(page, size, toSort(sort));
 
@@ -107,7 +108,7 @@ public class PartController {
             @RequestHeader("Idempotency-Key") @Size(min = 8, max = 100) String idempotencyKey,
             @Valid @RequestBody PartCreateRequest request) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_WRITE);
 
         PartResult created = partService.create(member.organizationId(), request);
 
@@ -131,7 +132,7 @@ public class PartController {
             @Valid @RequestPart("part") PartCreateRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_WRITE);
 
         PartResult created = partService.create(member.organizationId(), request, image);
 
@@ -152,7 +153,7 @@ public class PartController {
             @RequestParam(required = false) @Positive Long complexId,
             @PathVariable @Positive long partId) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_DEACTIVATE);
         return ApiResponse.ok(partService.changeStatus(member.organizationId(), partId, false));   // 200
     }
 
@@ -164,7 +165,7 @@ public class PartController {
             @RequestParam(required = false) @Positive Long complexId,
             @PathVariable @Positive long partId) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_WRITE);
         return ApiResponse.ok(partService.changeStatus(member.organizationId(), partId, true));   // 200
     }
 
@@ -181,7 +182,7 @@ public class PartController {
             @PathVariable @Positive long partId,
             @RequestPart("image") MultipartFile image) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_WRITE);
 
         return ApiResponse.ok(partService.replaceImage(member.organizationId(), partId, image));   // 200
     }
@@ -197,7 +198,7 @@ public class PartController {
             @RequestParam(required = false) @Positive Long complexId,
             @PathVariable @Positive long partId) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_READ);
 
         StoredImage file = partImages.load(member.organizationId(), partId);
         return ResponseEntity.ok()
@@ -223,7 +224,7 @@ public class PartController {
             @RequestParam(required = false) @Positive Long complexId,                        // BUILDING 이면 단지 (권한 확인에만 사용)
             @PathVariable @Positive long partId) {
 
-        CurrentMember member = authorization.requireRead(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_READ);
 
         return ApiResponse.ok(partService.get(member.organizationId(), partId));   // 200
     }
@@ -243,7 +244,7 @@ public class PartController {
             @PathVariable @Positive long partId,
             @Valid @RequestBody PartUpdateRequest request) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.PART_WRITE);
 
         return ApiResponse.ok(partService.update(member.organizationId(), partId, request));   // 200
     }

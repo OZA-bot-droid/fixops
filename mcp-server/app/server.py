@@ -1,8 +1,8 @@
 """FixOps MCP Streamable HTTP technical spike.
 
-Only a non-domain ping tool is registered. The security contract in docs/05
-requires service authentication, delegated user identity, and Java-side ACL
-before any real Asset/WorkOrder/Inventory tool becomes available.
+Ping, three Inventory, two Asset and three WorkOrder and one booking read-only tool are registered.
+Domain tools require service authentication, delegated user identity, and
+independent downstream authorization. Other adapters remain unregistered.
 """
 import os
 
@@ -10,10 +10,16 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from app.tools.dev import register_dev_tools
 from app.tools.inventory import register as register_inventory_tools
+from app.tools.asset import register as register_asset_tools
+from app.tools.workorder import register as register_workorder_tools
+from app.tools.booking import register as register_booking_tools
 
 mcp = MCPServer("FixOps MCP Server")
 register_dev_tools(mcp)
 register_inventory_tools(mcp)
+register_asset_tools(mcp)
+register_workorder_tools(mcp)
+register_booking_tools(mcp)
 
 def main() -> None:
     # Limit access at the Compose/Docker network boundary as well.

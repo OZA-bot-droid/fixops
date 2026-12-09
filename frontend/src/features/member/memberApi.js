@@ -18,7 +18,7 @@ export const signup = async (data) =>
   unwrap(await authHttp.post("/members/signup", data));
 
 // 로그인은 인증 세션 모듈을 통해 실행한다.
-export const login = ({ email, password }) => signIn(email, password);
+export const login = ({ email, loginId, password }) => signIn({ email, loginId }, password);
 
 // Refresh Token은 authSession에서 직접 관리한다.
 // 다른 화면에서 임의의 토큰을 전달하지 않는다.

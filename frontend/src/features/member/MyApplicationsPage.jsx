@@ -10,12 +10,10 @@ import {
   StatusBadge,
 } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
-import { myResidentEnrollments } from "./residentApi";
 import { myOrgs } from "./memberApi";
 import { useAuth } from "./AuthProvider";
 import {
   canApplyOrganization,
-  canEnrollResident,
   canJoinOrganization,
 } from "./onboardingPolicy";
 
@@ -27,8 +25,6 @@ const loadJoins = async (page, signal) =>
       signal,
     }),
   );
-const loadResidents = (page, signal) =>
-  myResidentEnrollments(page, SIZE, signal);
 const loadOrganizations = (_page, signal) => myOrgs(signal);
 const formatDate = (value) => {
   if (!value) return "—";
@@ -61,9 +57,7 @@ function ApplicationsList({ kind, load, paged = true }) {
         <h2 className="font-bold">
           {kind === "join"
             ? "조직 가입 신청"
-            : kind === "resident"
-              ? "주민 등록 신청"
-              : "조직 개설 신청"}
+            : "조직 개설 신청"}
         </h2>
         <Button
           variant="secondary"
@@ -91,9 +85,7 @@ function ApplicationsList({ kind, load, paged = true }) {
             <p className="break-all font-semibold">
               {kind === "join"
                 ? item.organization_name
-                : kind === "resident"
-                  ? `단지 #${item.complex_id} · ${item.building_no || "—"}동 ${item.unit_no || "—"}호`
-                  : item.name || `조직 #${item.id}`}
+                : item.name || `조직 #${item.id}`}
             </p>
             <p className="mt-1 text-xs text-fixops-muted">
               신청 #{item.id} · {formatDate(item.created_at ?? item.createdAt)}
@@ -131,14 +123,13 @@ export default function MyApplicationsPage() {
   const [tab, setTab] = useState("join");
   const tabs = [
     { id: "join", label: "조직 가입" },
-    { id: "resident", label: "주민 등록" },
     { id: "organization", label: "조직 개설" },
   ];
   return (
     <>
       <PageHeader
         title="내 신청 내역"
-        description="조직 가입, 주민 등록, 조직 개설 신청의 진행 상태를 확인하세요."
+        description="조직 가입 및 조직 개설 신청의 진행 상태를 확인하세요."
       />
       <div
         className="mb-5 flex flex-wrap gap-2"
@@ -160,17 +151,12 @@ export default function MyApplicationsPage() {
         {canJoinOrganization(user) && (
           <LinkButton to="/organizations/join">조직 가입·초대 수락</LinkButton>
         )}
-        {canEnrollResident(user) && (
-          <LinkButton to="/residents/enroll">주민 등록</LinkButton>
-        )}
         {canApplyOrganization(user) && (
           <LinkButton to="/organizations/apply">서비스 도입 신청</LinkButton>
         )}
       </div>
       {tab === "join" ? (
         <ApplicationsList key="join" kind="join" load={loadJoins} />
-      ) : tab === "resident" ? (
-        <ApplicationsList key="resident" kind="resident" load={loadResidents} />
       ) : (
         <ApplicationsList
           key="organization"

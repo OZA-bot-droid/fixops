@@ -69,6 +69,7 @@ public class ReportService {
         validateCreateReport(reportSaveDTO, userId);
 
         Report report = reportSaveDTO.toEntity(userId);
+        report.bindOccupancy(decision.occupancyVersion(),decision.homeLocationId());
 
         Report saved = reportRepository.save(report);
 
@@ -117,8 +118,9 @@ public class ReportService {
 
         // 8. 조건 없음 - 전체 조회
         return toReadPage(
-                reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus,
-                        keyword, pageable),
+                decision.occupancyVersion() == null
+                    ? reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus, keyword, pageable)
+                    : reportRepository.findMyReportsForOccupancy(userId, organizationId, complexId, locationId, decision.occupancyVersion(), reportStatus, keyword, pageable),
 
                 decision.role() == MemberRole.USER
         );

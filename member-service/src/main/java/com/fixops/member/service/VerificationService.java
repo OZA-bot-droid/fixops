@@ -30,10 +30,14 @@ public class VerificationService {
         }catch(GeneralSecurityException|IllegalArgumentException e){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
     }
     private ResponseStatusException limited(){return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED");}
-    public boolean residentSmsEnabled(){return delivery.residentSmsEnabled();}
+    private static final Set<String> PURPOSES=Set.of("EMAIL","PASSWORD_RESET","MEMBER_PHONE","MEMBER_PHONE_DEMO");
+    private void requirePurpose(String purpose){
+        if(purpose==null||!PURPOSES.contains(purpose))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+    }
     public record Issued(UUID challengeId,String demoCode){}
     @Transactional
     public Issued issue(long member,String purpose,String destination){
+        requirePurpose(purpose);
         db.queryForList("select id from members where id=? for update",member);
         String dest=hmac("destination:"+purpose+":"+destination);
         // Serialize challenges for the same destination across different accounts.
@@ -50,6 +54,7 @@ public class VerificationService {
     // Caller must return normally on wrong code so the attempt counter commits.
     @Transactional
     public boolean consume(long member,String purpose,UUID id,String code,String destination){
+        requirePurpose(purpose);
         var rows=db.queryForList("select code_hash,destination_key,attempts from verification_challenges where id=? and member_id=? and purpose=? and consumed_at is null and expires_at>now() for update",id,member,purpose);
         if(rows.isEmpty())return false;
         var row=rows.getFirst();
@@ -64,11 +69,13 @@ public class VerificationService {
     @Transactional
     public Issued email(long member){
         String email=db.queryForObject("select email from members where id=?",String.class,member);
+        if(email==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         return issue(member,"EMAIL",email);
     }
     @Transactional
     public boolean verifyEmail(long member,UUID id,String code){
         String email=db.queryForObject("select email from members where id=? for update",String.class,member);
+        if(email==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         if(!consume(member,"EMAIL",id,code,email))return false;
         db.update("update members set email_verified=true where id=?",member);
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id) values (?,'EMAIL_VERIFIED','member',?)",member,Long.toString(member));

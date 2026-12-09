@@ -44,6 +44,7 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
             FROM Report r
             WHERE r.reportedBy = :userId
               AND r.organizationId = :organizationId
+              AND r.reporterOccupancyVersion IS NULL
               AND (
                   (:complexId IS NULL AND r.complexId IS NULL)
                   OR r.complexId = :complexId
@@ -65,6 +66,35 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     Page<Report> findMyReportsInScope(@Param("userId") Long userId, @Param("organizationId") Long organizationId,
                                       @Param("complexId") Long complexId, @Param("locationId") Long locationId,
                                       @Param("status") ReportStatus status, @Param("keyword") String keyword,
+                                      Pageable pageable);
+
+    @Query("""
+            SELECT r
+            FROM Report r
+            WHERE r.reportedBy = :userId
+              AND r.organizationId = :organizationId
+              AND r.reporterOccupancyVersion = :occupancyVersion
+              AND (
+                  (:complexId IS NULL AND r.complexId IS NULL)
+                  OR r.complexId = :complexId
+              )
+              AND (
+                  :locationId IS NULL
+                  OR r.locationId = :locationId
+              )
+              AND (
+                  :status IS NULL
+                  OR r.status = :status
+              )
+              AND (
+                  :keyword = ''
+                  OR LOWER(r.title) LIKE
+                     LOWER(CONCAT('%', :keyword, '%'))
+              )
+            """)
+    Page<Report> findMyReportsForOccupancy(@Param("userId") Long userId, @Param("organizationId") Long organizationId,
+                                      @Param("complexId") Long complexId, @Param("locationId") Long locationId,
+                                      @Param("occupancyVersion") Long occupancyVersion, @Param("status") ReportStatus status, @Param("keyword") String keyword,
                                       Pageable pageable);
 
     // 관리자용 신고 목록 조회

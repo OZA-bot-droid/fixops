@@ -59,7 +59,7 @@ async def test_admin_listing_tool_checks_scope(monkeypatch):
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         deny_scope,
     )
 
@@ -150,7 +150,7 @@ async def test_admin_listing_records_successful_execution(
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         allow_scope,
     )
     monkeypatch.setattr(
@@ -211,7 +211,7 @@ async def test_denied_listing_does_not_record_execution(
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         deny_scope,
     )
 
@@ -238,3 +238,44 @@ async def test_denied_listing_does_not_record_execution(
 
     assert exc.value.status_code == 403
     assert executed_tools == set()
+
+
+@pytest.mark.asyncio
+async def test_admin_search_revoked_after_retrieval(monkeypatch):
+    from unittest.mock import AsyncMock, Mock, call
+    from app.agent.tools import document_tools
+
+    scope = SimpleNamespace(member_id=10, organization_id=20, complex_id=None)
+    check = AsyncMock(side_effect=[scope, HTTPException(status_code=403)])
+    settings = Mock(return_value=SimpleNamespace(rag_min_similarity=0.5))
+    retrieval = AsyncMock(return_value=[{"document_id": 100, "text": "private manual"}])
+    evidence = Mock(side_effect=AssertionError("Revoked evidence must not reach the agent"))
+    monkeypatch.setattr(document_tools, "authorize_document_management", check)
+    monkeypatch.setattr(document_tools, "get_settings", settings)
+    monkeypatch.setattr(document_tools, "run_in_threadpool", retrieval)
+    monkeypatch.setattr(document_tools, "build_evidence_context", evidence)
+    sources = []
+    executed_tools = set()
+    user = VerifiedUserContext(member_id=10, organization_id=20, role="ADMIN")
+    tools = create_document_tools(
+        user=user, complex_id=None, access_token="fixture", top_k=3,
+        sources=sources, executed_tools=executed_tools,
+    )
+    search_tool = next(tool for tool in tools if tool.name == "search_facility_manuals")
+
+    with pytest.raises(HTTPException) as exc:
+        await search_tool.ainvoke({"query": "manual"})
+
+    assert exc.value.status_code == 403
+    assert sources == []
+    assert executed_tools == set()
+    expected_check = call(user=user, complex_id=None, access_token="fixture",
+                          permission_code="AI_DOCUMENT_READ")
+    assert check.await_args_list == [expected_check, expected_check]
+    settings.assert_called_once_with()
+    retrieval.assert_awaited_once_with(
+        document_tools.retrieve_member_evidence, query="manual",
+        member_id=10, organization_id=20, complex_id=None, role="ADMIN",
+        top_k=3, min_score=0.5,
+    )
+    evidence.assert_not_called()

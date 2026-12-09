@@ -236,10 +236,15 @@ public class BookingAccessPolicy {
 
     // 최초 예약 생성 및 가용 시간 조회 권한
     public Long requireCreateSchedule(String bearer, WorkOrder workOrder) {
+        return requireCreateScheduleDecision(bearer, workOrder).memberId();
+    }
+
+    public AuthorizationDecision requireCreateScheduleDecision(String bearer, WorkOrder workOrder) {
 
         // 1. 실제 조직 역할 및 접근 권한 검증
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.USER, MemberRole.TECHNICIAN));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_WRITE",
+                Set.of(MemberRole.ADMIN, MemberRole.USER, MemberRole.TECHNICIAN));
 
 
         Long userId = decision.memberId();
@@ -281,7 +286,7 @@ public class BookingAccessPolicy {
 
 
                 // 최초 신고자 본인인지 검증
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
 
 
@@ -296,7 +301,7 @@ public class BookingAccessPolicy {
         }
 
 
-        return userId;
+        return decision;
     }
 
 
@@ -304,8 +309,9 @@ public class BookingAccessPolicy {
     public Long requireViewSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
         // 1. Member 인증 및 조직·단지·장소 권한 검증
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_READ",
+                Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
 
         Long userId = decision.memberId();
@@ -333,7 +339,7 @@ public class BookingAccessPolicy {
             // 일반 사용자는 본인 신고에 연결된 예약 조회
             case USER -> {
 
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
         }
 
@@ -342,10 +348,16 @@ public class BookingAccessPolicy {
 
 
     // 예약 협의 참여 권한
-    public Long requireNegotiationParticipant(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+    public Long requireNegotiationParticipant(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule,
+                                              String operation) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+        if (!"BOOKING_WRITE".equals(operation) && !"BOOKING_APPROVE".equals(operation)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), operation,
+                Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
 
         Long userId = decision.memberId();
@@ -370,8 +382,9 @@ public class BookingAccessPolicy {
     // 예약 취소 권한
     public Long requireCancelSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_WRITE",
+                Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
 
         Long userId = decision.memberId();
@@ -380,6 +393,9 @@ public class BookingAccessPolicy {
         validateScheduleRole(decision, workOrder, schedule);
 
 
+        if (decision.role() == MemberRole.TECHNICIAN && !Objects.equals(workOrder.getAssignedTo(), userId)) {
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
         validateCancelSchedule(workOrder, schedule, userId);
 
 
@@ -390,7 +406,8 @@ public class BookingAccessPolicy {
     // 방문 완료 권한
     public Long requireCompleteSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder, Set.of(MemberRole.TECHNICIAN));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_APPROVE", Set.of(MemberRole.TECHNICIAN));
 
 
         Long userId = decision.memberId();
@@ -407,8 +424,9 @@ public class BookingAccessPolicy {
     public Long requireWorkOrderSchedules(String bearer, WorkOrder workOrder) {
 
         // 1. ADMIN 및 TECHNICIAN 조직·단지 접근 권한 검증
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_STAFF_READ",
+                Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN));
 
         Long userId = decision.memberId();
 
@@ -462,7 +480,7 @@ public class BookingAccessPolicy {
                     throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
                 }
 
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
         }
     }
@@ -479,9 +497,16 @@ public class BookingAccessPolicy {
 
 
     // 연결된 신고의 실제 소유권 검증
-    private void requireReportOwner(WorkOrder workOrder, Long userId) {
+    private void requireReportOwner(WorkOrder workOrder, AuthorizationDecision decision) {
 
-        if (!isReportOwner(workOrder, userId)) {
+        boolean owns = reportRepository.findByWorkOrderId(workOrder.getId()).map(report ->
+            Objects.equals(report.getReportedBy(), decision.memberId())
+            && decision.ownsOccupancy(report.getReporterOccupancyVersion())
+            && Objects.equals(report.getReporterHomeLocationId(), decision.homeLocationId())
+            && Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
+            && Objects.equals(report.getComplexId(), workOrder.getComplexId())
+            && Objects.equals(report.getLocationId(), workOrder.getLocationId())).orElse(false);
+        if (!owns) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }

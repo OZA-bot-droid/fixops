@@ -32,6 +32,10 @@ class AiMessageRequest(Base):
         nullable=False,
     )
 
+    occupancy_version: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0"
+    )
+
     operation: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
@@ -86,10 +90,12 @@ class AiMessageRequest(Base):
         PrimaryKeyConstraint(
             "member_id",
             "organization_id",
+            "occupancy_version",
             "operation",
             "request_key",
             name="pk_ai_message_requests",
         ),
+        CheckConstraint("occupancy_version >= 0", name="ck_ai_message_requests_occupancy"),
         CheckConstraint(
             "status IN ('PROCESSING', 'COMPLETED')",
             name="ck_ai_message_requests_status",

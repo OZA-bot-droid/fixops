@@ -1,3 +1,4 @@
+import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
@@ -126,7 +127,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Button variant="secondary" onClick={q.reload}>
                     최신 정보 조회
                   </Button>
-                  {b.canRespond && !b.responseExpired && (
+                  {staffOperation(ctx,"BOOKING_APPROVE") && b.canRespond && !b.responseExpired && (
                     <>
                       <Button
                         variant="danger"
@@ -147,7 +148,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       </Button>
                     </>
                   )}
-                  {b.canCancel && (
+                  {staffOperation(ctx,"BOOKING_WRITE") && b.canCancel && (
                     <Button
                       variant="danger"
                       onClick={() => setAction("cancel")}
@@ -155,7 +156,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       예약 취소
                     </Button>
                   )}
-                  {b.canComplete && (
+                  {staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
                     <Button onClick={() => setAction("complete")}>
                       방문 완료
                     </Button>

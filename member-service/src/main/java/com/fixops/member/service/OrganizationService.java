@@ -14,7 +14,7 @@ public class OrganizationService {
  @Transactional public Organization apply(Long memberId,String name,String kind){
   Member member=members.findById(memberId).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
   db.queryForList("select id from members where id=? for update",memberId);
-  if(member.platformAdmin || Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE' and role in ('USER','TECHNICIAN'))",Boolean.class,memberId)) && !Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE' and role='ADMIN')",Boolean.class,memberId)))
+  if(member.platformAdmin || Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",Boolean.class,memberId)))
    throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
   if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",Boolean.class,memberId)))
    throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
@@ -28,6 +28,10 @@ public class OrganizationService {
   if(!actor.platformAdmin) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"PLATFORM_ADMIN_REQUIRED");
   Organization org=orgs.findByIdForUpdate(orgId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND"));
   if(!org.status.equals("PENDING_APPROVAL"))throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+  if(approve) {
+   db.queryForList("select id from members where id=? for update",org.applicantId);
+   if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",Boolean.class,org.applicantId)))throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+  }
   if(approve && org.kind.equals("BUILDING") && !Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from complex_managements m join apartment_complexes c on c.id=m.complex_id where m.organization_id=? and m.status=\'ACTIVE\' and c.verification_status=\'VERIFIED\')",Boolean.class,orgId)))throw new ResponseStatusException(HttpStatus.CONFLICT,"BUILDING_MANAGEMENT_VERIFICATION_REQUIRED");
   if(!approve && (reason==null||reason.isBlank()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"REJECTION_REASON_REQUIRED");
   org.status=approve?"ACTIVE":"REJECTED";org.reviewReason=reason;org.reviewedBy=platformAdminId;org.reviewedAt=Instant.now();

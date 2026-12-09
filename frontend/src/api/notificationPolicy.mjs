@@ -7,6 +7,11 @@ export function scopeParams(organizationId, complexId) {
   return {organizationId: String(organizationId), ...(complexId == null ? {} : {complexId: String(complexId)})};
 }
 export function canShowNotifications({user, organizationId, membershipId, role, kind, complexId}) {
+  if (user?.accountType === "HOUSEHOLD") {
+    const h=user.householdScope;
+    return user.platformAdmin===false && user.mustChangePassword===false && validId(user.id) && validId(user.occupancyVersion) && validId(membershipId) && role==="USER" && kind==="BUILDING" && validId(organizationId) && validId(complexId) && validId(h?.locationId) && String(h.organizationId)===String(organizationId) && String(h.complexId)===String(complexId) && Array.isArray(user.memberships) && user.memberships.length===1 && String(user.memberships[0]?.membershipId)===String(membershipId) && String(user.memberships[0]?.organizationId)===String(organizationId) && user.memberships[0]?.role==="USER" && user.memberships[0]?.organizationKind==="BUILDING";
+  }
+  if (user?.accountType != null && user.accountType !== "PERSONAL") return false;
   return !!user && user.platformAdmin !== true && user.emailVerified === true && validId(user.id) && validId(organizationId) && validId(membershipId) && ["ADMIN","TECHNICIAN","USER"].includes(role) && ((kind === "BUILDING" && validId(complexId)) || (kind === "FACTORY" && complexId == null));
 }
 export function parseCount(data) {

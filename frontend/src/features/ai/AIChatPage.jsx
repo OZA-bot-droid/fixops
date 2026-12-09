@@ -1,3 +1,4 @@
+import { aiCapabilities } from "./aiPermissionPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/layout/AppLayout";
 import Icon from "../../components/ui/Icon";
@@ -62,12 +63,15 @@ function ScopedAIChatPage() {
     activeComplexId, // 선택한 단지 ID. 없으면 null
     activeOrganizationKind, // FACTORY 또는 BUILDING
     activeRole, // 현재 조직에서의 사용자 역할
+    hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
 
   const organizationId = activeOrganizationId;
   const complexId = activeComplexId;
+  const capabilities = aiCapabilities({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError});
 
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
+  useEffect(() => { if (!capabilities.documentRead) setDocumentModalOpen(false); }, [capabilities.documentRead]);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [historyMessages, setMessages] = useState([]);
@@ -625,6 +629,7 @@ function ScopedAIChatPage() {
         get_low_stock_parts: "부족한 재고를 확인하고 있습니다...",
         search_facility_manuals: "관련 문서를 검색하고 있습니다...",
         list_facility_documents: "등록된 문서를 확인하고 있습니다...",
+        get_available_slots: "방문 가능 시간 후보를 확인하고 있습니다...",
       };
       const statusText = stage === "tool_running"
         ? labels[tool] ?? "업무 정보를 확인하고 있습니다..."
@@ -955,7 +960,7 @@ function ScopedAIChatPage() {
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-fixops-border px-4 py-4 sm:px-7 sm:py-5">
             <h2 className="text-[19px] font-bold">✧ FixOps AI Assistant</h2>
 
-            {activeRole === "ADMIN" && (
+            {capabilities.documentRead && (
               <Button
                 variant="secondary"
                 onClick={() => setDocumentModalOpen(true)}
@@ -1119,12 +1124,14 @@ function ScopedAIChatPage() {
         </div>
 
         <DocumentManagementModal
-          open={documentModalOpen}
+          open={documentModalOpen && capabilities.documentRead}
           onClose={() => setDocumentModalOpen(false)}
           organizationId={organizationId}
           complexId={complexId}
           organizationKind={activeOrganizationKind}
           role={activeRole}
+          canRead={capabilities.documentRead}
+          canWrite={capabilities.documentWrite}
         />
       </div>
 

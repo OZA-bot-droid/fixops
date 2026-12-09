@@ -99,7 +99,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 새로고침
               </Button>
 
-              {["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
+              {onCreate && ["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
                 <Button onClick={onCreate} className="whitespace-nowrap">
                   + 방문 예약
                 </Button>

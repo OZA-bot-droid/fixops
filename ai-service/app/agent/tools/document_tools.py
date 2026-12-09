@@ -8,7 +8,7 @@ from langchain_core.tools import BaseTool, tool
 from openai import APIConnectionError, APITimeoutError, InternalServerError
 from starlette.concurrency import run_in_threadpool
 
-from app.api.dependencies.authorization import authorize_document_access
+from app.api.dependencies.authorization import authorize_document_access, authorize_document_management
 from app.core.config import get_settings
 from app.db.connection import connect_database
 from app.documents.service import list_documents as get_accessible_documents
@@ -35,7 +35,11 @@ def create_document_tools(
 
     # Tool 실행 시 조직·단지 접근 권한 확인
     async def get_scope():
-        # 실제 Tool 실행 시 권한 검증
+        if user.role == "ADMIN":
+            return await authorize_document_management(
+                user=user, complex_id=complex_id, access_token=access_token,
+                permission_code="AI_DOCUMENT_READ",
+            )
         return await authorize_document_access(
             user=user,
             complex_id=complex_id,
@@ -91,6 +95,7 @@ def create_document_tools(
                 detail="문서 검색 모델을 사용할 수 없습니다.",
             ) from exc
 
+        await get_scope()
         # 권한 검사와 DB 검색이 정상 완료된 경우에만 기록
         if executed_tools is not None:
             executed_tools.add("search_facility_manuals")
@@ -146,6 +151,7 @@ def create_document_tools(
                 detail="문서 목록 서비스를 사용할 수 없습니다.",
             ) from exc
 
+        await get_scope()
         # 실제 문서 목록 조회가 정상 완료되었을 때만 기록
         if executed_tools is not None:
             executed_tools.add("list_facility_documents")

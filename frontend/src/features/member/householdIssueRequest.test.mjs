@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rosterIssueRequest, reissueRequest } from './householdRosterSelection.mjs';
+const result={occupancyStatus:'VACANT',occupancyVersion:'0',rosterVersion:'3',candidates:[{rosterEntryId:'70',name:'Fixture',maskedContact:'***-****-1234'}]};
+test('selected roster sends IDs only',()=>assert.deepEqual(rosterIssueRequest(result,'70'),{expectedOccupancyVersion:'0',expectedOccupancyStatus:'VACANT',profileSource:'ROSTER',rosterVersion:'3',rosterEntryId:'70'}));
+test('explicit skip sends no PII',()=>assert.deepEqual(rosterIssueRequest(result,''),{expectedOccupancyVersion:'0',expectedOccupancyStatus:'VACANT',profileSource:'NONE'}));
+test('reject foreign selection',()=>assert.throws(()=>rosterIssueRequest(result,'71')));
+test('reject changed state',()=>assert.throws(()=>rosterIssueRequest({...result,occupancyStatus:'ACTIVE'},'70')));
+test('reissue never overwrites profile',()=>assert.deepEqual(reissueRequest({occupancy_status:'PENDING_ACTIVATION',occupancy_version:'9223372036854775807'}),{expectedOccupancyVersion:'9223372036854775807',expectedOccupancyStatus:'PENDING_ACTIVATION'}));
+test('reject unsafe version',()=>assert.throws(()=>reissueRequest({occupancy_status:'PENDING_ACTIVATION',occupancy_version:9007199254740992})));
