@@ -15,12 +15,30 @@ def build_conversation_history(
     for item in messages:
         content = item["content"]
 
-        # 일반 문서 검색 Source만 추출
-        sources = [source for source in (item.get("sources") or [])
-                   if source.get("kind") not in ("document_listing", "mcp", "access_dependencies")]
+        # 내부 접근 권한 의존성을 제외한 일반 문서 검색 Source만 추출
+        sources = [
+            source
+            for source in (item.get("sources") or [])
+            if source.get("kind") not in (
+                "document_listing",
+                "mcp",
+                "access_dependencies",
+                "inventory_read",
+                "asset_read",
+                "workorder_read",
+                "workorder_item_read",
+                "workorder_my_read",
+                "booking_availability_read",
+            )
+        ]
 
         # MCP Tool을 통해 조회한 Source를 별도로 추출
-        mcp_sources = [source for source in (item.get("sources") or []) if source.get("kind") == "mcp"]
+        mcp_sources = [
+            source
+            for source in (item.get("sources") or [])
+            if source.get("kind") == "mcp"
+        ]
+
         if item["role"] == "assistant" and (sources or mcp_sources):
             references = []
 

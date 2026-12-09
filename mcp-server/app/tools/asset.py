@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Annotated, Any, Callable
 
@@ -10,19 +9,22 @@ import httpx
 from mcp.server.mcpserver import Context
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict, Field
-
 from app.clients.asset_client import (
     AssetClientAuthorizationError,
     AssetClientError,
     AssetRestClient,
 )
-from app.core.delegated_context import delegated_headers
 from app.core.mcp_result_adapter import adapt_tool_result
 from app.core.telemetry import operation_span
 from app.core.tool_error_mapper import map_http_error
 from app.schemas.tool_result import (
     build_tool_success,
     build_tool_failure,
+)
+from app.core.config import get_settings
+from app.core.delegation import (
+    DelegatedContext,
+    parse_delegation,
 )
 
 
@@ -40,11 +42,15 @@ class GetAssetInfoArguments(BaseModel):
         extra="forbid",
     )
 
-    asset_id: int = Field(alias="assetId", gt=0)
+    asset_id: int = Field(
+        alias="assetId",
+        gt=0,
+        le=2**63 - 1,
+    )
 
 
 class SearchAssetsArguments(BaseModel):
-    """search_assets 입력 계약. 검색어·단지 필터·최대 결과 수만 받는다."""
+    """설비 검색어 및 최대 결과 개수를 검증."""
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -52,21 +58,16 @@ class SearchAssetsArguments(BaseModel):
         extra="forbid",
     )
 
-    query: str = Field(min_length=1, max_length=100)
-    complex_id: int | None = Field(default=None, alias="complexId", gt=0)
-    limit: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT)
+    query: str = Field(
+        min_length=1,
+        max_length=100,
+    )
 
-
-@dataclass(frozen=True)
-class DelegatedAssetContext:
-    """MCP 호스트가 인증 후 전달하는 신뢰된 사용자 범위 정보.
-
-    이 값은 AI가 만든 Tool 인자에서 가져오면 안 된다.
-    """
-
-    access_token: str
-    organization_id: int
-    complex_id: int | None = None
+    limit: int = Field(
+        default=DEFAULT_SEARCH_LIMIT,
+        ge=1,
+        le=MAX_SEARCH_LIMIT,
+    )
 
 
 class AssetToolError(RuntimeError):
@@ -87,7 +88,7 @@ class AssetRestAdapter:
     async def get_asset_info(
         self,
         arguments: GetAssetInfoArguments,
-        context: DelegatedAssetContext,
+        context: DelegatedContext,
     ) -> dict[str, Any]:
         """인증된 사용자의 현재 범위에서 ID가 일치하는 설비 한 건을 반환한다."""
 
@@ -124,19 +125,13 @@ class AssetRestAdapter:
     async def search_assets(
         self,
         arguments: SearchAssetsArguments,
-        context: DelegatedAssetContext,
+        context: DelegatedContext,
     ) -> dict[str, Any]:
         """위임 범위 안에서 검색하고 반환 레코드 수를 제한한다."""
 
         query = arguments.query.strip().casefold()
         if not query:
             raise AssetToolError("INVALID_INPUT")
-
-        if (
-            arguments.complex_id is not None
-            and arguments.complex_id != context.complex_id
-        ):
-            raise AssetToolError("ORG_ACCESS_DENIED")
 
         # Tool 입력값으로 현재 대화의 단지 범위를 변경할 수 없도록 제한
         effective_complex_id = context.complex_id
@@ -184,10 +179,10 @@ class AssetRestAdapter:
 
     async def _list_assets(
         self,
-        context: DelegatedAssetContext,
+        context: DelegatedContext,
         complex_id: int | None = None,
     ) -> list[dict[str, Any]]:
-        """위임된 사용자 범위에서 설비 목록을 조회."""
+        """위임된 사용자 범위에서 설비 목록을 조회"""
 
         try:
             # 사용자와 조직 범위는 MCP 도구 인자가 아닌 위임 컨텍스트만 사용한다.
@@ -196,7 +191,7 @@ class AssetRestAdapter:
                 context.organization_id,
                 complex_id,
             )
-
+        
         except AssetClientAuthorizationError as error:
             raise AssetToolError("UNAUTHENTICATED") from error
         except AssetClientError as error:
@@ -223,21 +218,16 @@ async def _execute_asset_tool(
 ) -> dict[str, Any]:
     """위임 인증을 검증하고 Asset Tool 실행 및 오류 처리를 담당."""
 
-    delegated = delegated_headers(ctx)
+    context = parse_delegation(
+        ctx.headers,
+        get_settings().mcp_service_key,
+    )
 
-    if delegated is None:
+    if context is None:
         return _tool_error(
             tool_name,
             "UNAUTHENTICATED",
         )
-
-    headers, scope_params = delegated
-
-    context = DelegatedAssetContext(
-        access_token=headers["Authorization"][7:],
-        organization_id=scope_params["organizationId"],
-        complex_id=scope_params.get("complexId"),
-    )
 
     with operation_span(
         "mcp.asset." + tool_name,
@@ -284,7 +274,15 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     @adapt_tool_result
     async def get_asset_info(
-        assetId: Annotated[int, Field(strict=True, ge=1, description="조회할 설비 번호")],
+        assetId: Annotated[
+            int,
+            Field(
+                strict=True,
+                ge=1,
+                le=2**63 - 1,
+                description="조회할 설비 번호",
+            ),
+        ],
         ctx: Context,
     ) -> dict[str, Any]:
         """현재 선택한 업무 조직·단지에서 설비 한 건의 정보를 조회한다."""
@@ -299,13 +297,27 @@ def register(mcp: Any) -> None:
     @mcp.tool()
     @adapt_tool_result
     async def search_assets(
-        query: Annotated[str, Field(min_length=1, max_length=100, description="설비명, 코드, 카테고리 또는 설명 검색어")],
-        complexId: Annotated[Annotated[int, Field(strict=True, ge=1)] | None, Field(description="검색할 단지 번호. 생략하면 현재 선택 단지 사용")] = None,
-        limit: Annotated[int, Field(strict=True, ge=1, le=MAX_SEARCH_LIMIT, description="최대 결과 수 (1~50)")] = DEFAULT_SEARCH_LIMIT,
+        query: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=100,
+                description="설비명, 코드, 카테고리 또는 설명 검색어",
+            ),
+        ],
+        limit: Annotated[
+            int,
+            Field(
+                strict=True,
+                ge=1,
+                le=MAX_SEARCH_LIMIT,
+                description="최대 결과 수 (1~50)",
+            ),
+        ] = DEFAULT_SEARCH_LIMIT,
         *,
         ctx: Context,
     ) -> dict[str, Any]:
-        """허용된 업무 조직·단지 안에서 설비명, 코드, 카테고리, 설명을 검색한다."""
+        """현재 인증된 조직·단지 범위의 설비를 검색."""
 
         return await _execute_asset_tool(
             tool_name="search_assets",
@@ -313,9 +325,8 @@ def register(mcp: Any) -> None:
             handler=adapter.search_assets,
             arguments=SearchAssetsArguments(
                 query=query,
-                complexId=complexId,
                 limit=limit,
-            )
+            ),
         )
 
 

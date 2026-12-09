@@ -1,0 +1,5 @@
+# Phase 6.7.5f-6-5b: Inventory MCP response boundary
+
+Baseline c223483, CI success. Existing Inventory endpoint authorization is the authoritative live PART_READ check for all three read-only tools (technician policy separately enforced). AI ServicePermissionPolicy currently excludes PART_READ; do not broaden it or use membership-only checks as fallback. This step adds an explicit parameter allowlist, rejects unexpected list results and non-200 responses, and independently validates/projects Inventory MCP success payloads in AI before LLM consumption. No additional Tool registered.
+
+Remaining mandatory work (6-5b-1): design a narrowly scoped read-only permission recheck for AI (including technician live scope) without giving AI Inventory service credentials; record private tool dependencies in conversation storage, revalidate prior history/summary/replay and SSE before delivery, including legacy history migration policy. Current successful data is authorized at downstream read time only, not guaranteed after revocation. Do not activate delegated administrators before this is resolved. Phase 7 remains held. Actual network/LLM/E2E not run.

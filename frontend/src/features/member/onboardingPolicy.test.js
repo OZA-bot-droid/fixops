@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   canApplyOrganization,
   canJoinOrganization,
-  canEnrollResident,
   eligibleBuildingOrganizations,
   canSeeNavigation,
   canUseOrganizationFeature,
@@ -18,12 +17,15 @@ const user = (...roles) => ({
   emailVerified: true,
   memberships: roles.map((role) => ({ role })),
 });
-test("only verified unaffiliated members or existing organization admins may apply", () => {
+test("only verified unaffiliated members may apply", () => {
   assert.equal(canApplyOrganization(user()), true);
   assert.equal(canApplyOrganization(user("USER")), false);
   assert.equal(canApplyOrganization(user("TECHNICIAN")), false);
   assert.equal(canApplyOrganization(user("USER", "TECHNICIAN")), false);
-  assert.equal(canApplyOrganization(user("USER", "ADMIN")), true);
+  assert.equal(canApplyOrganization(user("USER", "ADMIN")), false);
+  assert.equal(canApplyOrganization(user("ADMIN")), false);
+  assert.equal(canJoinOrganization(user("ADMIN")), false);
+  assert.equal(canJoinOrganization(user("USER")), false);
   assert.equal(canApplyOrganization({ ...user(), platformAdmin: true }), false);
   assert.equal(
     canApplyOrganization({ ...user(), emailVerified: false }),
@@ -34,10 +36,12 @@ test("onboarding intent is a closed allowlist, not an open redirect or role gran
   assert.equal(onboardingIntent("?onboarding=invitation"), "invitation");
   assert.equal(onboardingIntent("?onboarding=https://example.com"), "");
   assert.equal(onboardingIntent("?onboarding=constructor"), "");
-  assert.equal(onboardingQuery("resident"), "?onboarding=resident");
+  assert.equal(onboardingQuery("resident"), "");
+  assert.equal(onboardingIntent("?onboarding=resident"), "");
+  assert.equal(onboardingDestination(user(), "resident"), "/member");
   assert.equal(
     onboardingDestination(user("USER"), "organization"),
-    "/organizations/join",
+    "/member",
   );
   assert.equal(
     onboardingDestination(user(), "organization"),
@@ -49,7 +53,7 @@ test("onboarding intent is a closed allowlist, not an open redirect or role gran
   );
   assert.equal(
     onboardingDestination(user("TECHNICIAN"), "invitation"),
-    "/organizations/join",
+    "/member",
   );
   assert.equal(onboardingDestination(user(), "https://example.com"), "/member");
 });
@@ -63,7 +67,6 @@ test("unknown claims and platform accounts fail closed", () => {
   ]) {
     assert.equal(canApplyOrganization(u), false);
     assert.equal(canJoinOrganization(u), false);
-    assert.equal(canEnrollResident(u), false);
   }
 });
 test("building applicant exception is account bound", () => {
@@ -112,7 +115,7 @@ test("sidebar and scoped permissions match roles and organization kinds", () => 
     );
     assert.equal(
       canSeeNavigation(u, { url: "/residents/enroll", resident: true }, s, []),
-      role === "USER",
+      false,
     );
     assert.equal(
       canUseOrganizationFeature(u, s, { roles: ["ADMIN"], buildingOnly: true }),

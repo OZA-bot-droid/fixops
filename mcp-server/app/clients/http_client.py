@@ -25,11 +25,17 @@ class FixOpsHTTPClient:
 
         # 주입받은 AsyncClient로 GET 요청 전송
         with operation_span("domain.http.get", kind=SpanKind.CLIENT) as span:
+            
             response = await self.client.get(
                 path, headers=trace_headers(headers), params=params,
             )
             span.set_attribute("http.response.status_code", response.status_code)
+
             response.raise_for_status()
+
+            if response.status_code != 200:
+                raise ValueError("Unexpected GET response status")
+
             return response.json()
 
 

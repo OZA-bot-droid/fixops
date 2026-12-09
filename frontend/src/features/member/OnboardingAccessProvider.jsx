@@ -4,6 +4,7 @@ import { useAuth } from "./AuthProvider";
 import { myOrgs } from "./memberApi";
 import {
   verifiedRoles,
+  isHousehold,
   eligibleBuildingOrganizations,
 } from "./onboardingPolicy";
 import { explainError } from "../../api/errors";
@@ -14,7 +15,7 @@ export function OnboardingAccessProvider({ children }) {
   const [revision, setRevision] = useState(0),
     [result, setResult] = useState(null);
   const key =
-    verifiedRoles(user) !== null && user?.id != null
+    !isHousehold(user) && verifiedRoles(user) !== null && user?.id != null
       ? JSON.stringify([user.id, pathname, search, revision, user.memberships])
       : null;
   useEffect(() => {

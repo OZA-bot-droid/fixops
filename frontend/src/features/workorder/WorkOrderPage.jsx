@@ -1,3 +1,4 @@
+import { staffOperation } from "../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -52,10 +53,11 @@ function WorkOrderContent({ base }) {
   const [params, setParams] = useSearchParams();
   const [create, setCreate] = useState(null),
     [revision, setRevision] = useState(0);
+  const canReport=staffOperation(ctx,"REPORT_READ"),canOrder=staffOperation(ctx,"WORKORDER_READ");
   const kind =
     ctx.role === "USER"
       ? "report"
-      : params.get("tab") === "order"
+      : (params.get("tab") === "order" || !canReport)
         ? "order"
         : "report";
   const id = params.get("id");
@@ -90,8 +92,8 @@ function WorkOrderContent({ base }) {
                   ["order", "내 배정 작업"],
                 ]
               : [
-                  ["report", "신고 관리"],
-                  ["order", "작업지시 관리"],
+                  ...(canReport?[["report", "신고 관리"]]:[]),
+                  ...(canOrder?[["order", "작업지시 관리"]]:[]),
                 ]
           }
           value={kind}
@@ -109,7 +111,7 @@ function WorkOrderContent({ base }) {
           onReload={resident.reload}
         />
       )}
-      {id ? (
+      {(kind==="report"?canReport:canOrder) && (id ? (
         kind === "report" ? (
           <ReportDetail
             key={id}
@@ -139,14 +141,14 @@ function WorkOrderContent({ base }) {
             onCreate={
               ctx.role === "USER"
                 ? () => setCreate("newReport")
-                : ["ADMIN", "TECHNICIAN"].includes(ctx.role) && kind === "order"
+                : ["ADMIN", "TECHNICIAN"].includes(ctx.role) && kind === "order" && staffOperation(ctx,"WORKORDER_WRITE")
                   ? () => setCreate("newWork")
                   : undefined
             }
           />
         )
-      )}
-      {create && (!needsResidentScope || residentLocationId != null) && (
+      ))}
+      {create && (create==="newReport"||staffOperation(ctx,"WORKORDER_WRITE")) && (!needsResidentScope || residentLocationId != null) && (
         <RecordForm
           mode={create}
           ctx={ctx}

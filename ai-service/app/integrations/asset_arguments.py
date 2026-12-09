@@ -12,16 +12,27 @@ class AssetArgument(BaseModel):
 
 
 class GetAssetInfoArgument(AssetArgument):
-    """특정 설비를 조회하기 위한 Tool 입력 Model"""
-    assetId: int = Field(ge=1)
+    """특정 설비를 조회하기 위한 Tool 입력 Model."""
+
+    assetId: int = Field(
+        ge=1,
+        le=2**63 - 1,
+    )
 
 
 class SearchAssetsArgument(AssetArgument):
-    """설비 검색 조건 및 최대 조회 개수를 정의하는 Tool 입력 Model"""
+    """설비 검색 조건 및 최대 조회 개수를 정의하는 Tool 입력 Model."""
 
-    query: str = Field(min_length=1, max_length=100)
-    complexId: int | None = Field(default=None, ge=1)
-    limit: int = Field(default=10, ge=1, le=50)
+    query: str = Field(
+        min_length=1,
+        max_length=100,
+    )
+
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=50,
+    )
 
 
 _ARGUMENT_MODELS = {

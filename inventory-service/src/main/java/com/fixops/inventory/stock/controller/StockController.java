@@ -3,6 +3,7 @@ package com.fixops.inventory.stock.controller;
 import com.fixops.inventory.common.response.ApiResponse;
 import com.fixops.inventory.common.security.CurrentMember;
 import com.fixops.inventory.common.security.InventoryAuthorization;
+import com.fixops.inventory.common.security.InventoryAuthorization.Operation;
 import com.fixops.inventory.stock.dto.AdjustmentRequest;
 import com.fixops.inventory.stock.dto.ReturnRequest;
 import com.fixops.inventory.stock.dto.ReturnResult;
@@ -61,7 +62,7 @@ public class StockController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody ReceiptRequest request) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_WRITE);
 
         if (!idempotencyKey.equals(request.operationKey())) {
             throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");
@@ -88,7 +89,7 @@ public class StockController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody UsageRequest request) {
 
-        CurrentMember member = authorization.requireUsage(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_USAGE);
 
         if (!idempotencyKey.equals(request.operationKey())) {
             throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");
@@ -113,7 +114,7 @@ public class StockController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody UsageBatchRequest request) {
 
-        CurrentMember member = authorization.requireUsage(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_USAGE);
 
         if (!idempotencyKey.equals(request.operationKey())) {
             throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");
@@ -138,7 +139,7 @@ public class StockController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody ReturnRequest request) {
 
-        CurrentMember member = authorization.requireUsage(bearerToken, organizationId, complexId);   // ADMIN, TECHNICIAN
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_USAGE);   // ADMIN, TECHNICIAN
 
         if (!idempotencyKey.equals(request.operationKey())) {
             throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");
@@ -159,7 +160,7 @@ public class StockController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody AdjustmentRequest request) {
 
-        CurrentMember member = authorization.requireAdmin(bearerToken, organizationId, complexId);
+        CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_WRITE);
 
         if (!idempotencyKey.equals(request.operationKey())) {
             throw new IllegalArgumentException("Idempotency-Key 와 operationKey 가 다릅니다.");

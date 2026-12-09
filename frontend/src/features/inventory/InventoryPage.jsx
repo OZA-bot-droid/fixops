@@ -1,3 +1,5 @@
+import { inventoryTabKeys } from "./inventoryPermissionPolicy.mjs";
+import { Alert, Card } from "../../components/ui";
 import { useState } from "react";
 import { PageHeader } from "../../components/layout/AppLayout";
 import { useOrganization } from "../member/OrganizationProvider";
@@ -28,6 +30,7 @@ const TABS = {
     { key: "usage", label: "작업별 부품 사용", element: UsageByWorkOrderTab },
     { key: "history", label: "재고 변동 이력", element: StockHistoryTab },
     { key: "requests", label: "부품 요청 관리", element: PartRequestAdminTab },
+    { key: "request", label: "부품 요청 등록", element: PartRequestTab },
   ],
   TECHNICIAN: [
     { key: "use", label: "부품 사용", element: PartUseTab },
@@ -37,13 +40,20 @@ const TABS = {
 };
 
 export default function InventoryPage() {
-  const { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId } = useOrganization();
+  const scope = useOrganization();
+  const { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId } = scope;
   // 모든 API 요청에 붙일 조직·단지 (BUILDING 일 때만 단지). 화면을 그리기 전에 정해 둔다
   setInventoryScope({ organizationId: activeOrganizationId, complexId: activeOrganizationKind === "BUILDING" ? activeComplexId : null });
-  const tabs = TABS[activeRole] || [];
+  const allowed = inventoryTabKeys(scope);
+  const tabs = (TABS[activeRole] || []).filter(t => allowed.includes(t.key));
+  const permissionKey = JSON.stringify([activeOrganizationId, activeComplexId, activeRole, scope.adminPermissions]);
+  return <InventoryTabs key={permissionKey} tabs={tabs} activeRole={activeRole} />;
+}
+
+function InventoryTabs({tabs,activeRole}) {
   const [tab, setTab] = useState(tabs[0]?.key);
   const [prefill, setPrefill] = useState(null);   // 다른 탭으로 넘길 값 (예: 요청할 부품)
-  const navigate = (key, payload = null) => { setPrefill(payload); setTab(key); };
+  const navigate = (key, payload = null) => { if (!tabs.some(t => t.key === key)) return; setPrefill(payload); setTab(key); };
   const Current = tabs.find((t) => t.key === tab)?.element;
 
   return (
@@ -54,6 +64,7 @@ export default function InventoryPage() {
           ? "배정된 작업에 필요한 부품을 확인하고 사용·요청합니다."
           : "부품 등록부터 입고, 작업별 사용, 재고 변동까지 한 곳에서 관리합니다."}
       />
+      {!tabs.length && <Card className="p-7"><Alert tone="error">사용 가능한 재고 업무가 없습니다.</Alert></Card>}
       <Tabs tabs={tabs} value={tab} onChange={(key) => navigate(key)} />
       {/* 다른 탭에서 바뀐 재고가 보이도록, 탭을 바꿀 때마다 새로 그린다 */}
       {Current && <Current key={tab} onNavigate={navigate} prefill={prefill} />}

@@ -52,7 +52,7 @@ public class MemberPhoneService {
         }
     }
     private String purpose() {
-        if(!delivery.residentSmsEnabled()) throw error(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        if(!delivery.smsEnabled()) throw error(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
         return delivery.mock("MEMBER_PHONE")?"MEMBER_PHONE_DEMO":"MEMBER_PHONE";
     }
     private void authorize(long member,UUID sid,String password) {

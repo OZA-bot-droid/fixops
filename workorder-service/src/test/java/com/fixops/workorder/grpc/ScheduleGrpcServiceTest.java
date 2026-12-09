@@ -140,4 +140,37 @@ class ScheduleGrpcServiceTest {
         verify(availabilityService).getAvailableSlotsForScope(1L, LocalDate.of(2026, 12, 7), "Bearer test-token", 12L,
                                                               34L);
     }
+
+    @Test
+    void rejectsMalformedScopeAndDuplicateMetadata() {
+        for (String org : new String[]{null, "", "+12", "-1", "9223372036854775808"}) {
+            Metadata headers = new Metadata();
+            put(headers, "authorization", "Bearer test-token");
+            put(headers, "x-fixops-service", "mcp");
+            put(headers, "x-fixops-service-key", KEY);
+            if (org != null) put(headers, "x-organization-id", org);
+            var stub = ScheduleQueryServiceGrpc.newBlockingStub(channel).withInterceptors(
+                MetadataUtils.newAttachHeadersInterceptor(headers));
+            assertEquals(Status.Code.INVALID_ARGUMENT, assertThrows(StatusRuntimeException.class,
+                () -> stub.getAvailableSlots(request("2026-12-07"))).getStatus().getCode());
+        }
+        Metadata headers = new Metadata();
+        put(headers, "authorization", "Bearer test-token");
+        put(headers, "x-fixops-service", "mcp");
+        put(headers, "x-fixops-service-key", KEY);
+        put(headers, "x-organization-id", "12");
+        put(headers, "x-organization-id", "13");
+        var stub = ScheduleQueryServiceGrpc.newBlockingStub(channel).withInterceptors(
+            MetadataUtils.newAttachHeadersInterceptor(headers));
+        assertEquals(Status.Code.INVALID_ARGUMENT, assertThrows(StatusRuntimeException.class,
+            () -> stub.getAvailableSlots(request("2026-12-07"))).getStatus().getCode());
+        verifyNoInteractions(availabilityService);
+    }
+
+    @Test
+    void rejectsInvalidConfiguredKeys() {
+        for (String key : new String[]{null, "", "REPLACE_" + "x".repeat(48), "x".repeat(43)+" "}) {
+            assertThrows(IllegalArgumentException.class, () -> new GrpcAuthInterceptor(key));
+        }
+    }
 }

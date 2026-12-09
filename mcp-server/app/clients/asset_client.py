@@ -91,7 +91,6 @@ class AssetRestClient:
                     headers=headers,
                 )
 
-
         except ValueError as exc:
             raise AssetClientError("INVALID_ASSET_RESPONSE") from exc
 

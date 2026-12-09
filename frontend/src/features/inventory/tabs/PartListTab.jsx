@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { partCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { listPartRequestsPage, listParts } from "../inventoryApi";
@@ -21,6 +23,7 @@ import useLoad from "./useLoad";
 const PAGE_SIZE = 20;   // 5칸 × 4줄
 
 export default function PartListTab({ onNavigate }) {
+  const caps = partCapabilities(useOrganization());
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -41,10 +44,10 @@ export default function PartListTab({ onNavigate }) {
       total({ status: "ACTIVE" }),
       total({ status: "ACTIVE", lowStockOnly: true }),
       total({ status: "INACTIVE" }),
-      listPartRequestsPage({ status: "REQUESTED", page: 0, size: 1 }, signal).then((r) => r.total),   // 승인·반려 기다리는 부품 요청
+      caps.requests ? listPartRequestsPage({ status: "REQUESTED", page: 0, size: 1 }, signal).then((r) => r.total) : Promise.resolve(null),   // 승인·반려 기다리는 부품 요청
     ]);
     return { active, short, inactive, requested };
-  }, [countVersion]);
+  }, [countVersion, caps.requests]);
   const c = counts.data;
   const refresh = () => { reload(); setCountVersion((v) => v + 1); };
   // 카드를 누르면 그 조건으로. 이미 고른 카드를 다시 누르면 [전체]로 돌아간다 (기술자 화면과 같은 방식)
@@ -66,8 +69,8 @@ export default function PartListTab({ onNavigate }) {
           onClick={() => pick({ status: "ACTIVE", lowStockOnly: true })} active={status === "ACTIVE" && lowStockOnly} />
         <StatCard label="비활성 부품" value={c ? `${c.inactive}종` : "…"} tone="text-fixops-muted"
           onClick={() => pick({ status: "INACTIVE", lowStockOnly: false })} active={status === "INACTIVE" && !lowStockOnly} />
-        <StatCard label="요청 대기" value={c ? `${c.requested}건` : "…"} tone="text-fixops-primary"
-          onClick={() => onNavigate("requests")} />
+        {caps.requests && <StatCard label="요청 대기" value={c ? `${c.requested}건` : "…"} tone="text-fixops-primary"
+          onClick={() => onNavigate("requests")} />}
         
       </div>
       <Card className="mb-5 scroll-mt-4 p-5" ref={top}>
@@ -86,7 +89,7 @@ export default function PartListTab({ onNavigate }) {
               </label>
             </div>
           </div>
-          <Button onClick={() => onNavigate("receive")}>+ 신규 등록</Button>
+          {caps.write && <Button onClick={() => onNavigate("receive")}>+ 신규 등록</Button>}
         </div>
       </Card>
       </>)}

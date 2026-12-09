@@ -6,11 +6,11 @@ LLM의 Tool Schema에 노출되지 않도록 한다.
 import json
 from typing import Annotated
 
-from fastapi import HTTPException
 from langchain_core.tools import tool
 from pydantic import Field
 
 from app.core.config import get_settings
+from app.api.dependencies.authorization import authorize_inventory_read
 from app.schemas.auth import VerifiedUserContext
 from app.integrations.mcp_client import invoke_tool
 from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
@@ -34,9 +34,11 @@ def create_inventory_tools(
 ) -> list:
     """사용자의 Role과 접근 범위를 기반으로 Inventory MCP Tool 목록을 생성한다."""
     settings = get_settings()
-
-    # MCP Tool 활성화 여부 및 사용자 Role 검증
-    if not settings.mcp_tools_enabled or user.role not in ("ADMIN", "TECHNICIAN"):
+    if (
+        not settings.mcp_tools_enabled
+        or user.account_type != "PERSONAL"
+        or user.role not in ("ADMIN", "TECHNICIAN")
+    ):
         return []
 
     headers = build_mcp_headers(
@@ -46,11 +48,21 @@ def create_inventory_tools(
         service_key=settings.mcp_service_key,
     )
 
+    async def authorize_read() -> None:
+        """현재 사용자의 Inventory 조회 권한을 검증."""
+
+        await authorize_inventory_read(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
     executor = McpToolExecutor(
         source_service="inventory",
         allowed_tools=ALLOWED_INVENTORY_TOOLS,
         headers=headers,
         invoke_tool=invoke_tool,
+        authorize_read=authorize_read,
         sources=sources,
     )
 

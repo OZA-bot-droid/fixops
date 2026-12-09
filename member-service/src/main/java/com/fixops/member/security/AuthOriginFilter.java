@@ -13,7 +13,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class AuthOriginFilter extends OncePerRequestFilter {
     private final Set<String> allowedOrigins;
     private static final Set<String> AUTH_PATHS = Set.of(
-            "/members/login", "/members/signup", "/members/refresh",
+            "/members/household/activate", "/members/login", "/members/signup", "/members/refresh",
             "/members/logout", "/members/logout-all", "/members/clear-cookie",
             "/members/password/change", "/members/password/reset/request", "/members/password/reset/verify", "/members/password/reset/confirm", "/members/email/find/request", "/members/email/find/verify",
             "/members/sessions/revoke", "/members/sessions/revoke-others");

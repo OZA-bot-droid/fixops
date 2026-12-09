@@ -5,7 +5,7 @@ function parseTableRow(line) {
     .replace(/^\|/, "")
     .replace(/\|$/, "")
     .split("|")
-    .map(cell => cell.trim());
+    .map((cell) => cell.trim());
 }
 
 // 표의 구분선인지 확인
@@ -18,17 +18,14 @@ function isTableSeparator(line, columnCount) {
 
   return (
     cells.length === columnCount &&
-    cells.every(cell => /^:?-{3,}:?$/.test(cell))
+    cells.every((cell) => /^:?-{3,}:?$/.test(cell))
   );
 }
 
 // 구분선을 기준으로 셀 정렬 방식 결정
 function parseTableAlignment(line) {
-  return parseTableRow(line).map(cell => {
-    if (
-      cell.startsWith(":") &&
-      cell.endsWith(":")
-    ) {
+  return parseTableRow(line).map((cell) => {
+    if (cell.startsWith(":") && cell.endsWith(":")) {
       return "center";
     }
 
@@ -77,14 +74,9 @@ export function parseMessageLines(content) {
 
       if (
         headers.length >= 2 &&
-        isTableSeparator(
-          lines[i + 1],
-          headers.length
-        )
+        isTableSeparator(lines[i + 1], headers.length)
       ) {
-        const alignments = parseTableAlignment(
-          lines[i + 1]
-        );
+        const alignments = parseTableAlignment(lines[i + 1]);
 
         const rows = [];
 

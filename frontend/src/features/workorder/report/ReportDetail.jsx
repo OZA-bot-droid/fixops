@@ -1,3 +1,4 @@
+import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
 import { reports } from "../api/reportApi";
@@ -16,6 +17,7 @@ import { WorkOrderTitle } from "../components/WorkOrderTitle";
 export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const mine = ctx.role === "USER";
   const isAdmin = ctx.role === "ADMIN";
+  const canManage=staffOperation(ctx,"REPORT_MANAGE"),canConvert=canManage&&staffOperation(ctx,"WORKORDER_WRITE");
   const isTechnician = ctx.role === "TECHNICIAN";
   const q = useQuery(`${id}:${mine}`, (s) => reports.detail(mine, id, s));
   const [action, setAction] = useState(null);
@@ -116,7 +118,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       )}
 
                       {/* 관리자 */}
-                      {isAdmin && (
+                      {isAdmin && canManage && (
                         <>
                           <Button
                             variant="danger"
@@ -125,7 +127,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                             반려
                           </Button>
 
-                          <Button onClick={() => setAction("convert")}>
+                          <Button disabled={!canConvert} onClick={() => setAction("convert")}>
                             작업지시 생성
                           </Button>
                         </>
@@ -141,7 +143,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   )}
 
                   {/* 연결된 작업지시 상세 */}
-                  {isAdmin && r.workOrderId && (
+                  {isAdmin && staffOperation(ctx,"WORKORDER_READ") && r.workOrderId && (
                     <Button onClick={() => onOrder(r.workOrderId)}>
                       작업지시 상세
                     </Button>
@@ -153,7 +155,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   <ReportBooking key={r.id} item={r} goBooking={goBooking} />
                 </Card>
               )}
-              {["editReport", "convert"].includes(action) && (
+              {["editReport", "convert"].includes(action) && (action!=="convert"||canConvert) && (
                 <RecordForm
                   key={action}
                   mode={action}
@@ -172,7 +174,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 />
               )}
               {((mine && action === "cancel") ||
-                (isAdmin && action === "reject")) && (
+                (isAdmin && canManage && action === "reject")) && (
                 <ActionModal
                   title={action === "cancel" ? "신고 취소" : "신고 반려"}
                   description={

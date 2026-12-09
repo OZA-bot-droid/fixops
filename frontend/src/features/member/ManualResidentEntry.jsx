@@ -52,11 +52,11 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
   }
   return <Card className="mb-6 grid gap-3 p-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">입주민 직접 등록</h2><Button onClick={()=>{setSaved(false);setOpen(true);}}>입주민 추가</Button></div>
-    <p className="text-sm text-fixops-muted">등록된 동·호수를 선택하여 명부 파일 없이 입주민 정보를 추가합니다. 등록 후 본인 확인 및 세대 연결이 필요합니다.</p>
-    {!open&&<MutationOutcomeNotice outcome={outcome} busy={busy} check="개별 입주민 관리 또는 등록코드 발급 목록에서 기존 명부를 확인해 주세요."/>}
-    {saved&&<><Alert tone="success">입주민 정보가 등록되었습니다.</Alert><LinkButton to="/residents/registration-codes">등록코드 발급 관리</LinkButton></>}
+    <p className="text-sm text-fixops-muted">등록된 동·호수를 선택하여 명부 파일 없이 입주민 정보를 추가합니다. 정보 등록은 개인 인증이나 계정 활성화를 의미하지 않습니다.</p>
+    {!open&&<MutationOutcomeNotice outcome={outcome} busy={busy} check="아래 활성 입주자 명부 목록을 새로고침하여 확인해 주세요."/>}
+    {saved&&<><Alert tone="success">입주민 정보가 등록되었습니다.</Alert><LinkButton to="/households/manage">세대 계정 관리</LinkButton></>}
     <Modal open={open} title="입주민 직접 등록" onClose={close}>
-      <MutationOutcomeNotice outcome={outcome} busy={busy} check="개별 입주민 관리 또는 등록코드 발급 목록에서 기존 명부를 확인해 주세요."/>
+      <MutationOutcomeNotice outcome={outcome} busy={busy} check="아래 활성 입주자 명부 목록을 새로고침하여 확인해 주세요."/>
       <form className="grid gap-4" onSubmit={submit}>
         <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">세대 선택</p><Button variant="secondary" size="sm" disabled={busy||loading} onClick={refresh}>동·호수 다시 조회</Button></div>
         {loading&&<p role="status" className="text-sm text-fixops-muted">등록된 동·호수 조회 중…</p>}
@@ -69,7 +69,7 @@ export default function ManualResidentEntry({ organizationId, complexId }) {
         </div>
         <Field label="성명 (필수)" autoComplete="off" error={data.name.length?input.nameError:undefined} required maxLength={100} disabled={busy} value={data.name} onChange={e=>setData(old=>({...old,name:e.target.value}))}/>
         <Field label="휴대전화 번호 (필수)" type="tel" inputMode="tel" autoComplete="off" hint="예: 010-1234-5678 또는 +82 10 1234 5678" error={data.contact.length?input.contactError:undefined} required maxLength={30} disabled={busy} value={data.contact} onChange={e=>setData(old=>({...old,contact:e.target.value}))}/>
-        <Alert>기존 입주민 정보는 덮어쓰지 않습니다. 세대 연결은 본인 확인 후 진행합니다.</Alert>
+        <Alert>기존 입주민 정보는 덮어쓰지 않습니다. 계정 발급은 세대 계정 관리에서 진행하세요.</Alert>
         {error&&<Alert tone="error">{error}</Alert>}
         <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={close}>취소</Button><Button type="submit" disabled={!canSubmit}>{busy?"등록 중…":"등록"}</Button></div>
       </form>

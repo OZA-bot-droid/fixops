@@ -20,27 +20,31 @@ class AssetResponse(BaseModel):
         populate_by_name=True,  # Python 내부 필드명 사용 허용
     )
 
-    id: int = Field(gt=0)
+    id: int = Field(gt=0, le=2**63 - 1)
 
     organization_id: int = Field(
         # Java의 camelCase 응답과 Python의 snake_case 연결
         alias="organizationId",
         gt=0,
+        le=2**63 - 1,
     )
 
     complex_id: int | None = Field(
         alias="complexId",
         gt=0,
+        le=2**63 - 1,
     )
 
     location_id: int = Field(
         alias="locationId",
         gt=0,
+        le=2**63 - 1,
     )
 
     category_id: int = Field(
         alias="categoryId",
         gt=0,
+        le=2**63 - 1,
     )
 
     category_name: str = Field(alias="categoryName")
@@ -50,8 +54,15 @@ class AssetResponse(BaseModel):
     description: str | None
     status: Literal["ACTIVE", "INACTIVE"]
 
-    created_at: str = Field(alias="createdAt")
-    updated_at: str = Field(alias="updatedAt")
+    created_at: str = Field(
+        alias="createdAt",
+        max_length=40,
+    )
+
+    updated_at: str = Field(
+        alias="updatedAt",
+        max_length=40,
+    )
 
     # @field_validator : 등록·수정 시각 형식 및 시간대 검증
     @field_validator("created_at", "updated_at")

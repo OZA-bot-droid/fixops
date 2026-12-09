@@ -51,4 +51,18 @@ class SessionManagementSecurityTest {
     @Test void missingMember(){when(members.lockById(id)).thenReturn(Optional.empty());reason("INVALID_SESSION",()->auth.revokeOtherSessions(id,sid,"cookie"));noRevocation();}
     @Test void redisDeleteFailure(){doThrow(new RedisConnectionFailureException("test")).when(cache).revoke(other);reason("SESSION_STORE_UNAVAILABLE",()->auth.revokeOtherSession(id,sid,"cookie",other));assertFalse(target.revoked);verify(tokens,never()).revokeByAuthSessionId(any());}
     @Test void locksMemberBeforeSessionsAndCookie(){auth.revokeOtherSession(id,sid,"cookie",other);var order=inOrder(members,sessions,tokens);order.verify(members).lockById(id);order.verify(sessions).lockActiveByMemberId(id);order.verify(tokens).findSessionIdByTokenHash(anyString());order.verify(tokens).findByTokenHash(anyString());}
+    @Test void authorizationChangeRevokesEverySessionAndRefreshToken(){
+        auth.revokeMemberSessions(id);
+        for(AuthSession session:List.of(current,target,extra)){
+            assertTrue(session.revoked);assertNotNull(session.revokedAt);
+            verify(cache).revoke(session.id);verify(tokens).revokeByAuthSessionId(session.id);
+        }
+    }
+    @Test void authorizationChangeRedisFailureStopsBeforeDbRevocation(){
+        doThrow(new RedisConnectionFailureException("test")).when(cache).revoke(sid);
+        reason("SESSION_STORE_UNAVAILABLE",()->auth.revokeMemberSessions(id));
+        assertFalse(current.revoked);assertFalse(target.revoked);assertFalse(extra.revoked);
+        verify(tokens,never()).revokeByAuthSessionId(any());
+        verify(cache,never()).revoke(other);
+    }
 }

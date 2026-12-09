@@ -10,13 +10,15 @@ export default function DocumentManagementModal({
   complexId,
   organizationKind,
   role,
+  canRead = false,
+  canWrite = false,
 }) {
   const titleId = useId();
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canRead) return;
 
     const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
@@ -91,9 +93,9 @@ export default function DocumentManagementModal({
         previousFocus.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open, onClose, canRead]);
 
-  if (!open) return null;
+  if (!open || !canRead) return null;
 
   return (
     <div
@@ -145,6 +147,8 @@ export default function DocumentManagementModal({
             complexId={complexId}
             organizationKind={organizationKind}
             role={role}
+            canRead={canRead}
+            canWrite={canWrite}
           />
         </div>
 

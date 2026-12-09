@@ -38,11 +38,11 @@ class AssetMeta(ContractModel):
 class Asset(ContractModel):
     """Asset Tool에서 반환하는 개별 설비 정보"""
 
-    id: int = Field(gt=0)
-    organizationId: int = Field(gt=0)
-    complexId: int | None = Field(gt=0)
-    locationId: int = Field(gt=0)
-    categoryId: int = Field(gt=0)
+    id: int = Field(gt=0, le=2**63 - 1)
+    organizationId: int = Field(gt=0, le=2**63 - 1)
+    complexId: int | None = Field(gt=0, le=2**63 - 1)
+    locationId: int = Field(gt=0, le=2**63 - 1)
+    categoryId: int = Field(gt=0, le=2**63 - 1)
 
     categoryName: str = Field(max_length=200)
     assetCode: str = Field(max_length=200)
@@ -51,8 +51,8 @@ class Asset(ContractModel):
 
     status: Literal["ACTIVE", "INACTIVE"]
 
-    createdAt: str = Field(max_length=200)
-    updatedAt: str = Field(max_length=200)
+    createdAt: str = Field(max_length=40)
+    updatedAt: str = Field(max_length=40)
 
     descriptionTruncated: Literal[True] | None = None
     truncated: bool
@@ -161,14 +161,6 @@ def validate_asset_response(
     elif name == "search_assets":
 
         data = AssetSearchPage.model_validate(body)
-
-        requested_complex_id = arguments.get("complexId")
-
-        if (
-            requested_complex_id is not None
-            and requested_complex_id != complex_id
-        ):
-            raise ValueError("Inconsistent requested complex")
 
         asset_ids = [
             asset.id

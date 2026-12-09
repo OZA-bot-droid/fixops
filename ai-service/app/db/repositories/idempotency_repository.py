@@ -51,6 +51,7 @@ def claim_request(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     operation: str,
     request_key: UUID,
     payload_hash: str,
@@ -65,13 +66,13 @@ def claim_request(
             cursor.execute(
                 """
                 INSERT INTO ai_message_requests (
-                    member_id, organization_id,
+                    member_id, organization_id, occupancy_version,
                     operation, request_key,
                     payload_hash, conversation_id,
                     status, owner_token, lease_until
                 )
                 VALUES (
-                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s,
                     'PROCESSING', %s,
                     NOW() + INTERVAL '240 seconds'
                 )
@@ -79,7 +80,7 @@ def claim_request(
                 RETURNING owner_token
                 """,
                 (
-                    member_id, organization_id,
+                    member_id, organization_id, occupancy_version,
                     operation, request_key,
                     payload_hash, conversation_id,
                     token,
@@ -97,13 +98,13 @@ def claim_request(
                        response_body, lease_until
                 FROM ai_message_requests
                 WHERE member_id = %s
-                  AND organization_id = %s
+                  AND organization_id = %s AND occupancy_version = %s
                   AND operation = %s
                   AND request_key = %s
                 FOR UPDATE
                 """,
                 (
-                    member_id, organization_id,
+                    member_id, organization_id, occupancy_version,
                     operation, request_key,
                 ),
             )
@@ -128,14 +129,14 @@ def claim_request(
                     lease_until =
                         NOW() + INTERVAL '240 seconds'
                 WHERE member_id = %s
-                  AND organization_id = %s
+                  AND organization_id = %s AND occupancy_version = %s
                   AND operation = %s
                   AND request_key = %s
                   AND status = 'PROCESSING'
                   AND lease_until < NOW()
                 """,
                 (
-                    token, member_id, organization_id,
+                    token, member_id, organization_id, occupancy_version,
                     operation, request_key,
                 ),
             )
@@ -151,6 +152,7 @@ def release_request(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     operation: str,
     request_key: UUID,
     owner_token: UUID,
@@ -162,14 +164,14 @@ def release_request(
             """
             DELETE FROM ai_message_requests
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND operation = %s
               AND request_key = %s
               AND owner_token = %s
               AND status = 'PROCESSING'
             """,
             (
-                member_id, organization_id,
+                member_id, organization_id, occupancy_version,
                 operation, request_key, owner_token,
             ),
         )
@@ -179,6 +181,7 @@ def renew_request(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     operation: str,
     request_key: UUID,
     owner_token: UUID,
@@ -189,11 +192,11 @@ def renew_request(
             """
             UPDATE ai_message_requests
             SET lease_until = clock_timestamp() + INTERVAL '240 seconds'
-            WHERE member_id = %s AND organization_id = %s
+            WHERE member_id = %s AND organization_id = %s AND occupancy_version = %s
               AND operation = %s AND request_key = %s
               AND owner_token = %s AND status = 'PROCESSING'
               AND lease_until > clock_timestamp()
             """,
-            (member_id, organization_id, operation, request_key, owner_token),
+            (member_id, organization_id, occupancy_version, operation, request_key, owner_token),
         )
         return cursor.rowcount == 1

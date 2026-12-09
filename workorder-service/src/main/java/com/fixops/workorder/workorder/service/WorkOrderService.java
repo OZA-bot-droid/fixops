@@ -58,8 +58,8 @@ public class WorkOrderService {
         validateEstimatedDuration(dto.getEstimatedDurationMinutes());
 
         // 2. 작업지시 생성 권한 검증
-        AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
-                                                                              dto.getComplexId());
+        AuthorizationDecision decision = workOrderAuthorization.requireCreateOperation(bearer, dto.getOrganizationId(),
+                                                                              dto.getComplexId(), dto.getReportId() != null);
 
         // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
@@ -167,18 +167,18 @@ public class WorkOrderService {
 
 
         // 10. 작업지시 최초 생성 이력
-        workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), null, WorkOrderStatus.REPORTED, userId));
+        workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), null, WorkOrderStatus.REPORTED, userId, decision.role().name()));
 
 
         // 11. 기술자 자동 배정 이력
         if (technicianCreated) {
 
             // 상태 변경 이력
-            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId, decision.role().name()));
 
 
             // 담당 기술자 배정 이력
-            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
+            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId, decision.role().name()));
         }
 
 
@@ -212,7 +212,7 @@ public class WorkOrderService {
         }
 
         // ADMIN 및 조직·단지 접근 권한
-        workOrderAuthorization.requireAdmin(bearer, organizationId, complexId);
+        workOrderAuthorization.requireAdminRead(bearer, organizationId, complexId);
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
@@ -240,7 +240,7 @@ public class WorkOrderService {
 
 
         // 2. ADMIN 또는 해당 작업 담당 TECHNICIAN
-        workOrderAuthorization.requireRead(bearer, workOrder);
+        workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
 
         // 3. 연관 작업지시 제목 조회
@@ -269,7 +269,7 @@ public class WorkOrderService {
         WorkOrder workOrder = findWorkOrderForUpdate(id);
 
         // 관리자 인증 및 인가
-        AuthorizationDecision decision = workOrderAuthorization.requireAdmin(bearer, workOrder);
+        AuthorizationDecision decision = workOrderAuthorization.requireAssignmentOperation(bearer, workOrder, dto.getTechnicianId());
 
         Long userId = decision.memberId();
 
@@ -280,7 +280,6 @@ public class WorkOrderService {
         // 기존 배정 가능 상태 검증
         validateAssignableStatus(workOrder);
 
-        // TODO: 배정 대상 기술자의 조직 및 단지 권한 검증
 
         // 4. 기존 담당 기술자 ID
         Long previousTechnicianId = workOrder.getAssignedTo();
@@ -318,12 +317,12 @@ public class WorkOrderService {
         // 10. 최초 배정 시 상태 변경 이력 저장
         if (initialAssign) {
 
-            workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId, decision.role().name()));
         }
 
 
         // 11. 최초 배정 및 재배정 이력 저장
-        workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(workOrder.getId(), previousTechnicianId, dto.getTechnicianId(), userId));
+        workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(workOrder.getId(), previousTechnicianId, dto.getTechnicianId(), userId, decision.role().name()));
 
 
         // 12. 변경사항 DB 반영 및 버전 충돌 확인
@@ -393,7 +392,7 @@ public class WorkOrderService {
 
 
         // 9. 상태 변경 이력 저장
-        workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), previous, next, userId));
+        workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), previous, next, userId, decision.role().name()));
 
 
         // 10. 변경사항 DB 반영 및 버전 충돌 확인
@@ -410,7 +409,7 @@ public class WorkOrderService {
         WorkOrder workOrder = findWorkOrder(id);
 
         // 작업지시 조회 권한 검증
-        workOrderAuthorization.requireRead(bearer, workOrder);
+        workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
         return workOrderHistoryRepository.findByWorkOrderIdOrderByCreatedAtAscIdAsc(workOrder.getId()).stream().map(WorkOrderHistoryResponseDTO::fromEntity).toList();
     }
@@ -433,8 +432,8 @@ public class WorkOrderService {
 
         WorkOrder workOrder = findWorkOrder(id);
 
-        // 관리자 권한 확인
-        workOrderAuthorization.requireAdmin(bearer, workOrder);
+        // 관리자 작업지시 조회 권한 확인
+        workOrderAuthorization.requireAdminRead(bearer, workOrder.getOrganizationId(), workOrder.getComplexId());
 
         return workOrderAssignmentHistoryRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId())
                                                     .stream().map(WorkOrderAssignmentHistoryResponseDTO::fromEntity).toList();

@@ -58,18 +58,37 @@ def event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(jsonable_encoder(data), ensure_ascii=False)}\n\n"
 
 
-async def stream_agent_response(execute) -> AsyncIterator[str]:
+async def stream_agent_response(execute, *, before_delivery=None, buffer_events=False) -> AsyncIterator[str]:
     queue = asyncio.Queue(maxsize=32)
     emitted = False
 
     async def on_event(name, data):
+        """권한 정책에 따라 Agent의 SSE Event를 전달"""
 
         nonlocal emitted
+
+        # 권한 검증 이전에는 허용된 진행 상태만 전달
+        if buffer_events:
+            if name != "status" or not isinstance(data, dict):
+                return
+
+            stage = data.get("stage")
+
+            if stage not in (
+                "generating",
+                "tool_running",
+                "generating_answer",
+            ):
+                return
+
+            # 업무 데이터 및 Tool 실행 결과가 포함되지 않도록 제한
+            data = {"stage": stage}
+
         if name == "delta":
             emitted = True
 
         await queue.put((name, data))
-
+        
     async def produce():
         try:
             result = await execute(on_event)
@@ -104,9 +123,21 @@ async def stream_agent_response(execute) -> AsyncIterator[str]:
             try:
                 name, data = await asyncio.wait_for(queue.get(), timeout=15)
             except TimeoutError:
+                if before_delivery is not None:
+                    try:
+                        await before_delivery()
+                    except Exception as exc:
+                        yield event("error", classify_stream_error(exc))
+                        break
                 yield ": heartbeat\n\n"
                 continue
 
+            if before_delivery is not None and name != "error":
+                try:
+                    await before_delivery()
+                except Exception as exc:
+                    yield event("error", classify_stream_error(exc))
+                    break
             yield event(name, data)
             if name in ("done", "error"):
                 break

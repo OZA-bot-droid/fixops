@@ -17,7 +17,7 @@ from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access
+from app.api.dependencies.authorization import authorize_document_management
 from app.db.connection import connect_database
 from app.documents.service import (
     DuplicateDocumentError,
@@ -66,10 +66,11 @@ async def upload_document(
             detail="문서 업로드 권한이 거부되었습니다.",
         )
 
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     if (
@@ -148,10 +149,11 @@ async def list_documents(
             detail="문서 관리 권한이 거부되었습니다.",
         )
 
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_READ",
     )
 
     def fetch_documents():
@@ -166,6 +168,15 @@ async def list_documents(
             )
 
     rows = await run_in_threadpool(fetch_documents)
+
+    # 문서 목록 조회 이후 현재 접근권한 재검증
+    await authorize_document_management(
+        user=user,
+        complex_id=complex_id,
+        access_token=access_token,
+        permission_code="AI_DOCUMENT_READ",
+    )
+
     has_more = len(rows) > limit
     documents = rows[:limit]
 
@@ -173,10 +184,15 @@ async def list_documents(
         "items": [
             {
                 **row,
-                "document_id": str(row["document_id"])
-            } for row in documents
+                "document_id": str(row["document_id"]),
+            }
+            for row in documents
         ],
-        "next_cursor": str(documents[-1]["document_id"]) if has_more else None,
+        "next_cursor": (
+            str(documents[-1]["document_id"])
+            if has_more
+            else None
+        ),
         "has_more": has_more,
     })
 
@@ -207,10 +223,11 @@ async def delete_document(
         )
 
     # Member Service에서 현재 조직·단지 권한 확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     # DB 문서 범위 및 Grant 확인 후 비활성화
@@ -256,10 +273,11 @@ async def revoke_document_grant(
         )
 
     # Member Service에서 조직·단지 권한 재확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     revoked = await run_in_threadpool(
@@ -303,10 +321,11 @@ async def update_document_visibility(
         )
 
     # Member Service에서 조직·단지 권한 확인
-    scope = await authorize_document_access(
+    scope = await authorize_document_management(
         user=user,
         complex_id=complex_id,
         access_token=access_token,
+        permission_code="AI_DOCUMENT_WRITE",
     )
 
     updated = await run_in_threadpool(

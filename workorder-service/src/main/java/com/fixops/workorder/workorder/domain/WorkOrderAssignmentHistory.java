@@ -38,10 +38,22 @@ public class WorkOrderAssignmentHistory {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "actor_role", length = 20)
+    private String actorRole;
+
     public WorkOrderAssignmentHistory(Long workOrderId, Long fromTechnicianId, Long toTechnicianId, Long changedBy) {
         this.workOrderId = workOrderId;
         this.fromTechnicianId = fromTechnicianId;
         this.toTechnicianId = toTechnicianId;
         this.changedBy = changedBy;
+    }
+    public WorkOrderAssignmentHistory(Long workOrderId, Long fromTechnicianId, Long toTechnicianId, Long changedBy, String actorRole) {
+        this(workOrderId,fromTechnicianId,toTechnicianId,changedBy);
+        this.actorRole=java.util.Objects.requireNonNull(actorRole);
+    }
+    @PrePersist
+    private void requireActorRoleOnInsert() {
+        if (!"ADMIN".equals(actorRole) && !"TECHNICIAN".equals(actorRole) && !"USER".equals(actorRole))
+            throw new IllegalStateException("New work order history requires a valid actor role");
     }
 }

@@ -1,12 +1,221 @@
-"""대화 이력에 포함된 RAG 문서의 현재 접근권한 검증"""
+"""대화 이력에 포함된 RAG 문서 및 MCP 업무 데이터의 현재 접근권한 검증"""
+
+from dataclasses import dataclass
 
 import psycopg
 from pydantic import ValidationError
+
+from app.integrations.workorder_authorization import MAX_BATCH, MAX_ID
 from app.schemas.mcp_source import McpSource
 
+
+# 실제 문서 ID와 구분되는 내부 접근 권한 식별자
 _DOCUMENT_LISTING_ADMIN = -1
 _MCP_STAFF = -2
 _DOCUMENT_LISTING_STAFF = -3
+_INVENTORY_READ = -4
+_ASSET_READ = -5
+
+# MCP 업무별 접근 권한 식별자
+_BUSINESS_MARKERS = {
+    "inventory_read": _INVENTORY_READ,
+    "asset_read": _ASSET_READ,
+}
+
+# MCP Source의 원본 Service별 접근 권한 식별자
+_MCP_SERVICE_MARKERS = {
+    "inventory": _INVENTORY_READ,
+    "asset": _ASSET_READ,
+}
+
+# WorkOrder 및 Booking의 내부 접근 권한 의존성 유형
+_WORKORDER_KINDS = (
+    "workorder_read",
+    "workorder_item_read",
+    "workorder_my_read",
+    "booking_availability_read",
+)
+
+MAX_WORKORDER_DEPENDENCY_IDS = 1000
+MAX_WORKORDER_MARKERS = 1000
+
+
+@dataclass(frozen=True)
+class WorkOrderDependencies:
+    admin_read: bool
+    batches: tuple[tuple[int, ...], ...]
+    my_read: bool = False
+    booking_batches: tuple[tuple[int, ...], ...] = ()
+
+
+def parse_workorder_marker(source: object) -> WorkOrderDependencies:
+    """Parse exactly one private marker; malformed dependencies must never grant access."""
+    if not isinstance(source, dict):
+        raise ValueError("Invalid WorkOrder marker")
+    kind = source.get("kind")
+    if kind == "workorder_read" and set(source) == {"kind"}:
+        return WorkOrderDependencies(True, ())
+    if kind == "workorder_my_read" and set(source) == {"kind"}:
+        return WorkOrderDependencies(False, (), True)
+    if kind not in ("workorder_item_read", "booking_availability_read") or set(source) != {"kind", "work_order_ids"}:
+        raise ValueError("Invalid WorkOrder marker")
+    ids = source["work_order_ids"]
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_BATCH
+            or any(type(i) is not int or not 0 < i <= MAX_ID for i in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Invalid WorkOrder marker")
+    if kind == "booking_availability_read":
+        return WorkOrderDependencies(False, (), booking_batches=(tuple(ids),))
+    return WorkOrderDependencies(False, (tuple(ids),))
+
+
+def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
+    """Deduplicate across markers in first-seen order, with bounded batches.
+
+    Scope and current grants are NOT inferred from markers. Callers must use
+    the verified conversation scope and authorize every dependency separately.
+    An invalid marker or exceeded limit aborts collection; never truncate.
+    """
+    if not isinstance(sources, list):
+        raise ValueError("Invalid sources")
+    admin_read = False
+    my_read = False
+    ids: dict[int, None] = {}
+    booking_ids: dict[int, None] = {}
+    marker_count = 0
+    for source in sources:
+        if not isinstance(source, dict):
+            raise ValueError("Invalid source")
+        kind = source.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            raise ValueError("Invalid source kind")
+        if kind not in _WORKORDER_KINDS:
+            continue
+        marker_count += 1
+        if marker_count > MAX_WORKORDER_MARKERS:
+            raise ValueError("Too many WorkOrder markers")
+        dependency = parse_workorder_marker(source)
+        admin_read |= dependency.admin_read
+        my_read |= dependency.my_read
+        for batch in dependency.booking_batches:
+            for item in batch:
+                booking_ids[item] = None
+                if len(booking_ids) > MAX_WORKORDER_DEPENDENCY_IDS:
+                    raise ValueError("Too many booking dependencies")
+        for batch in dependency.batches:
+            for item in batch:
+                ids[item] = None
+                if len(ids) > MAX_WORKORDER_DEPENDENCY_IDS:
+                    raise ValueError("Too many WorkOrder dependencies")
+    ordered = tuple(ids)
+    return WorkOrderDependencies(admin_read, tuple(
+        ordered[i:i + MAX_BATCH] for i in range(0, len(ordered), MAX_BATCH)
+    ), my_read, tuple(tuple(booking_ids)[i:i + MAX_BATCH]
+                      for i in range(0, len(booking_ids), MAX_BATCH)))
+
+
+
+@dataclass(frozen=True)
+class WorkOrderAccess:
+    """Request-local decisions only; never persisted or shared across scopes."""
+    admin_read: bool = False
+    item_ids: frozenset[int] = frozenset()
+    my_read: bool = False
+    booking_ids: frozenset[int] = frozenset()
+
+
+async def resolve_workorder_access(user, complex_id, access_token, sources) -> WorkOrderAccess:
+    """Resolve exact dependencies. A denied batch grants none of its IDs.
+
+    No singleton retry or fallback: the downstream endpoint is all-or-nothing.
+    Authentication and availability failures abort the whole resolution.
+    """
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_workorder_admin_read, authorize_workorder_my_read
+    from app.integrations.workorder_authorization import authorize_workorder_items
+    from app.integrations.booking_authorization import authorize_booking_availability
+
+    try:
+        deps = collect_workorder_dependencies(sources)
+    except ValueError:
+        return WorkOrderAccess()
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return WorkOrderAccess()
+    if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
+        return WorkOrderAccess()
+
+    admin_read = False
+    if deps.admin_read and user.role == "ADMIN":
+        try:
+            await authorize_workorder_admin_read(
+                user=user, complex_id=complex_id, access_token=access_token,
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            admin_read = True
+
+    my_read = False
+    if deps.my_read and user.role == "TECHNICIAN":
+        try:
+            await authorize_workorder_my_read(user=user, complex_id=complex_id, access_token=access_token)
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            my_read = True
+
+    allowed = set()
+    for batch in deps.batches:
+        try:
+            await authorize_workorder_items(
+                user=user, complex_id=complex_id, access_token=access_token,
+                work_order_ids=list(batch),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            allowed.update(batch)
+    booking_allowed = set()
+    for batch in deps.booking_batches:
+        try:
+            await authorize_booking_availability(
+                user=user, complex_id=complex_id, access_token=access_token,
+                work_order_ids=list(batch),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            booking_allowed.update(batch)
+    return WorkOrderAccess(admin_read, frozenset(allowed), my_read, frozenset(booking_allowed))
+
+
+def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = None) -> bool:
+    """All dependencies must be covered by independent live decisions."""
+    try:
+        deps = collect_workorder_dependencies(sources)
+    except ValueError:
+        return False
+    if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
+        return True
+    if decision is None:
+        return False
+    return ((not deps.admin_read or decision.admin_read is True)
+            and (not deps.my_read or decision.my_read is True)
+            and all(item in decision.item_ids for batch in deps.batches for item in batch)
+            and all(item in decision.booking_ids for batch in deps.booking_batches for item in batch))
+
+
+async def require_workorder_sources(user, complex_id, access_token, sources) -> None:
+    """Strict live recheck for a single result or inherited dependency set."""
+    from fastapi import HTTPException
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    if not workorder_sources_accessible(sources, decision):
+        raise HTTPException(403, "WorkOrder access denied")
+
 
 REVOKED_MESSAGE = (
     "이 답변에 사용된 정보의 접근권한이 "
@@ -19,34 +228,96 @@ def _valid_dependencies(source: dict) -> bool:
     ids = source.get("ids")
 
     return (
-        isinstance(ids, list)
+        set(source) == {"kind", "ids"}
+        and isinstance(ids, list)
         and bool(ids)
         and all(
             type(i) is int
             and (
-                i > 0 or i in (-1, -2, -3)
+                i > 0
+                or i in (
+                    _DOCUMENT_LISTING_ADMIN,
+                    _MCP_STAFF,
+                    _DOCUMENT_LISTING_STAFF,
+                    _INVENTORY_READ,
+                    _ASSET_READ,
+                )
             ) for i in ids
         )
     )
 
 
 def inherited_access_dependencies(sources: list[dict]) -> list[dict]:
-    """ACL 검증이 완료된 Source에서 문서 접근 권한 의존성을 추출하고 내부 관리 형식으로 변환"""
+    """ACL 검증이 완료된 Source에서 문서 및 업무별 접근 권한 의존성을 추출"""
 
-    ids = referenced_document_ids([{"role": "assistant", "sources": sources}])
-    if not message_is_accessible({"role": "assistant", "sources": sources}, ids):
+    message = {
+        "role": "assistant",
+        "sources": sources,
+    }
+
+    ids = referenced_document_ids([message])
+
+    # Source 형식 및 권한 의존성의 정합성 검증
+    if (
+        _MCP_STAFF in ids
+        or not message_is_accessible(
+            message,
+            ids,
+            pending_workorder=True,
+        )
+    ):
         raise ValueError("Invalid inherited access dependencies")
 
-    return [
-        {
-            "kind": "access_dependencies",
-            "ids": sorted(ids)
-        }
-    ] if ids else []
+    workorder = collect_workorder_dependencies(sources)
+
+    # 문서 접근 권한 의존성과 업무별 접근 권한 의존성을 분리
+    document_ids = ids - set(_BUSINESS_MARKERS.values())
+    dependencies = []
+
+    if document_ids:
+        dependencies.append(
+            {
+                "kind": "access_dependencies",
+                "ids": sorted(document_ids),
+            }
+        )
+
+    # Inventory 및 Asset 접근 권한 의존성 유지
+    for kind, marker in _BUSINESS_MARKERS.items():
+        if marker in ids:
+            dependencies.append({"kind": kind})
+
+    # WorkOrder 전체 조회 권한 의존성 유지
+    if workorder.admin_read:
+        dependencies.append({"kind": "workorder_read"})
+
+    # 담당 WorkOrder 조회 권한 의존성 유지
+    if workorder.my_read:
+        dependencies.append({"kind": "workorder_my_read"})
+
+    # 개별 WorkOrder 조회 권한 의존성 유지
+    for batch in workorder.batches:
+        dependencies.append(
+            {
+                "kind": "workorder_item_read",
+                "work_order_ids": list(batch),
+            }
+        )
+
+    # Booking 조회 권한 의존성 유지
+    for batch in workorder.booking_batches:
+        dependencies.append(
+            {
+                "kind": "booking_availability_read",
+                "work_order_ids": list(batch),
+            }
+        )
+
+    return dependencies
 
 
 def referenced_document_ids(messages: list[dict]) -> set[int]:
-    """과거 AI 답변에서 참조한 문서 ID 수집"""
+    """과거 AI 답변에서 참조한 문서 ID 및 업무별 접근 권한 의존성 수집"""
     ids: set[int] = set()
 
     for message in messages:
@@ -63,17 +334,41 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if not isinstance(source, dict):
                 continue
 
-            if source.get("kind") == "access_dependencies":
+            kind = source.get("kind")
+
+            # 잘못된 Source 유형은 수집 대상에서 제외
+            if kind is not None and not isinstance(kind, str):
+                continue
+
+            # WorkOrder ID는 문서 ID와 별도로 관리
+            if kind in _WORKORDER_KINDS:
+                continue
+
+            # 이전 대화에서 상속된 접근 권한 의존성 수집
+            if kind == "access_dependencies":
 
                 if _valid_dependencies(source):
                     ids.update(source["ids"])
 
                 continue
 
-            if source.get("kind") == "mcp":
-                ids.add(_MCP_STAFF)
+            # 기존 MCP Source의 원본 Service별 접근 권한 의존성 수집
+            if kind == "mcp":
+                try:
+                    mcp_source = McpSource.model_validate(source)
+                except ValidationError:
+                    continue
+
+                ids.add(
+                    _MCP_SERVICE_MARKERS[mcp_source.source_service]
+                )
                 continue
 
+            # 업무별 접근 권한 의존성 수집
+            if kind in _BUSINESS_MARKERS:
+                ids.add(_BUSINESS_MARKERS[kind])
+                continue
+            
             if source.get("kind") == "document_listing":
 
                 ids.add(
@@ -103,27 +398,35 @@ def get_allowed_document_ids(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
 ) -> set[int]:
     """현재 조직·단지와 공개 범위 및 Grant 검증"""
 
     if role not in ("ADMIN", "TECHNICIAN", "USER"):
         raise ValueError("Invalid document access role")
 
+    capabilities = set()
+
+    # 현재 Inventory 및 Asset 접근 권한을 독립적으로 적용
+    if inventory_allowed and _INVENTORY_READ in document_ids:
+        capabilities.add(_INVENTORY_READ)
+
+    if asset_allowed and _ASSET_READ in document_ids:
+        capabilities.add(_ASSET_READ)
+
+    # 문서 접근 권한이 없는 경우 업무별 접근 권한만 반환
     if role == "USER" or not document_ids:
-        return set()
+        return capabilities
 
-    capabilities = (
-        {_DOCUMENT_LISTING_ADMIN}
-        if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
-        else set()
-    )
+    # ADMIN의 문서 목록 조회 권한
+    if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids:
+        capabilities.add(_DOCUMENT_LISTING_ADMIN)
 
-    if role in ("ADMIN", "TECHNICIAN") and _MCP_STAFF in document_ids:
-        capabilities.add(_MCP_STAFF)
-
+    # 기존 TECHNICIAN 문서 목록 조회 권한 유지
     if role in ("ADMIN", "TECHNICIAN") and _DOCUMENT_LISTING_STAFF in document_ids:
         capabilities.add(_DOCUMENT_LISTING_STAFF)
-
+    
     document_ids = {i for i in document_ids if i > 0}
     if not document_ids:
         return capabilities
@@ -165,8 +468,11 @@ def get_allowed_document_ids(
 def message_is_accessible(
     message: dict,
     allowed_ids: set[int],
+    *,
+    workorder_access: WorkOrderAccess | None = None,
+    pending_workorder: bool = False,
 ) -> bool:
-    """출처 형식과 문서 접근권한을 모두 확인"""
+    """Source 형식과 문서 및 업무별 접근 권한을 검증"""
 
     if message["role"] != "assistant":
         return True
@@ -185,20 +491,68 @@ def message_is_accessible(
         if not isinstance(source, dict):
             return False
 
-        if source.get("kind") == "access_dependencies":
+        kind = source.get("kind")
 
-            if not _valid_dependencies(source) or not set(source["ids"]).issubset(allowed_ids):
+        # 비정상 Source 유형은 접근 제한
+        if kind is not None and not isinstance(kind, str):
+            return False
+
+        # 이전 대화에서 상속된 접근 권한 의존성 검증
+        if kind == "access_dependencies":
+
+            if not _valid_dependencies(source):
+                return False
+
+            dependencies = set(source["ids"])
+
+            # 업무 유형을 구분할 수 없는 기존 MCP 의존성은 접근 제한
+            if _MCP_STAFF in dependencies:
+                return False
+
+            if not dependencies.issubset(allowed_ids):
                 return False
 
             continue
 
-        if source.get("kind") == "mcp":
-            if _MCP_STAFF not in allowed_ids:
+        # 기존 MCP Source 형식 및 업무별 접근 권한 검증
+        if kind == "mcp":
+            try:
+                mcp_source = McpSource.model_validate(source)
+            except ValidationError:
                 return False
 
+            marker = _MCP_SERVICE_MARKERS[mcp_source.source_service]
+
+            if marker not in allowed_ids:
+                return False
+
+            continue
+
+        # WorkOrder 및 Booking 접근 권한 의존성 검증
+        if kind in _WORKORDER_KINDS:
             try:
-                McpSource.model_validate(source)
-            except ValidationError:
+                collect_workorder_dependencies(sources)
+            except ValueError:
+                return False
+
+            if (
+                not pending_workorder
+                and not workorder_sources_accessible(
+                    sources,
+                    workorder_access,
+                )
+            ):
+                return False
+
+            continue
+
+        # Inventory 및 Asset 접근 권한 의존성 검증
+        if kind in _BUSINESS_MARKERS:
+
+            if (
+                source != {"kind": kind}
+                or _BUSINESS_MARKERS[kind] not in allowed_ids
+            ):
                 return False
 
             continue
@@ -239,6 +593,8 @@ def message_is_accessible(
 def filter_history_messages(
     messages: list[dict],
     allowed_ids: set[int],
+    *,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     """권한이 없는 AI 답변과 대응되는 사용자 질문 제외"""
 
@@ -256,6 +612,7 @@ def filter_history_messages(
             if message_is_accessible(
                 assistant_message,
                 allowed_ids,
+                pending_workorder=pending_workorder,
             ):
                 filtered.extend([user_message, assistant_message])
             index += 2
@@ -265,9 +622,41 @@ def filter_history_messages(
     return filtered
 
 
+async def filter_workorder_history(messages, *, user, complex_id, access_token):
+    """Authorize DB-filtered candidate pairs outside the DB connection.
+
+    Preserve private dependencies for inheritance; never expose unverified pairs.
+    """
+    sources = []
+    for message in messages:
+        if message["role"] == "assistant":
+            sources.extend(message.get("sources", []))
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    filtered = []
+    index = 0
+    while index + 1 < len(messages):
+        first, second = messages[index:index + 2]
+        if first["role"] == "user" and second["role"] == "assistant":
+            if workorder_sources_accessible(second.get("sources", []), decision):
+                filtered.extend((first, second))
+            index += 2
+        else:
+            index += 1
+    return filtered
+
+
+def has_workorder_dependency(sources):
+    return isinstance(sources, list) and any(
+        isinstance(source, dict) and source.get("kind") in _WORKORDER_KINDS
+        for source in sources
+    )
+
+
 def mask_inaccessible_messages(
     messages: list[dict],
     allowed_ids: set[int],
+    *,
+    workorder_access: WorkOrderAccess | None = None,
 ) -> list[dict]:
     """대화 조회 시 접근권한이 없는 답변 마스킹"""
 
@@ -276,16 +665,22 @@ def mask_inaccessible_messages(
     for message in messages:
         item = dict(message)
 
-        if not message_is_accessible(item, allowed_ids):
+        if not message_is_accessible(item, allowed_ids, workorder_access=workorder_access):
             item["content"] = REVOKED_MESSAGE
             item["sources"] = []
 
         else:
+            # 내부 접근 권한 의존성은 외부 응답의 Source에서 제외
             item["sources"] = [
                 source
                 for source in item.get("sources", [])
-                if source.get("kind") not in ("document_listing", "access_dependencies")
-            ]
+                if source.get("kind") not in (
+                    "document_listing",
+                    "access_dependencies",
+                    *_BUSINESS_MARKERS,
+                    *_WORKORDER_KINDS,
+                )
+            ] if item["role"] == "assistant" else []
 
         result.append(item)
 
@@ -300,8 +695,11 @@ def mask_cached_response(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
+    workorder_access: WorkOrderAccess | None = None,
 ) -> dict:
-    """이미 저장된 멱등성 응답에도 현재 문서 권한 적용"""
+    """저장된 멱등성 응답에 현재 문서 및 업무별 접근 권한 적용"""
 
     result = dict(response)
     assistant = result.get("assistant_message")
@@ -318,12 +716,156 @@ def mask_cached_response(
         organization_id=organization_id,
         complex_id=complex_id,
         role=role,
+        inventory_allowed=inventory_allowed,
+        asset_allowed=asset_allowed,
     )
 
     masked = mask_inaccessible_messages(
         [assistant],
         allowed_ids,
+        workorder_access=workorder_access,
     )
 
     result["assistant_message"] = masked[0]
     return result
+
+
+async def effective_document_role(user, complex_id, access_token):
+    """A denied document grant masks RAG history without denying ordinary chat."""
+    if user.role != "ADMIN":
+        return user.role
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_document_management
+    try:
+        await authorize_document_management(user=user, complex_id=complex_id,
+            access_token=access_token, permission_code="AI_DOCUMENT_READ")
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return "USER"
+        raise
+    return "ADMIN"
+
+
+async def require_document_sources(user, complex_id, access_token, sources):
+    """문서 기반 응답의 저장 및 반환 전 현재 문서 조회 권한을 재검증"""
+
+    if user.role != "ADMIN":
+        return
+
+    ids = referenced_document_ids(
+        [{"role": "assistant", "sources": sources}]
+    )
+
+    # 문서와 관계없는 업무별 접근 권한 의존성은 제외
+    if not any(
+        i > 0 or i in (
+            _DOCUMENT_LISTING_ADMIN,
+            _DOCUMENT_LISTING_STAFF,
+        )
+        for i in ids
+    ):
+        return
+
+    from app.api.dependencies.authorization import authorize_document_management
+
+    await authorize_document_management(
+        user=user,
+        complex_id=complex_id,
+        access_token=access_token,
+        permission_code="AI_DOCUMENT_READ",
+    )
+
+
+async def require_inventory_sources(user, complex_id, access_token, sources):
+    """Inventory 기반 응답의 저장 및 반환 전 현재 조회 권한을 재검증"""
+
+    if has_inventory_dependency(sources):
+        from app.api.dependencies.authorization import authorize_inventory_read
+
+        await authorize_inventory_read(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
+
+async def effective_inventory_access(user, complex_id, access_token):
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return False
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_inventory_read
+    try:
+        await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return False
+        raise
+    return True
+
+
+def has_inventory_dependency(sources):
+    """Source에 Inventory 접근 권한 의존성이 포함되어 있는지 확인"""
+
+    return _INVENTORY_READ in referenced_document_ids(
+        [{"role": "assistant", "sources": sources}]
+    )
+
+
+async def effective_cached_inventory_access(user, complex_id, access_token, response):
+    assistant = response.get("assistant_message")
+    if not isinstance(assistant, dict) or not has_inventory_dependency(assistant.get("sources")):
+        return False
+    return await effective_inventory_access(user, complex_id, access_token)
+
+
+def has_asset_dependency(sources):
+    """Source에 Asset 접근 권한 의존성이 포함되어 있는지 확인"""
+
+    return _ASSET_READ in referenced_document_ids(
+        [{"role": "assistant", "sources": sources}]
+    )
+
+
+async def require_asset_sources(user, complex_id, access_token, sources):
+    """Asset 기반 응답의 저장 및 반환 전 현재 조회 권한을 재검증"""
+
+    if has_asset_dependency(sources):
+        from app.api.dependencies.authorization import authorize_asset_read
+
+        await authorize_asset_read(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
+
+async def effective_asset_access(user, complex_id, access_token):
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return False
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_asset_read
+    try:
+        await authorize_asset_read(user=user, complex_id=complex_id, access_token=access_token)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return False
+        raise
+    return True
+
+
+async def effective_cached_asset_access(user, complex_id, access_token, response):
+    """저장된 멱등성 응답에 포함된 Asset의 현재 접근 권한을 확인"""
+
+    assistant = response.get("assistant_message")
+
+    if (
+        not isinstance(assistant, dict)
+        or not has_asset_dependency(assistant.get("sources"))
+    ):
+        return False
+
+    return await effective_asset_access(
+        user,
+        complex_id,
+        access_token,
+    )

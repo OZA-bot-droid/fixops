@@ -1,0 +1,3 @@
+# Phase 6.7.5f-6-5d-2d-3a
+
+Technician list scope uses live Member membership check, matching Java /my requireTechnician. Exact identity, role, organization/complex, account type and membership decision required. Independent workorder_my_read marker is mandatory for every technician list including empty result; item IDs additionally checked when present. Central dependency parser/resolver and private marker filtering extend history, summary, HTTP, replay and SSE existing gates. No new Java operation or MCP registration. Empty results describe query-time state, not current assignments. Existing CI tests extended; no local integration tests. Registration remains blocked pending CI and actual Member response contract verification.

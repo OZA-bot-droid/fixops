@@ -12,14 +12,33 @@ from app.agent.service import run_chat
 from app.agent.tools.asset_tools import create_asset_tools
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
-from app.api.dependencies.authorization import authorize_document_access
+
+from app.api.dependencies.authorization import (
+    authorize_household_chat,
+    authorize_admin_permission,
+    authorize_document_access,
+)
+
 from app.conversations.access import (
     filter_history_messages,
     inherited_access_dependencies,
+    effective_document_role,
+    require_document_sources,
+    require_inventory_sources,
+    effective_inventory_access,
+    effective_cached_inventory_access,
+    effective_asset_access,
+    effective_cached_asset_access,
+    require_asset_sources,
     get_allowed_document_ids,
     mask_cached_response,
     message_is_accessible,
     referenced_document_ids,
+    filter_workorder_history,
+    require_workorder_sources,
+    has_workorder_dependency,
+    resolve_workorder_access,
+    workorder_sources_accessible,
 )
 from app.conversations.history import (
     allocate_history_budget,
@@ -74,6 +93,7 @@ async def _claim_request_safely(**kwargs):
                         release_request,
                         member_id=kwargs["member_id"],
                         organization_id=kwargs["organization_id"],
+                        occupancy_version=kwargs.get("occupancy_version", 0),
                         operation=kwargs["operation"],
                         request_key=kwargs["request_key"],
                         owner_token=owner_token,
@@ -84,8 +104,39 @@ async def _claim_request_safely(**kwargs):
                     "Failed to clean up cancelled idempotency claim: error_type=%s",
                     type(log_error).__name__
                 )
-
         raise
+
+
+async def _recheck_chat_permission(user, complex_id, access_token):
+    """사용자의 계정 유형 및 Role에 따른 현재 AI 채팅 접근 권한을 재검증"""
+
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
+    elif user.role == "ADMIN":
+        await authorize_admin_permission(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+            permission_code="AI_CHAT",
+        )
+
+    elif user.role == "TECHNICIAN":
+        await authorize_document_access(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
+    elif user.role != "USER":
+        raise HTTPException(
+            status_code=403,
+            detail="Chat access denied",
+        )
 
 
 async def _maintain_request_lease(**identity) -> None:
@@ -124,7 +175,11 @@ def _load_conversation_context(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     role: str,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> tuple[dict | None, list[dict]]:
     """대화방의 소유권을 확인하고 현재 ACL을 적용한 최근 대화 이력을 반환"""
 
@@ -136,6 +191,7 @@ def _load_conversation_context(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
         )
 
         if conversation is None:
@@ -160,19 +216,21 @@ def _load_conversation_context(
             organization_id=organization_id,
             complex_id=conversation["complex_id"],
             role=role,
+            inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
         )
 
         # 현재 접근 권한을 충족하지 않는 대화 쌍 제외
         safe_messages = filter_history_messages(
             messages,
             allowed_ids,
+            pending_workorder=pending_workorder,
         )
 
         return conversation, safe_messages
 
 
 def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
-    """첫 번째 답변 Token을 전달하기 전에 Source 접근 권한을 재검증하는 Callback 생성"""
+    """현재 채팅 및 Source 접근 권한을 검증하는 Streaming Callback 생성"""
 
     if on_event is None:
         return None
@@ -181,24 +239,58 @@ def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
     checked = False
 
     async def forward(name, data):
-        """첫 번째 delta Event의 Source 접근 권한을 검증하고 원본 Callback으로 전달"""
+        """첫 번째 delta Event의 접근 권한을 검증하고 원본 Callback으로 전달"""
 
         nonlocal checked
 
         if name == "delta" and not checked:
-            if sources:
+            await _recheck_chat_permission(
+                user,
+                complex_id,
+                access_token,
+            )
 
-                # 현재 사용자의 업무 접근 권한 재검증
-                await authorize_document_access(
-                    user=user,
-                    complex_id=complex_id,
-                    access_token=access_token,
+            if sources:
+                await require_document_sources(
+                    user,
+                    complex_id,
+                    access_token,
+                    sources,
+                )
+
+                inventory_allowed = await effective_inventory_access(
+                    user,
+                    complex_id,
+                    access_token,
+                )
+
+                asset_allowed = await effective_asset_access(
+                    user,
+                    complex_id,
+                    access_token,
+                )
+
+                decision = await resolve_workorder_access(
+                    user,
+                    complex_id,
+                    access_token,
+                    sources,
+                )
+
+                document_role = await effective_document_role(
+                    user,
+                    complex_id,
+                    access_token,
                 )
 
                 def verify_sources():
                     """현재 ACL을 기준으로 답변 Source의 접근 가능 여부를 검증"""
 
-                    candidate = {"role": "assistant", "sources": sources}
+                    candidate = {
+                        "role": "assistant",
+                        "sources": sources,
+                    }
+
                     ids = referenced_document_ids([candidate])
 
                     with connect_database() as connection:
@@ -208,14 +300,23 @@ def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
                             member_id=user.member_id,
                             organization_id=user.organization_id,
                             complex_id=complex_id,
-                            role=user.role,
+                            role=document_role,
+                            inventory_allowed=inventory_allowed,
+                            asset_allowed=asset_allowed,
                         )
 
-                    return message_is_accessible(candidate, allowed)
+                    return message_is_accessible(
+                        candidate,
+                        allowed,
+                        workorder_access=decision,
+                    )
 
                 # 접근 권한이 변경된 경우 답변 Streaming 중단
                 if not await run_in_threadpool(verify_sources):
-                    raise HTTPException(403, "Answer source access changed")
+                    raise HTTPException(
+                        403,
+                        "Answer source access changed",
+                    )
 
             checked = True
 
@@ -231,6 +332,7 @@ def _save_conversation_messages(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     message: str,
     answer: str,
     sources: list[dict],
@@ -246,6 +348,7 @@ def _save_conversation_messages(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             message=message,
             answer=answer,
             sources=sources,
@@ -264,6 +367,7 @@ async def send_conversation_message(
     access_token: str,
     request_key: UUID,
     on_event=None,
+    on_document_sources=None,
 ) -> dict:
     """기존 대화의 접근 권한과 멱등성을 검증하고 Agent 실행 결과를 저장 및 반환"""
 
@@ -273,6 +377,7 @@ async def send_conversation_message(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
         role=user.role,
     )
 
@@ -281,6 +386,65 @@ async def send_conversation_message(
             status_code=404,
             detail="Conversation not found",
         )
+
+    # 현재 AI 채팅 접근 권한 재검증
+    await _recheck_chat_permission(
+        user,
+        conversation["complex_id"],
+        access_token,
+    )
+
+    # 문서 및 업무별 접근 권한 조회
+    document_role = await effective_document_role(
+        user,
+        conversation["complex_id"],
+        access_token,
+    )
+
+    inventory_allowed = await effective_inventory_access(
+        user,
+        conversation["complex_id"],
+        access_token,
+    )
+
+    asset_allowed = await effective_asset_access(
+        user,
+        conversation["complex_id"],
+        access_token,
+    )
+
+    # 현재 접근 권한을 적용하여 대화방 및 최근 대화 이력 재조회
+    checked_conversation, previous_messages = await run_in_threadpool(
+        _load_conversation_context,
+        conversation_id=conversation_id,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        **user.occupancy_scope(),
+        role=document_role,
+        inventory_allowed=inventory_allowed,
+        asset_allowed=asset_allowed,
+        pending_workorder=True,
+    )
+
+    # 권한 검증 과정에서 대화방의 접근 범위가 변경되었는지 확인
+    if (
+        checked_conversation is None
+        or checked_conversation["complex_id"] != conversation["complex_id"]
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Conversation scope changed",
+        )
+
+    conversation = checked_conversation
+
+    # DB Connection 반환 이후 WorkOrder 접근 권한 검증
+    previous_messages = await filter_workorder_history(
+        previous_messages,
+        user=user,
+        complex_id=conversation["complex_id"],
+        access_token=access_token,
+    )
 
     # 2. 멱등성 검증에 사용할 요청 Payload Hash 생성
     payload_hash = request_hash(
@@ -296,6 +460,7 @@ async def send_conversation_message(
         owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             operation="MESSAGE",
             request_key=request_key,
             payload_hash=payload_hash,
@@ -316,6 +481,11 @@ async def send_conversation_message(
 
     # 이미 완료된 요청은 Agent를 실행하지 않고 저장된 결과 재사용
     if previous_result is not None:
+        cached_role = await effective_document_role(user, conversation["complex_id"], access_token)
+        cached_inventory = await effective_cached_inventory_access(user, conversation["complex_id"], access_token, previous_result)
+        cached_asset = await effective_cached_asset_access(user, conversation["complex_id"], access_token, previous_result)
+        cached_sources = previous_result.get("assistant_message", {}).get("sources", [])
+        cached_workorder = await resolve_workorder_access(user, conversation["complex_id"], access_token, cached_sources)
         def sanitize_cached():
             """저장된 멱등성 응답에 현재 ACL을 적용하여 반환"""
             with connect_database() as connection:
@@ -325,10 +495,27 @@ async def send_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=conversation["complex_id"],
-                    role=user.role,
+                    role=cached_role,
+                    inventory_allowed=cached_inventory, asset_allowed=cached_asset,
+                    workorder_access=cached_workorder,
                 )
 
-        return await run_in_threadpool(sanitize_cached)
+        result = await run_in_threadpool(sanitize_cached)
+        if cached_asset and not await effective_asset_access(user, conversation["complex_id"], access_token):
+            cached_asset = False
+            result = await run_in_threadpool(sanitize_cached)
+        if cached_inventory and not await effective_inventory_access(user, conversation["complex_id"], access_token):
+            cached_inventory = False
+            result = await run_in_threadpool(sanitize_cached)
+        if cached_role == "ADMIN":
+            await require_document_sources(user, conversation["complex_id"], access_token, previous_result.get("assistant_message", {}).get("sources", []))
+        await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        if has_workorder_dependency(cached_sources):
+            cached_workorder = await resolve_workorder_access(user, conversation["complex_id"], access_token, cached_sources)
+            result = await run_in_threadpool(sanitize_cached)
+        if on_document_sources is not None:
+            on_document_sources(cached_sources)
+        return result
 
     if owner_token is None:
         raise HTTPException(
@@ -340,6 +527,7 @@ async def send_conversation_message(
     lease_task = asyncio.create_task(_maintain_request_lease(
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
         operation="MESSAGE",
         request_key=request_key,
         owner_token=owner_token,
@@ -371,9 +559,69 @@ async def send_conversation_message(
             member_id=user.member_id,
             organization_id=user.organization_id,
             complex_id=conversation["complex_id"],
-            role=user.role,
+            **user.occupancy_scope(),
+            role=document_role,
             before_sequence=before_sequence,
+            inventory_allowed=inventory_allowed,
+            asset_allowed=asset_allowed,
         )
+
+        async def summary_workorder_check(sources):
+            """증분 요약에 포함된 업무별 접근 권한을 현재 권한으로 재검증"""
+
+            try:
+                await _recheck_chat_permission(
+                    user,
+                    conversation["complex_id"],
+                    access_token,
+                )
+
+                await require_document_sources(
+                    user,
+                    conversation["complex_id"],
+                    access_token,
+                    sources,
+                )
+
+                await require_inventory_sources(
+                    user,
+                    conversation["complex_id"],
+                    access_token,
+                    sources,
+                )
+
+                await require_asset_sources(
+                    user,
+                    conversation["complex_id"],
+                    access_token,
+                    sources,
+                )
+
+            except HTTPException as exc:
+                if exc.status_code == 403:
+                    return False
+
+                raise
+
+            decision = await resolve_workorder_access(
+                user,
+                conversation["complex_id"],
+                access_token,
+                sources,
+            )
+
+            return workorder_sources_accessible(
+                sources,
+                decision,
+            )
+
+        def check_summary_from_worker(sources):
+            """Thread Pool에서 비동기 접근 권한 검증을 실행"""
+
+            return anyio.from_thread.run(
+                summary_workorder_check,
+                sources,
+            )
 
         # 저장된 증분 요약 조회 또는 갱신
         if reserved_summary > 0:
@@ -383,6 +631,7 @@ async def send_conversation_message(
                     **scope,
                     token_budget=reserved_summary,
                     model_name=settings.openai_model,
+                    workorder_check=check_summary_from_worker,
                 )
 
             except Exception as exc:
@@ -399,6 +648,15 @@ async def send_conversation_message(
                     **scope,
                     query=body.message,
                     after_sequence=0,
+                    pending_workorder=True,
+                )
+
+                # 과거 대화에 포함된 WorkOrder 접근 권한 검증
+                older_messages = await filter_workorder_history(
+                    older_messages,
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
                 )
 
                 older_history = trim_history_by_tokens(
@@ -420,7 +678,19 @@ async def send_conversation_message(
         # 증분 요약을 사용할 수 없는 경우 발췌 요약으로 대체
         if reserved_summary > 0 and not summary_history:
             try:
-                candidates = await run_in_threadpool(_load_summary_history, **scope)
+                candidates = await run_in_threadpool(
+                    _load_summary_history,
+                    **scope,
+                    pending_workorder=True,
+                )
+
+                # 발췌 요약 대상 대화의 WorkOrder 접근 권한 검증
+                candidates = await filter_workorder_history(
+                    candidates,
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                )
 
                 # 검색 이력과 요약 대상 메시지의 중복 방지를 위한 Sequence 수집
                 selected_sequences = {
@@ -517,6 +787,41 @@ async def send_conversation_message(
             conversation["next_message_seq"]
         )
 
+        # Agent 실행 전 상속된 Source 및 현재 AI 채팅 접근 권한 재검증
+        await _recheck_chat_permission(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        await require_document_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_inventory_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_asset_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_workorder_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+        
         # 6. Agent 실행
         # LLM 및 외부 Tool 호출 중에는 DB 연결을 점유하지 않음
         answer = await run_chat(
@@ -556,12 +861,48 @@ async def send_conversation_message(
             ],
         )
 
+        # Agent 실행 과정에서 접근 권한이 변경되었는지 재검증
+        await _recheck_chat_permission(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        await require_document_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_inventory_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_asset_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_workorder_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
         # 7. 메시지 저장 및 멱등성 완료 처리를 하나의 Transaction에서 수행
         user_message, assistant_message = await run_in_threadpool(
             _save_conversation_messages,
             conversation_id=conversation_id,
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             message=body.message,
             answer=answer,
             sources=sources,
@@ -576,15 +917,81 @@ async def send_conversation_message(
             "assistant_message": assistant_message,
         }
 
-        # 최종 응답 반환 직전 Source 접근 권한 재검증
-        return await run_in_threadpool(
+        # 최종 응답 반환 직전 현재 접근 권한 재검증
+        await _recheck_chat_permission(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        await require_document_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_inventory_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        await require_asset_sources(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        # 현재 문서 및 업무별 접근 권한 조회
+        document_role = await effective_document_role(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        inventory_allowed = await effective_inventory_access(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        asset_allowed = await effective_asset_access(
+            user,
+            conversation["complex_id"],
+            access_token,
+        )
+
+        decision = await resolve_workorder_access(
+            user,
+            conversation["complex_id"],
+            access_token,
+            sources,
+        )
+
+        if not workorder_sources_accessible(sources, decision):
+            raise HTTPException(403, "WorkOrder access denied")
+
+        # 최종 응답에 현재 ACL 적용
+        result = await run_in_threadpool(
             _sanitize_response,
             response,
             member_id=user.member_id,
             organization_id=user.organization_id,
             complex_id=conversation["complex_id"],
-            role=user.role,
+            role=document_role,
+            inventory_allowed=inventory_allowed,
+            asset_allowed=asset_allowed,
+            workorder_access=decision,
         )
+
+        # SSE 응답 반환 시 사용할 내부 접근 권한 의존성 전달
+        if on_document_sources is not None:
+            on_document_sources(sources)
+
+        return result
 
     # Agent 실행 실패 또는 취소에 따른 요청 정리
     except (Exception, asyncio.CancelledError) as exc:
@@ -597,6 +1004,7 @@ async def send_conversation_message(
                     release_request,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     operation="MESSAGE",
                     request_key=request_key,
                     owner_token=owner_token,
@@ -637,6 +1045,7 @@ async def start_conversation_message(
     access_token: str,
     request_key: UUID,
     on_event=None,
+    on_document_sources=None,
 ) -> dict:
     """최초 메시지에 대한 멱등성을 검증하고 Agent 실행 후 신규 대화방과 메시지를 저장"""
 
@@ -649,11 +1058,19 @@ async def start_conversation_message(
         top_k=body.top_k,
     )
 
+    # 현재 AI 채팅 접근 권한 검증
+    await _recheck_chat_permission(
+        user,
+        body.complex_id,
+        access_token,
+    )
+
     try:
         # 1. 신규 대화의 중복 생성을 방지하기 위한 요청 선점
         owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             operation="START",
             request_key=request_key,
             payload_hash=payload_hash,
@@ -674,6 +1091,37 @@ async def start_conversation_message(
 
     # 이미 완료된 신규 대화 생성 요청의 결과 재사용
     if previous_result is not None:
+        # 저장된 응답에 포함된 문서 및 업무별 현재 접근 권한 조회
+        cached_role = await effective_document_role(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        cached_inventory = await effective_cached_inventory_access(
+            user,
+            body.complex_id,
+            access_token,
+            previous_result,
+        )
+
+        cached_asset = await effective_cached_asset_access(
+            user,
+            body.complex_id,
+            access_token,
+            previous_result,
+        )
+
+        cached_sources = previous_result.get(
+            "assistant_message", {}
+        ).get("sources", [])
+
+        cached_workorder = await resolve_workorder_access(
+            user,
+            body.complex_id,
+            access_token,
+            cached_sources,
+        )
 
         def sanitize_cached():
             """기존에 저장된 신규 대화 응답에 현재 ACL을 적용하여 반환"""
@@ -684,10 +1132,27 @@ async def start_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=body.complex_id,
-                    role=user.role,
+                    role=cached_role,
+                    inventory_allowed=cached_inventory, asset_allowed=cached_asset,
+                    workorder_access=cached_workorder,
                 )
 
-        return await run_in_threadpool(sanitize_cached)
+        result = await run_in_threadpool(sanitize_cached)
+        if cached_asset and not await effective_asset_access(user, body.complex_id, access_token):
+            cached_asset = False
+            result = await run_in_threadpool(sanitize_cached)
+        if cached_inventory and not await effective_inventory_access(user, body.complex_id, access_token):
+            cached_inventory = False
+            result = await run_in_threadpool(sanitize_cached)
+        if cached_role == "ADMIN":
+            await require_document_sources(user, body.complex_id, access_token, previous_result.get("assistant_message", {}).get("sources", []))
+        await _recheck_chat_permission(user, body.complex_id, access_token)
+        if has_workorder_dependency(cached_sources):
+            cached_workorder = await resolve_workorder_access(user, body.complex_id, access_token, cached_sources)
+            result = await run_in_threadpool(sanitize_cached)
+        if on_document_sources is not None:
+            on_document_sources(cached_sources)
+        return result
 
     if owner_token is None:
         raise HTTPException(
@@ -699,6 +1164,7 @@ async def start_conversation_message(
     lease_task = asyncio.create_task(_maintain_request_lease(
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
         operation="START",
         request_key=request_key,
         owner_token=owner_token,
@@ -750,6 +1216,41 @@ async def start_conversation_message(
             ],
         )
 
+        # Agent 실행 과정에서 접근 권한이 변경되었는지 재검증
+        await _recheck_chat_permission(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        await require_document_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        await require_inventory_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        await require_asset_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        await require_workorder_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
         # 4. 신규 대화방, 메시지 및 멱등성 처리 결과 저장
         def persist():
             """신규 대화방과 메시지 및 멱등성 처리 결과를 하나의 Transaction에서 저장"""
@@ -758,6 +1259,7 @@ async def start_conversation_message(
                     connection,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     complex_id=body.complex_id,
                     message=body.message,
                     answer=answer,
@@ -766,17 +1268,83 @@ async def start_conversation_message(
                     owner_token=owner_token,
                 )
 
-        response =  await run_in_threadpool(persist)
+        response = await run_in_threadpool(persist)
 
-        # 응답 반환 직전 Source 접근 권한 재검증
-        return await run_in_threadpool(
+        # 최종 응답 반환 직전 현재 접근 권한 재검증
+        await _recheck_chat_permission(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        await require_document_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        await require_inventory_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        await require_asset_sources(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        # 현재 문서 및 업무별 접근 권한 조회
+        document_role = await effective_document_role(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        inventory_allowed = await effective_inventory_access(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        asset_allowed = await effective_asset_access(
+            user,
+            body.complex_id,
+            access_token,
+        )
+
+        decision = await resolve_workorder_access(
+            user,
+            body.complex_id,
+            access_token,
+            sources,
+        )
+
+        if not workorder_sources_accessible(sources, decision):
+            raise HTTPException(403, "WorkOrder access denied")
+
+        # 최종 응답에 현재 ACL 적용
+        result = await run_in_threadpool(
             _sanitize_response,
             response,
             member_id=user.member_id,
             organization_id=user.organization_id,
             complex_id=body.complex_id,
-            role=user.role,
+            role=document_role,
+            inventory_allowed=inventory_allowed,
+            asset_allowed=asset_allowed,
+            workorder_access=decision,
         )
+
+        # SSE 응답 반환 시 사용할 내부 접근 권한 의존성 전달
+        if on_document_sources is not None:
+            on_document_sources(sources)
+
+        return result
 
     except (Exception, asyncio.CancelledError) as exc:
         # 현재 실행이 소유한 미완료 요청만 해제
@@ -786,6 +1354,7 @@ async def start_conversation_message(
                     release_request,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     operation="START",
                     request_key=request_key,
                     owner_token=owner_token,
@@ -817,6 +1386,9 @@ def _sanitize_response(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
+    workorder_access=None,
 ) -> dict:
     """최종 응답에 현재 ACL을 적용하고 접근할 수 없는 Source 관련 응답을 마스킹"""
     with connect_database() as connection:
@@ -827,6 +1399,8 @@ def _sanitize_response(
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
+            inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
+            workorder_access=workorder_access,
         )
 
 
@@ -835,11 +1409,15 @@ def _load_older_history(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
     role: str,
     before_sequence: int,
     query: str,
     after_sequence: int = 0,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     """현재 질문과 관련된 과거 대화 이력을 검색하고 ACL을 적용하여 반환"""
 
@@ -856,6 +1434,7 @@ def _load_older_history(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             before_sequence=before_sequence,
             terms=terms,
             after_sequence=after_sequence,
@@ -869,10 +1448,16 @@ def _load_older_history(
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
+            inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
         )
 
+
         # 현재 ACL을 충족하는 대화 이력만 반환
-        return filter_history_messages(messages, allowed)
+        return filter_history_messages(
+            messages,
+            allowed,
+            pending_workorder=pending_workorder,
+        )
 
 
 def _load_summary_history(
@@ -880,9 +1465,13 @@ def _load_summary_history(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
     role: str,
     before_sequence: int,
+    inventory_allowed: bool = False,
+    asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     """발췌 요약에 사용할 과거 대화 이력을 조회하고 현재 ACL을 적용하여 반환"""
 
@@ -894,10 +1483,11 @@ def _load_summary_history(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             before_sequence=before_sequence,
         )
 
-        # 요약 대상 메시지가 참조한 문서의 현재 접근 권한 조회
+        # 요약 대상 메시지가 참조한 문서 및 업무별 현재 접근 권한 조회
         allowed = get_allowed_document_ids(
             connection,
             document_ids=referenced_document_ids(messages),
@@ -905,7 +1495,13 @@ def _load_summary_history(
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
+            inventory_allowed=inventory_allowed,
+            asset_allowed=asset_allowed,
         )
 
         # 접근 권한을 충족하는 메시지만 요약 대상으로 반환
-        return filter_history_messages(messages, allowed)
+        return filter_history_messages(
+            messages,
+            allowed,
+            pending_workorder=pending_workorder,
+        )

@@ -1,3 +1,4 @@
+import { isHousehold } from "../../features/member/onboardingPolicy";
 import Icon from "../ui/Icon";
 import { useEffect, useState } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
@@ -106,7 +107,7 @@ export default function Sidebar({
             onNavigate={onClose}
           />
         ))}
-        <div className="grid gap-1 border-t border-white/10 pt-3">
+        {!isHousehold(user) && <div className="grid gap-1 border-t border-white/10 pt-3">
           {user?.emailVerified === true && !user?.platformAdmin && (
             <SidebarLink
               to="/member/applications"
@@ -119,7 +120,7 @@ export default function Sidebar({
           <SidebarLink to="/profile" icon="user" onClick={onClose}>
             내 프로필
           </SidebarLink>
-        </div>
+        </div>}
       </SidebarScrollArea>
       <div className="mt-3 shrink-0 rounded-xl bg-[#1e2c46] px-3 py-3">
         <p className="truncate text-[13px] font-semibold">

@@ -51,6 +51,7 @@ class Settings(BaseSettings):
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
+    booking_tools_enabled: bool = False
     mcp_service_key: str = Field(default="")
 
     # Agent 실행 설정
@@ -65,6 +66,11 @@ class Settings(BaseSettings):
     # Member Service 내부 권한 검증
     member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
     ai_authz_key: str       # member service가 AI Service를 식별하기 위한 내부 인증 키
+
+    # WorkOrder resource recheck (optional until Tool activation)
+    workorder_service_url: str = Field(default="http://localhost:8083")
+    ai_workorder_read_key: str = Field(default="", repr=False)
+    workorder_auth_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     # JWT
     # Member Service가 발급한 JWT의 RSA 서명 검증

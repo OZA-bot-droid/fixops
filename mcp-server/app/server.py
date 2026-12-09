@@ -1,7 +1,8 @@
 """MCP Server의 초기화, Tool 등록 및 Streamable HTTP 실행을 담당한다.
 
 Service Authentication, Delegated User Identity 및
-각 업무 서비스의 ACL 검증을 기반으로 Tool을 제공한다.
+각 업무 서비스의 독립적인 권한 검증을 기반으로
+읽기 전용 Tool을 제공한다.
 """
 import os
 from contextlib import asynccontextmanager

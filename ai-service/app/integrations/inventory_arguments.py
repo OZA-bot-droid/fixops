@@ -11,7 +11,7 @@ class InventoryArguments(BaseModel):
 
 class PartStockArguments(InventoryArguments):
     """특정 부품의 재고를 조회하기 위한 Tool 입력 Model."""
-    partId: int = Field(ge=1)
+    partId: int = Field(ge=1, le=2**63 - 1)
 
 
 class LowStockArguments(InventoryArguments):

@@ -98,8 +98,8 @@ async def run_agent(
             if decision.route == "MUTATION_ONLY":
                 return READ_ONLY_MESSAGE
 
-            # 사용자 Role에 따라 호출 가능한 Tool 구성
-            if user.role in ("ADMIN", "TECHNICIAN"):
+            # 역할별 Agent Tool 구성
+            if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN"):
                 agent_tools = list(tools or [])
             else:
                 agent_tools = []

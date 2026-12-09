@@ -9,6 +9,7 @@ from app.conversations.access import (
     inherited_access_dependencies,
     filter_history_messages, get_allowed_document_ids,
     message_is_accessible, referenced_document_ids,
+    workorder_sources_accessible,
 )
 from app.conversations.history import count_history_tokens
 from app.conversations.text_limits import bounded_excerpt
@@ -23,8 +24,15 @@ logger = logging.getLogger(__name__)
 MAX_SUMMARY_SCAN_BATCHES = 5
 
 
-def _accessible(connection, sources, scope):
-    """대화 요약에 포함된 문서 Source에 대해 현재 사용자의 접근 권한을 검증"""
+def _accessible(
+    connection,
+    sources,
+    scope,
+    *,
+    pending_workorder=False,
+):
+    """대화 요약에 포함된 문서 및 업무별 접근 권한을 검증"""
+
     message = {"role": "assistant", "sources": sources}
 
     allowed = get_allowed_document_ids(
@@ -33,7 +41,11 @@ def _accessible(connection, sources, scope):
         **scope,
     )
 
-    return message_is_accessible(message, allowed)
+    return message_is_accessible(
+        message,
+        allowed,
+        pending_workorder=pending_workorder,
+    )
 
 
 def load_or_refresh_summary(
@@ -46,6 +58,10 @@ def load_or_refresh_summary(
     before_sequence,
     token_budget,
     model_name,
+    occupancy_version=0,
+    inventory_allowed=False,
+    asset_allowed=False,
+    workorder_check=None,
 ):
     """기존 대화 요약을 조회하고 새로운 대화 내용을 증분 요약하여 반환한다."""
 
@@ -53,52 +69,80 @@ def load_or_refresh_summary(
     if before_sequence <= 1 or token_budget <= 0:
         return [], [], 0
 
-    # 대화 요약의 소유자 정보
+    # 대화 요약의 소유자 정보 및 점유 상태
     owner = dict(
         conversation_id=conversation_id,
         member_id=member_id,
-        organization_id=organization_id
+        organization_id=organization_id,
+        occupancy_version=occupancy_version,
     )
 
-    # 문서 접근 권한 검증에 사용할 사용자 범위
+    # 문서 및 업무별 접근 권한 검증에 사용할 사용자 범위
     scope = dict(
         member_id=member_id,
         organization_id=organization_id,
         complex_id=complex_id,
-        role=role
+        role=role,
+        inventory_allowed=inventory_allowed,
+        asset_allowed=asset_allowed,
     )
+
+    def live_access(sources):
+        """WorkOrder 및 Booking Source의 현재 접근 권한을 검증"""
+
+        if workorder_check is None:
+            return workorder_sources_accessible(sources)
+
+        return workorder_check(sources)
+
+    def invalidate(state):
+        """Version과 Generation을 기준으로 기존 대화 요약을 삭제"""
+
+        with connect_database() as connection:
+            return repo.delete_summary(
+                connection,
+                **owner,
+                expected_version=state["version"],
+                expected_generation=state["generation"],
+            )
 
     with connect_database() as connection:
         state = repo.get_summary(connection, **owner)
 
-        # 기존 요약의 Source에 대한 접근 권한이 변경되었는지 검증
-        if state and not _accessible(connection, state["sources"], scope):
+        # 기존 요약에 포함된 문서 및 업무별 접근 권한 검증
+        state_acl = not state or _accessible(
+            connection,
+            state["sources"],
+            scope,
+            pending_workorder=workorder_check is not None,
+        )
 
-            # Version과 Generation을 기준으로 동시 수정 충돌 방지
-            if not repo.delete_summary(
-                connection,
-                **owner,
-                expected_version=state["version"],
-                expected_generation=state["generation"]
-            ):
-                return [], [], 0
-
-            state = None
-
-        # 이전 요약이 완료된 메시지 Sequence부터 조회
-        after = state["summarized_until_seq"] if state else 0
-        if after >= before_sequence:
+    # DB Connection 반환 이후 WorkOrder 및 Booking 접근 권한 검증
+    if state and (
+        not state_acl
+        or not live_access(state["sources"])
+    ):
+        # Version과 Generation을 기준으로 동시 수정 충돌 방지
+        if not invalidate(state):
             return [], [], 0
 
-        # 접근할 수 없는 Batch는 LLM에 전달하지 않고 다음 Batch를 조회
-        # 접근 가능한 대화 쌍이 없으면 DB에 저장된 Checkpoint를 변경하지 않음
-        scan_after = after
-        messages = []
+        state = None
 
-        for _ in range(MAX_SUMMARY_SCAN_BATCHES):
-            if scan_after >= before_sequence - 1:
-                break
+    # 이전 요약이 완료된 메시지 Sequence부터 조회
+    after = state["summarized_until_seq"] if state else 0
+    if after >= before_sequence:
+        return [], [], 0
 
+    # 접근할 수 없는 Batch는 LLM에 전달하지 않고 다음 Batch를 조회
+    # 접근 가능한 대화 쌍이 없으면 DB에 저장된 Checkpoint를 변경하지 않음
+    scan_after = after
+    messages = []
+
+    for _ in range(MAX_SUMMARY_SCAN_BATCHES):
+        if scan_after >= before_sequence - 1:
+            break
+
+        with connect_database() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
                     """
@@ -113,6 +157,7 @@ def load_or_refresh_summary(
                     WHERE c.id = %s
                       AND c.member_id = %s
                       AND c.organization_id = %s
+                      AND c.occupancy_version = %s
                       AND m.sequence_number > %s
                       AND m.sequence_number < %s
                     ORDER BY m.sequence_number LIMIT 20
@@ -121,31 +166,46 @@ def load_or_refresh_summary(
                         conversation_id,
                         member_id,
                         organization_id,
+                        occupancy_version,
                         scan_after,
-                        before_sequence
+                        before_sequence,
                     ),
                 )
                 rows = cursor.fetchall()
 
-            # 조회한 메시지의 문서 Source에 대해 ACL 검증
+            # 조회한 메시지의 문서 및 업무별 접근 권한 검증
             allowed = get_allowed_document_ids(
                 connection,
                 document_ids=referenced_document_ids(rows),
                 **scope,
             )
 
-            messages = filter_history_messages(rows, allowed)
+            candidates = filter_history_messages(
+                rows,
+                allowed,
+                pending_workorder=workorder_check is not None,
+            )
 
-            if messages or len(rows) < 20:
-                break
+        # DB Connection 반환 이후 대화 쌍별 WorkOrder 접근 권한 검증
+        for index in range(0, len(candidates), 2):
+            pair = candidates[index:index + 2]
 
-            next_after = rows[-1]["sequence_number"]
+            if (
+                len(pair) == 2
+                and live_access(pair[1]["sources"])
+            ):
+                messages.extend(pair)
 
-            # Sequence가 증가하지 않는 경우 반복 조회 방지
-            if next_after <= scan_after:
-                break
+        if messages or len(rows) < 20:
+            break
 
-            scan_after = next_after
+        next_after = rows[-1]["sequence_number"]
+
+        # Sequence가 증가하지 않는 경우 반복 조회 방지
+        if next_after <= scan_after:
+            break
+
+        scan_after = next_after
 
     # 접근 가능한 새로운 대화가 존재하는 경우 증분 요약 수행
     if messages:
@@ -164,8 +224,15 @@ def load_or_refresh_summary(
                     if source not in sources:
                         sources.append(source)
 
-        # 요약에 상속되는 문서 접근 권한 의존성 수집
+        # 요약에 상속되는 문서 및 업무별 접근 권한 의존성 수집
         sources = inherited_access_dependencies(sources)
+
+        # LLM 호출 전 WorkOrder 및 Booking 접근 권한 재검증
+        if not live_access(sources):
+            if state and not live_access(state["sources"]):
+                invalidate(state)
+
+            return [], [], 0
 
         # 기존 요약과 새로운 메시지를 LLM에 전달할 Payload로 구성
         payload = dict(
@@ -232,10 +299,23 @@ def load_or_refresh_summary(
             )
 
         if candidate is not None:
+
+            # 요약 생성 과정에서 WorkOrder 접근 권한이 변경되었는지 재검증
+            if not live_access(sources):
+                if state and not live_access(state["sources"]):
+                    invalidate(state)
+
+                return [], [], 0
+
             with connect_database() as connection:
 
-                # 요약 생성 과정에서 접근 권한이 변경되었는지 재검증
-                if _accessible(connection, sources, scope):
+                # 요약 생성 과정에서 문서 및 업무별 접근 권한 재검증
+                if _accessible(
+                    connection,
+                    sources,
+                    scope,
+                    pending_workorder=workorder_check is not None,
+                ):
                     repo.save_summary(
                         connection,
                         **owner,
@@ -253,8 +333,17 @@ def load_or_refresh_summary(
         if not state or state["summarized_until_seq"] >= before_sequence:
             return [], [], 0
 
-        if not _accessible(connection, state["sources"], scope):
-            return [], [], 0
+        state_acl = _accessible(
+            connection,
+            state["sources"],
+            scope,
+            pending_workorder=workorder_check is not None,
+        )
+
+    # DB Connection 반환 이후 현재 WorkOrder 및 Booking 접근 권한 검증
+    if not state_acl or not live_access(state["sources"]):
+        invalidate(state)
+        return [], [], 0
 
     # 저장된 요약을 Agent가 사용할 ChatTurn 목록으로 변환
     turns = _summary_turns(state["summary"][:4000])

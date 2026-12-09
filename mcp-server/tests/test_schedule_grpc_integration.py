@@ -1,6 +1,11 @@
 import grpc
 import pytest
 import pytest_asyncio
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
 
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
 
@@ -14,10 +19,16 @@ class FakeScheduleService(
     schedule_pb2_grpc.ScheduleQueryServiceServicer
 ):
     async def GetAvailableSlots(self, request, context):
-        if request.asset_id == 999:
+        metadata = dict(context.invocation_metadata())
+        if any(metadata.get(k)!=v for k,v in {
+            "authorization":"Bearer test-token","x-fixops-service":"mcp",
+            "x-fixops-service-key":KEY,"x-organization-id":"12","x-complex-id":"34",
+        }.items()):
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED,"Missing delegation")
+        if request.work_order_id == 999:
             await context.abort(
                 grpc.StatusCode.NOT_FOUND,
-                "Asset not found",
+                "WorkOrder not found",
             )
 
         return schedule_pb2.AvailabilityResponse(
@@ -29,6 +40,8 @@ class FakeScheduleService(
                 )
             ],
             checked_at="2026-11-22T08:00:00Z",
+            work_order_id=request.work_order_id, date=request.date,
+            time_zone="Asia/Seoul", duration_minutes=60, slot_interval_minutes=30,
         )
 
 
@@ -59,9 +72,10 @@ async def test_real_grpc_channel_success(grpc_server):
         client = ScheduleGrpcClient(stub)
 
         response = await client.get_available_slots(
-            asset_id=100,
+            work_order_id=100,
             target_date="2026-12-01",
-            duration_minutes=60,
+            context=CONTEXT,
+            service_key=KEY,
         )
 
     assert len(response.slots) == 1
@@ -77,9 +91,10 @@ async def test_real_grpc_channel_not_found(grpc_server):
 
         with pytest.raises(grpc.aio.AioRpcError) as exc_info:
             await client.get_available_slots(
-                asset_id=999,
+                work_order_id=999,
                 target_date="2026-12-01",
-                duration_minutes=60,
+                context=CONTEXT,
+                service_key=KEY,
             )
 
     assert exc_info.value.code() == grpc.StatusCode.NOT_FOUND

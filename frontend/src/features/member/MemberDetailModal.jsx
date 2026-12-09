@@ -6,7 +6,6 @@ const roles = {
   ADMIN: "관리자",
   TECHNICIAN: "기술자",
   USER: "일반 사용자",
-  RESIDENT: "입주자",
 };
 const date = (v) =>
   v ? new Date(v).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "—";
@@ -34,6 +33,7 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
   }, [orgId, memberId, page, revision]);
   const data = result.data,
     m = data?.member;
+  const household = m?.account_type === "HOUSEHOLD";
   return (
     <Modal
       open
@@ -67,10 +67,11 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
             <dl className="grid gap-4 rounded-xl border border-fixops-border p-4 sm:grid-cols-2">
               {[
                 ["이름", m.display_name],
-                ["이메일", m.email],
-                ["역할", roles[m.role] || m.role],
+                ["계정 유형", household ? "세대 계정" : "개인 계정"],
+                ["이메일", household ? "해당 없음" : m.email],
+                ["역할", household ? "세대 사용자" : roles[m.role] || m.role],
                 ["소속 상태", <StatusBadge status={m.status} />],
-                ["이메일 인증", m.email_verified ? "인증 완료" : "미인증"],
+                ["이메일 인증", household ? "대상 아님" : m.email_verified ? "인증 완료" : "미인증"],
                 ["소속 레코드 생성일 (KST)", date(m.membership_created_at)],
               ].map(([label, value]) => (
                 <div key={label} className="min-w-0">
@@ -82,10 +83,10 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
               ))}
             </dl>
             <Alert>
-              현재 관리 권한이 있는 단지의 접근 권한 및 활성 세대 연결만
-              표시합니다.
+              현재 관리 권한이 있는 단지의 업무 접근 권한 및 활성 세대 정보만
+              표시합니다. 세대 계정의 발급과 퇴거는 세대 계정 관리에서 처리하세요.
             </Alert>
-            <section className="grid gap-2">
+            {!household && <section className="grid gap-2">
               <h3 className="font-bold">단지 접근 권한</h3>
               {!data.complexes.items.length && (
                 <p className="text-sm text-fixops-muted">
@@ -106,12 +107,12 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
                   <StatusBadge status={c.status} />
                 </div>
               ))}
-            </section>
-            <section className="grid gap-2">
-              <h3 className="font-bold">활성 세대 연결</h3>
+            </section>}
+            {household && <section className="grid gap-2">
+              <h3 className="font-bold">현재 활성 세대</h3>
               {!data.residentUnits.items.length && (
                 <p className="text-sm text-fixops-muted">
-                  이 페이지에 표시할 세대 연결이 없습니다.
+                  활성화된 세대 정보가 없습니다.
                 </p>
               )}
               {data.residentUnits.items.map((u) => (
@@ -122,13 +123,13 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
                   <div>
                     <p className="text-sm font-semibold">{u.display_name}</p>
                     <p className="text-xs text-fixops-muted">
-                      {u.building_no}동 {u.unit_no}호
+                      {u.building_no} / {u.unit_no}
                     </p>
                   </div>
                   <StatusBadge status={u.status} />
                 </div>
               ))}
-            </section>
+            </section>}
             <div className="flex items-center justify-between gap-2">
               <Button
                 variant="secondary"

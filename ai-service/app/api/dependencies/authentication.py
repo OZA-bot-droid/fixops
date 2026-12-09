@@ -59,6 +59,14 @@ def require_verified_user(
         ) from exc
 
 
+    # Household conversations remain disabled until the request context carries
+    # the live occupancy period through all routes, streaming and repositories.
+    if payload.get("account_type", "PERSONAL") != "PERSONAL" or payload.get("occupancy_version") is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Household AI access is not enabled",
+        )
+
     # 3. 사용자 ID 검증
     try:
         member_id = int(payload["sub"])

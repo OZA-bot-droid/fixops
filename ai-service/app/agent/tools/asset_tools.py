@@ -1,4 +1,4 @@
-"""검증된 사용자 접근 범위에 대한 읽기 전용 Asset MCP Tool을 생성"""
+"""검증된 사용자 접근 범위에 대한 읽기 전용 Asset MCP Tool을 생성."""
 
 import json
 from typing import Annotated
@@ -8,6 +8,10 @@ from pydantic import Field
 
 from app.core.config import get_settings
 from app.schemas.auth import VerifiedUserContext
+
+from app.api.dependencies.authorization import (
+    authorize_asset_read,
+)
 
 from app.agent.tools.mcp_tool_executor import (
     McpToolExecutor,
@@ -29,12 +33,13 @@ def create_asset_tools(
     access_token: str,
     sources: list[dict] | None = None,
 ) -> list:
-    """사용자의 Role과 접근 범위에 따라 Asset Tool을 생성."""
+    """사용자의 계정 유형 및 Role에 따라 Asset Tool을 생성."""
 
     settings = get_settings()
 
     if (
         not settings.mcp_tools_enabled
+        or user.account_type != "PERSONAL"
         or user.role not in ("ADMIN", "TECHNICIAN")
     ):
         return []
@@ -46,11 +51,21 @@ def create_asset_tools(
         service_key=settings.mcp_service_key,
     )
 
+    async def authorize_read() -> None:
+        """현재 사용자의 Asset 조회 권한을 검증."""
+
+        await authorize_asset_read(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
     executor = McpToolExecutor(
         source_service="asset",
         allowed_tools=ALLOWED_ASSET_TOOLS,
         headers=headers,
         invoke_tool=invoke_tool,
+        authorize_read=authorize_read,
         sources=sources,
     )
 
@@ -77,8 +92,10 @@ def create_asset_tools(
             str,
             Field(min_length=1, max_length=100),
         ],
-        complexId: int | None = None,
-        limit: Annotated[int, Field(ge=1, le=50)] = 10,
+        limit: Annotated[
+            int,
+            Field(ge=1, le=50),
+        ] = 10,
     ) -> str:
         """현재 조직·단지에서 설비명, 설비 코드, 카테고리 및 설명을 검색."""
 
@@ -93,17 +110,12 @@ def create_asset_tools(
                 },
             })
 
-        arguments = {
-            "query": query,
-            "limit": limit,
-        }
-
-        if complexId is not None:
-            arguments["complexId"] = complexId
-
         return await executor.invoke(
             "search_assets",
-            arguments,
+            {
+                "query": query,
+                "limit": limit,
+            },
         )
 
     return [

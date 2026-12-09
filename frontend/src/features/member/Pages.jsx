@@ -8,12 +8,13 @@ import {
   onboardingQuery,
   onboardingDestination,
 } from "./onboardingPolicy";
-import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
+import { PlatformOnboardingInvitations, MyOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
+import { authHttp } from "../../api/authSession";
 import MyOrganizationsCard from "./MyOrganizationsCard";
 import PasswordResetForm from "./PasswordResetForm";
 import AccountEditFields from "./AccountEditFields";
@@ -72,6 +73,8 @@ function AuthShell({ title, description, children }) {
 export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
   const intent = onboardingIntent(useLocation().search);
+  const [mode, setMode] = useState("personal");
+  const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
@@ -108,7 +111,7 @@ export function LoginPage() {
           setError("");
 
           try {
-            await signIn(email, password);
+            await signIn(mode === "household" ? {loginId: loginId.trim().toLowerCase()} : email, password);
           } catch (e) {
             setError(explain(e));
           } finally {
@@ -116,7 +119,10 @@ export function LoginPage() {
           }
         }}
       >
-        <Field
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="로그인 유형">
+          {["personal","household"].map(value => <Button key={value} type="button" variant={mode===value?"primary":"secondary"} aria-pressed={mode===value} disabled={submitting||signingIn} onClick={()=>{setMode(value);setPassword("");setError("");}}>{value==="personal"?"개인 계정":"세대 계정"}</Button>)}
+        </div>
+        {mode === "household" ? <Field label="세대 로그인 ID" type="text" autoComplete="username" placeholder="hh-xxxxxxxx" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} /> : <Field
           label="이메일 주소"
           type="email"
           autoComplete="email"
@@ -124,7 +130,7 @@ export function LoginPage() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-        />
+        />}
         <Field
           label="비밀번호"
           type="password"
@@ -143,6 +149,7 @@ export function LoginPage() {
           >
             {submitting || signingIn ? "로그인 중…" : "로그인"}
           </Button>
+          {mode === "personal" ? <>
           <p className="text-center text-[13px]">
             계정이 없으신가요?{" "}
             <Link
@@ -159,6 +166,8 @@ export function LoginPage() {
             비밀번호를 잊으셨나요?
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
+          </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
+          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">관리사무소에서 발급받은 세대 계정 활성화</Link>
         </div>
       </form>
     </AuthShell>
@@ -174,11 +183,12 @@ export function SignupPage() {
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   return (
-    <AuthShell title="회원가입">
+    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 직원·기술자는 개인 계정을, 아파트 입주민은 관리사무소에서 발급한 세대 계정을 이용하세요.">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!intent || pending) return;
           setError("");
           setMsg("");
           setPending(true);
@@ -196,21 +206,12 @@ export function SignupPage() {
           }
         }}
       >
-        <Field
-          label="서비스 이용 목적"
-          as="select"
-          value={intent}
-          onChange={(e) => setIntent(e.target.value)}
-        >
-          <option value="">나중에 선택</option>
-          <option value="resident">입주민으로 이용</option>
-          <option value="member">기술자·조직 구성원으로 이용</option>
-          <option value="organization">조직에 FixOps 도입</option>
-          <option value="invitation">플랫폼 조직 개설 초대를 받음</option>
-        </Field>
-        <p className="text-xs text-fixops-muted">
-          이용 목적 선택은 화면 이동에만 사용되며 권한을 부여하지 않습니다.
-        </p>
+        <div className="grid gap-3">
+          <LinkButton to="/household/activate" variant="secondary">아파트 입주민 · 세대 계정 활성화</LinkButton>
+          <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
+          <Button type="button" variant={intent === "member" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
+          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 받은 초대 코드를 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
+        </div>
         <Field
           label="이메일 주소"
           type="email"
@@ -244,7 +245,7 @@ export function SignupPage() {
         </p>
         {error && <Alert tone="error">{error}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending}>
+        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
@@ -259,6 +260,33 @@ export function SignupPage() {
       </form>
     </AuthShell>
   );
+}
+export function HouseholdActivationPage() {
+  const [loginId,setLoginId]=useState("");
+  const [code,setCode]=useState("");
+  const [password,setPassword]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [done,setDone]=useState(false);
+  const [error,setError]=useState("");
+  return <AuthShell title="세대 계정 활성화" description="관리사무소에서 전달받은 로그인 ID와 활성화 코드를 입력하세요.">
+    {done ? <Alert tone="success">비밀번호 설정이 완료되었습니다. 세대 로그인 기능이 활성화된 환경에서 로그인할 수 있습니다.</Alert> :
+    <form className="grid gap-4" onSubmit={async e=>{
+      e.preventDefault();if(busy)return;
+      if(password!==confirm){setError("비밀번호가 일치하지 않습니다.");return;}
+      setBusy(true);setError("");
+      try{await authHttp.post("/members/household/activate",{loginId:loginId.trim(),activationCode:code.trim(),password});setDone(true);setCode("");setPassword("");setConfirm("");}
+      catch(err){setError(explain(err));}finally{setBusy(false);}
+    }}>
+      <Field label="세대 로그인 ID" autoComplete="username" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} />
+      <Field label="활성화 코드" type="password" autoComplete="off" required maxLength={128} value={code} onChange={e=>setCode(e.target.value)} />
+      <Field label="새 비밀번호" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} />
+      <Field label="비밀번호 확인" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirm} onChange={e=>setConfirm(e.target.value)} />
+      {error&&<Alert tone="error">{error}</Alert>}
+      <Button type="submit" disabled={busy}>세대 계정 활성화</Button>
+    </form>}
+    <Link to="/login" className="mt-6 inline-block text-sm text-fixops-primary">로그인으로 돌아가기</Link>
+  </AuthShell>;
 }
 export function EmailFindPage() {
   return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;
@@ -306,6 +334,7 @@ export function OrganizationApply() {
         title="서비스 도입 신청"
         description="조직 규정과 작업 흐름에 따라 정확히 등록해 주세요."
       />
+      {canApplyOrganization(user) && <div className="mb-6"><MyOnboardingInvitations /></div>}
       <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,735px)_minmax(270px,335px)]">
         {canApplyOrganization(user) ? (
           <Card className="p-7">

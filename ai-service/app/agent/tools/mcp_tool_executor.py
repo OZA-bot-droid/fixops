@@ -1,5 +1,6 @@
 """업무 서비스 MCP Tool의 공통 실행 및 응답 처리를 담당."""
 
+import re
 import asyncio
 import json
 import logging
@@ -23,10 +24,42 @@ def build_mcp_headers(
 ) -> dict[str, str]:
     """검증된 사용자 인증 및 접근 범위의 MCP Header를 생성."""
 
-    if len(service_key.encode("utf-8")) < 43:
+    if (
+        not isinstance(service_key, str)
+        or service_key.startswith("REPLACE_")
+        or len(service_key.encode("utf-8")) < 43
+    ):
         raise HTTPException(
             status_code=503,
             detail="MCP auth unavailable",
+        )
+
+    if (
+        not isinstance(access_token, str)
+        or not re.fullmatch(
+            r"[A-Za-z0-9._~+/=-]+",
+            access_token,
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required",
+        )
+
+    if (
+        type(user.organization_id) is not int
+        or not 0 < user.organization_id <= 2**63 - 1
+        or (
+            complex_id is not None
+            and (
+                type(complex_id) is not int
+                or not 0 < complex_id <= 2**63 - 1
+            )
+        )
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid MCP scope",
         )
 
     headers = {
@@ -51,23 +84,34 @@ class McpToolExecutor:
         allowed_tools: frozenset[str],
         headers: dict[str, str],
         invoke_tool: Callable[..., Awaitable[dict]],
+        authorize_read: Callable[[], Awaitable[None]],
         sources: list[dict] | None = None,
     ):
         self.source_service = source_service
         self.allowed_tools = allowed_tools
         self.headers = dict(headers)
         self.invoke_tool = invoke_tool
+        self.authorize_read = authorize_read
         self.sources = sources
 
-        self.successful_results: dict[tuple[str, str], str] = {}
-        self.locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self.successful_results: dict[
+            tuple[str, str], str
+        ] = {}
+
+        self.locks: dict[
+            tuple[str, str], asyncio.Lock
+        ] = {}
+
 
     async def invoke(
         self,
         name: str,
         arguments: dict,
     ) -> str:
-        """MCP Tool을 호출하고 성공한 결과와 Source를 관리."""
+        """업무 조회 권한을 검증하고 MCP Tool 실행 결과를 관리."""
+
+        if name not in self.allowed_tools:
+            raise RuntimeError("MCP tool is not allowed")
 
         key = (
             name,
@@ -78,7 +122,12 @@ class McpToolExecutor:
             ),
         )
 
-        async with self.locks.setdefault(key, asyncio.Lock()):
+        async with self.locks.setdefault(
+            key,
+            asyncio.Lock(),
+        ):
+            # MCP 호출 및 기존 결과 재사용 전 현재 접근 권한 검증
+            await self.authorize_read()
 
             if key in self.successful_results:
                 logger.info(
@@ -86,13 +135,22 @@ class McpToolExecutor:
                     self.source_service,
                     name,
                 )
+
                 return self.successful_results[key]
 
             payload = await self._fetch(name, arguments)
             result = json.dumps(payload, ensure_ascii=False)
 
             if payload["ok"] is True:
-                self._collect_source(name, payload["data"])
+
+                # 조회 중 권한이 철회되었는지 재검증
+                await self.authorize_read()
+
+                self._collect_source(
+                    name,
+                    payload["data"],
+                )
+
                 self.successful_results[key] = result
 
             return result
@@ -102,7 +160,7 @@ class McpToolExecutor:
         name: str,
         data: dict,
     ) -> None:
-        """검증된 MCP 응답의 Source를 수집."""
+        """조회 출처 및 내부 업무 접근 권한 의존성을 수집."""
 
         if self.sources is None:
             return
@@ -119,8 +177,28 @@ class McpToolExecutor:
         if source["source_service"] != self.source_service:
             raise ValueError("Mismatched MCP source service")
 
+        # 업무별 내부 접근 권한 의존성
+        dependency_kinds = {
+            "inventory": "inventory_read",
+            "asset": "asset_read",
+        }
+
+        dependency_kind = dependency_kinds.get(
+            self.source_service
+        )
+
+        if dependency_kind is None:
+            raise ValueError("Unsupported MCP source service")
+
+        dependency = {
+            "kind": dependency_kind,
+        }
+
         if source not in self.sources:
             self.sources.append(source)
+
+        if dependency not in self.sources:
+            self.sources.append(dependency)
 
     async def _fetch(
         self,
@@ -128,9 +206,6 @@ class McpToolExecutor:
         arguments: dict,
     ) -> dict:
         """MCP Tool을 호출하고 실패 응답을 처리."""
-
-        if name not in self.allowed_tools:
-            raise RuntimeError("MCP tool is not allowed")
 
         payload = await self.invoke_tool(
             name,

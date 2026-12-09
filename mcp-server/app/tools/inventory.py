@@ -26,11 +26,22 @@ from pydantic import Field, ValidationError
 
 from app.core.mcp_result_adapter import adapt_tool_result
 from app.core.telemetry import operation_span
-from app.clients.http_client import FixOpsHTTPClient, inventory_client_for_context, get_with_retry
+from app.clients.http_client import (
+    FixOpsHTTPClient,
+    inventory_client_for_context,
+    get_with_retry,
+)
 from app.core.delegated_context import delegated_headers
 from app.core.tool_error_mapper import map_http_error
-from app.schemas.tool_result import build_tool_success, build_tool_failure
-from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
+from app.schemas.tool_result import (
+    build_tool_success,
+    build_tool_failure,
+)
+from app.schemas.inventory import (
+    PartStockResponse,
+    PartPageResponse,
+    LowStockPageResponse,
+)
 
 MAX_ITEMS = 50   # 목록은 최대 50건 (설계서 1장 출력 한도)
 MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: true
@@ -164,9 +175,48 @@ async def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx
         return result
 
 
-async def _call_authorized(tool_name, path, params, *, ctx, response_model, delegated):
+async def _call_authorized(
+    tool_name,
+    path,
+    params,
+    *,
+    ctx,
+    response_model,
+    delegated,
+):
     headers, scope_params = delegated
-    request_params = {**(params or {}), **scope_params}
+
+    allowed_params = {
+        "get_part_stock": set(),
+        "get_low_stock_parts": {
+            "lowStockOnly",
+            "size",
+            "sort",
+        },
+        "search_parts": {
+            "q",
+            "size",
+            "status",
+        },
+    }
+
+    if (
+        tool_name not in allowed_params
+        or not set(params or {}).issubset(
+            allowed_params[tool_name]
+        )
+    ):
+        return _error(
+            tool_name,
+            "INVALID_INPUT",
+            False,
+            None,
+        )
+
+    request_params = {
+        **(params or {}),
+        **scope_params,
+    }
 
     try:
         async with inventory_client_for_context(ctx) as client:
@@ -186,21 +236,84 @@ async def _call_authorized(tool_name, path, params, *, ctx, response_model, dele
             ).model_dump(by_alias=True)
 
         except (ValueError, TypeError):
-            return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+            return _error(
+                tool_name,
+                "DEPENDENCY_UNAVAILABLE",
+                False,
+                None,
+            )
 
     except ValueError:
-        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+        return _error(
+            tool_name,
+            "DEPENDENCY_UNAVAILABLE",
+            False,
+            None,
+        )
 
-    if not isinstance(body, dict) or body.get("success") is not True:
-        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+    if (
+        not isinstance(body, dict)
+        or body.get("success") is not True
+    ):
+        return _error(
+            tool_name,
+            "DEPENDENCY_UNAVAILABLE",
+            False,
+            None,
+        )
 
     try:
-        data = response_model.model_validate(body.get("data")).model_dump()
+        data = response_model.model_validate(
+            body.get("data")
+        ).model_dump()
 
     except ValidationError:
-        return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+        return _error(
+            tool_name,
+            "DEPENDENCY_UNAVAILABLE",
+            False,
+            None,
+        )
 
-    return {"ok": True, "data": data, "body": body}
+    # 목록 응답의 데이터 정합성 검증
+    if "content" in data:
+        items = data["content"]
+
+        if (
+            len(items) > min(
+                request_params.get("size", MAX_ITEMS),
+                MAX_ITEMS,
+            )
+            or data["page"] != 0
+            or data["totalElements"] < len(items)
+            or len({
+                item["id"]
+                for item in items
+            }) != len(items)
+            or any(
+                item["status"] != "ACTIVE"
+                for item in items
+            )
+            or (
+                tool_name == "get_low_stock_parts"
+                and any(
+                    item["quantity"] >= item["safetyStock"]
+                    for item in items
+                )
+            )
+        ):
+            return _error(
+                tool_name,
+                "DEPENDENCY_UNAVAILABLE",
+                False,
+                None,
+            )
+
+    return {
+        "ok": True,
+        "data": data,
+        "body": body,
+    }
 
 
 def _ok(tool_name: str, data: dict[str, Any], resource_id: str, body: dict[str, Any]) -> dict[str, Any]:

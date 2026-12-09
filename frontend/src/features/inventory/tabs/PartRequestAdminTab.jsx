@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { requestCapabilities, canDecideRequest, canReceiveRequest } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../../components/ui";
 import { decidePartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
@@ -19,16 +21,17 @@ import { ReactivateTag } from "./PartRequestTab";
  *     승인하면 서버가 부품을 다시 사용 중(ACTIVE)으로 바꾼다. 입고 등록은 없다.
  */
 export default function PartRequestAdminTab({ onNavigate }) {
+  const caps=requestCapabilities(useOrganization());
   const [status, setStatus] = useState("REQUESTED");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [rejecting, setRejecting] = useState(null);   // 반려(또는 승인 취소) 사유를 입력할 요청
   const [page, setPage, fixEmpty] = usePage(status);   // 상태 필터를 바꾸면 1쪽부터
-  const { loading, data, reload } = useLoad((signal) => listPartRequestsPage({ status, page, size: PAGE_SIZE }, signal), [status, page]);
+  const { loading, error:loadError, data, reload } = useLoad((signal) => caps.read ? listPartRequestsPage({ status, page, size: PAGE_SIZE }, signal) : Promise.resolve(null), [status, page,caps.read]);
   useEffect(() => fixEmpty(data), [data, fixEmpty]);   // 승인·반려로 이 쪽이 비면 앞 쪽으로
   const rows = data?.items || [];
   // 등록된 부품의 지금 안전 재고 (요청의 안전 재고와 다르면 "변경 제안"으로 보여 준다)
-  const parts = useLoad((signal) => listParts({ status: "ALL", size: 100 }, signal), []);
+  const parts = useLoad((signal) => caps.read && caps.partRead ? listParts({ status: "ALL", size: 100 }, signal) : Promise.resolve(null), [caps.read,caps.partRead]);
   const currentSafety = (partId) => parts.data?.content?.find((p) => p.id === partId)?.safetyStock;
   const currentPart = (partId) => parts.data?.content?.find((p) => p.id === partId);
   // 수량 0 = 정보 변경 요청 (2026-12-04). 승인하면 제안한 안전 재고·분류·사진이 부품에 바로 반영된다
@@ -36,6 +39,7 @@ export default function PartRequestAdminTab({ onNavigate }) {
 
   async function decide(req, approve, rejectReason) {
     setError(""); setNotice("");
+    if (!canDecideRequest(caps,req,approve)) return setError("이 요청을 처리할 권한이 없거나 요청 상태가 변경되었습니다.");
     try {
       await decidePartRequest(req.requestId, { approve, rejectReason });
       setNotice(approve
@@ -74,8 +78,8 @@ export default function PartRequestAdminTab({ onNavigate }) {
     { key: "actions", label: "", className: "text-right", render: (r) => (
       <div className="flex justify-end gap-2">
         {r.status === "REQUESTED" && <>
-          <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : isInfoChange(r) ? "승인 (반영)" : "승인"}</Button>
-          <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>
+          {canDecideRequest(caps,r,true) && <Button size="sm" onClick={() => decide(r, true)}>{r.requestType === "REACTIVATE" ? "승인 (다시 사용)" : isInfoChange(r) ? "승인 (반영)" : "승인"}</Button>}
+          {canDecideRequest(caps,r,false) && <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>반려</Button>}
         </>}
         {/* 이 요청으로 입고를 마쳤으면 [입고 등록 →] 대신 "입고 완료" (서버 기록 receivedAt, 2026-12-03) */}
         {r.status === "APPROVED" && isInfoChange(r) && (
@@ -84,37 +88,39 @@ export default function PartRequestAdminTab({ onNavigate }) {
         {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && r.receivedAt && (
           <Button size="sm" variant="secondary" disabled title={`입고 완료 ${receivedQuantityText(r)} ${formatTime(r.receivedAt)}`.replace(/\s+/g, " ")}>입고 완료 ✓</Button>
         )}
-        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
+        {canReceiveRequest(caps,r) && (
           <Button size="sm" variant="secondary"
-            onClick={() => onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
+            onClick={() => canReceiveRequest(caps,r) && onNavigate("receive", { requestId: r.requestId, partId: r.partId, partName: r.partName, sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
               // 요청에 사진이 있으면 입고 화면의 사진칸으로 불러온다
               image: r.images?.[0] ? { requestId: r.requestId, imageId: r.images[0].imageId, fileName: r.images[0].fileName } : null })}>
             입고 등록 →
           </Button>
         )}
         {/* 승인했지만 들여올 수 없을 때 (품절·단종). 입고 전 일반 요청만 */}
-        {r.status === "APPROVED" && r.requestType !== "REACTIVATE" && !isInfoChange(r) && !r.receivedAt && (
+        {r.status === "APPROVED" && canDecideRequest(caps,r,false) && (
           <Button size="sm" variant="secondary" onClick={() => setRejecting(r)}>승인 취소</Button>
         )}
       </div>
     ) },
   ];
 
+  if (!caps.read) return <Alert tone="error">부품 요청 조회 권한이 없습니다.</Alert>;
   return (
     <>
+      {loadError && <Alert tone="error">{loadError}</Alert>}
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       {error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
       <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 p-5">
         <Pills value={status} onChange={setStatus}
           options={[{ value: "REQUESTED", label: "대기 중" }, { value: "APPROVED", label: "승인" }, { value: "REJECTED", label: "반려·승인 취소" }, { value: "ALL", label: "전체" }]} />
-        <p className="text-[12px] text-fixops-muted">승인은 기록만 합니다. 재고는 입고를 등록해야 늘어납니다.</p>
+        <p className="text-[12px] text-fixops-muted">일반 승인은 기록만 합니다. 정보 변경·재활성화 승인은 부품에 바로 반영됩니다.</p>
       </Card>
       <Card className="p-3">
         {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
           : <Table columns={columns} rows={rows} rowKey={(r) => r.requestId} empty="해당하는 요청이 없습니다." />}
         {!loading && data && <Pagination page={page} size={PAGE_SIZE} total={data.total} onChange={setPage} />}
       </Card>
-      {rejecting && <RejectModal request={rejecting} onClose={() => setRejecting(null)} onSubmit={(reason) => decide(rejecting, false, reason)} />}
+      {rejecting && canDecideRequest(caps,rejecting,false) && <RejectModal request={rejecting} onClose={() => setRejecting(null)} onSubmit={(reason) => decide(rejecting, false, reason)} />}
     </>
   );
 }

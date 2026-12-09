@@ -31,6 +31,7 @@ public class OrganizationOnboardingService {
         email=email.trim().toLowerCase(Locale.ROOT);name=name.trim();
         if(name.isBlank()||!Set.of("BUILDING","FACTORY").contains(kind))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         db.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 31))",email);
+        if(exists("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",email))throw conflict();
         db.update("update organization_onboarding_invitations set revoked_at=now() where invitee_email=? and organization_name=? and organization_kind=? and accepted_at is null and revoked_at is null and expires_at<=now()",email,name,kind);
         if(exists("select exists(select 1 from organization_onboarding_invitations where invitee_email=? and organization_name=? and organization_kind=? and accepted_at is null and revoked_at is null)",email,name,kind))throw conflict();
         Long id=db.queryForObject("insert into organization_onboarding_invitations(invitee_email,organization_name,organization_kind,created_by,expires_at) values (?,?,?,?,now()+interval '72 hours') returning id",Long.class,email,name,kind,actor);
@@ -58,6 +59,7 @@ public class OrganizationOnboardingService {
         db.queryForList("select id from members where id=? for update",actor);
         Member m=member(actor);
         if(!m.emailVerified||m.platformAdmin)throw denied();
+        if(exists("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",actor))throw conflict();
         var rows=db.queryForList("select * from organization_onboarding_invitations where id=? and invitee_email=lower(?) and accepted_at is null and revoked_at is null and expires_at>now() for update",id,m.email);
         if(rows.isEmpty())throw denied();
         var row=rows.getFirst();

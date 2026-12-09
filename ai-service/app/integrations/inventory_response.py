@@ -22,17 +22,17 @@ class InventoryMeta(ContractModel):
 
     sourceService: Literal["inventory"]
     resourceId: str = Field(min_length=1, max_length=100)
-    checkedAt: str = Field(min_length=1, max_length=64)
+    checkedAt: str = Field(min_length=1, max_length=40)
     visibility: Literal["organization"]
 
 
 class Part(ContractModel):
     """부품 ID, SKU, 이름, 재고 수량 및 단위를 정의하는 공통 Model"""
 
-    partId: int = Field(gt=0)
+    partId: int = Field(gt=0, le=2**63 - 1)
+    quantity: int = Field(ge=0, le=2**63 - 1)
     sku: str = Field(max_length=200)
     name: str = Field(max_length=200)
-    quantity: int = Field(ge=0)
     unit: str = Field(max_length=200)
 
 
@@ -45,7 +45,7 @@ class SearchPart(Part):
 class LowStockPart(Part):
     """안전재고 미만 부품 조회 결과에 필요한 안전재고 정보를 포함하는 Model"""
 
-    safetyStock: int = Field(ge=0)
+    safetyStock: int = Field(ge=0, le=2**63 - 1)
 
 
 class StockPart(LowStockPart):
