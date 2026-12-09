@@ -1,5 +1,5 @@
 import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "../member/OrganizationProvider";
 import { Alert, Button, Card, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -22,6 +22,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
   const [assetToOpen, setAssetToOpen] = useState(null);
+  const rootCreationAttempt = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
@@ -35,7 +36,36 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [organizationId, complexId, revision]);
+  useEffect(() => {
+    // 승인된 공동주택 단지에 루트가 없으면 Asset 화면 진입 시 단지 정보로 한 번 자동 생성한다.
+    if (kind !== "BUILDING" || !writable || complexId == null || loading || error) return;
+    const rootExists = items.some(item => item.locationType === "COMPLEX" && item.parentId == null);
+    if (rootExists) return;
+
+    const scopeKey = `${organizationId}:${complexId}`;
+    if (rootCreationAttempt.current === scopeKey) return;
+    rootCreationAttempt.current = scopeKey;
+    const displayName = String(complex?.display_name || complex?.name || `단지 #${complexId}`).trim();
+    const kaptCode = String(complex?.kapt_code || `C${complexId}`).trim();
+    createLocation(organizationId, complexId, {
+      parentId: null,
+      locationType: "COMPLEX",
+      code: kaptCode,
+      name: displayName,
+    }).then(() => {
+      setNotice("선택한 단지의 루트 위치를 자동으로 추가했습니다.");
+      setRevision(value => value + 1);
+    }).catch(e => {
+      // 다른 관리자가 먼저 만들었을 수 있으므로 충돌이면 목록만 다시 읽는다.
+      if (e?.response?.status === 409) {
+        setRevision(value => value + 1);
+        return;
+      }
+      setError(explainError(e));
+    });
+  }, [kind, writable, organizationId, complexId, complex, loading, error, items]);
   const selected = items.find(x => String(x.id) === String(selectedId));
+  const hasBuildingRoot = kind === "BUILDING" && items.some(item => item.locationType === "COMPLEX" && item.parentId == null);
   const parent = selected && items.find(x => x.id === selected.parentId);
   function openAssetHistory(assetId) {
     // 요약에서 요청한 설비를 설비 관리 탭이 열린 뒤 상세 팝업으로 전달한다.
@@ -107,7 +137,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
         {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} locationsLoading={loading} locationsError={error} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Card className="grid content-start gap-4 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && !hasBuildingRoot && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
             {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
               <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} />
             ) : !error && <p className="text-sm text-fixops-muted">등록된 위치가 없습니다.</p>}
