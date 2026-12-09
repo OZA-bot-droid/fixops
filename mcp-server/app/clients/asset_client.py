@@ -36,7 +36,11 @@ class AssetRestClient:
             base_url
             or settings.asset_service_url
         ).rstrip("/")
-        self.timeout_seconds = timeout_seconds
+        self.timeout_seconds = (
+            settings.asset_timeout_seconds
+            if timeout_seconds is None
+            else timeout_seconds
+        )
         self.transport = transport
 
     async def list_assets(
