@@ -55,4 +55,13 @@ class SessionValidatorTest {
         assertFalse(validator.isActive(token("not-a-uuid","42")).block());
         verifyNoInteractions(redis);
     }
+    @Test void previouslyAcceptedJwtIsRejectedImmediatelyAfterRedisRevocation() {
+        String sid=UUID.randomUUID().toString();
+        when(redis.opsForValue()).thenReturn(operations);
+        when(operations.get("fixops:auth:active:"+sid)).thenReturn(Mono.just("42"),Mono.empty());
+        Jwt jwt=token(sid,"42");
+        assertTrue(validator.isActive(jwt).block());
+        assertFalse(validator.isActive(jwt).block());
+        verify(operations,times(2)).get("fixops:auth:active:"+sid);
+    }
 }

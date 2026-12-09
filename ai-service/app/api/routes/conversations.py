@@ -11,11 +11,22 @@ from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access
+from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat, authorize_admin_permission
 from app.conversations.access import (
     get_allowed_document_ids,
+    effective_document_role,
+    require_document_sources,
+    require_inventory_sources,
+    effective_inventory_access,
+    effective_asset_access,
+    require_asset_sources,
+    _ASSET_READ,
+    _INVENTORY_READ,
+    message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
+    resolve_workorder_access,
+    workorder_sources_accessible,
 )
 from app.conversations.service import (
     send_conversation_message,
@@ -50,6 +61,7 @@ def require_owned_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -70,12 +82,23 @@ async def require_chat_scope(
 ) -> None:
     """역할에 따라 AI 채팅 접근권한을 검증"""
 
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=complex_id, access_token=access_token)
+        return
+
     if user.role == "USER":
         # require_verified_user()에서 JWT와 조직 Membership 검증
         # USER는 일반 채팅만 이용하며 문서 인가는 수행하지 않는다.
         return
 
-    if user.role in ("ADMIN", "TECHNICIAN"):
+    if user.role == "ADMIN":
+        await authorize_admin_permission(
+            user=user, complex_id=complex_id, access_token=access_token,
+            permission_code="AI_CHAT",
+        )
+        return
+
+    if user.role == "TECHNICIAN":
         await authorize_document_access(
             user=user,
             complex_id=complex_id,
@@ -139,11 +162,15 @@ async def create_conversation(
                 connection,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 complex_id=body.complex_id,
                 title=body.title,
             )
 
-    return await run_in_threadpool(create)
+    result = await run_in_threadpool(create)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
+    return result
 
 
 @router.get(
@@ -167,10 +194,14 @@ async def list_conversations(
                 connection,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 complex_id=complex_id,
             )
 
-    return await run_in_threadpool(fetch)
+    result = await run_in_threadpool(fetch)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=complex_id, access_token=access_token)
+    return result
 
 
 @router.get(
@@ -188,6 +219,7 @@ async def get_conversation_detail(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -203,6 +235,9 @@ async def get_conversation_detail(
         complex_id=conversation["complex_id"],
     )
 
+    document_role = await effective_document_role(user, conversation['complex_id'], access_token)
+    inventory_allowed = await effective_inventory_access(user, conversation['complex_id'], access_token)
+    asset_allowed = await effective_asset_access(user, conversation['complex_id'], access_token)
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -232,20 +267,32 @@ async def get_conversation_detail(
                 member_id=user.member_id,
                 organization_id=user.organization_id,
                 complex_id=current["complex_id"],
-                role=user.role,
+                role=document_role,
+                inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
             )
 
-            safe_messages = mask_inaccessible_messages(
-                messages,
-                allowed_ids,
-            )
+            return {**current, "messages": messages}, allowed_ids
 
-            return {
-                **current,
-                "messages": safe_messages,
-            }
-
-    return await run_in_threadpool(fetch_detail)
+    result, allowed_ids = await run_in_threadpool(fetch_detail)
+    if asset_allowed and not await effective_asset_access(user, conversation["complex_id"], access_token):
+        asset_allowed = False
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
+    if inventory_allowed and not await effective_inventory_access(user, conversation["complex_id"], access_token):
+        inventory_allowed = False
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
+    if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
+        document_role = 'USER'
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
+    if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN"):
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+    decision = await resolve_workorder_access(
+        user, conversation["complex_id"], access_token,
+        [source for message in result["messages"] if message["role"] == "assistant"
+         for source in (message.get("sources") if isinstance(message.get("sources"), list) else [])],
+    )
+    return {**result, "messages": mask_inaccessible_messages(
+        result["messages"], allowed_ids, workorder_access=decision,
+    )}
 
 
 @router.patch(
@@ -264,6 +311,7 @@ async def rename_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -298,6 +346,7 @@ async def rename_conversation(
                 conversation_id=conversation_id,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 title=body.title,
             )
 
@@ -309,6 +358,8 @@ async def rename_conversation(
             detail="Conversation not found",
         )
 
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     return updated
 
 
@@ -327,6 +378,7 @@ async def delete_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -361,6 +413,7 @@ async def delete_conversation(
                 conversation_id=conversation_id,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
             )
 
     deleted = await run_in_threadpool(delete)
@@ -390,6 +443,7 @@ async def send_message(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -413,6 +467,39 @@ async def send_message(
     )
 
 
+
+async def require_stream_document_access(user, complex_id, access_token, sources):
+    """Check private source dependencies, including non-public listing metadata."""
+    if not sources:
+        return
+    await require_inventory_sources(user, complex_id, access_token, sources)
+    await require_asset_sources(user, complex_id, access_token, sources)
+    await require_document_sources(user, complex_id, access_token, sources)
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    if not workorder_sources_accessible(sources, decision):
+        raise HTTPException(status_code=403, detail="WorkOrder access denied")
+    def check_acl():
+        message = {"role": "assistant", "sources": sources}
+        document_ids = referenced_document_ids([message])
+        if any(i > 0 for i in document_ids):
+            with connect_database() as connection:
+                allowed = get_allowed_document_ids(
+                    connection, document_ids=document_ids,
+                    member_id=user.member_id, organization_id=user.organization_id,
+                    complex_id=complex_id, role=user.role,
+                )
+        else:
+            allowed = get_allowed_document_ids(
+                None, document_ids=document_ids, member_id=user.member_id,
+                organization_id=user.organization_id, complex_id=complex_id, role=user.role,
+            )
+        allowed.add(_INVENTORY_READ)
+        allowed.add(_ASSET_READ)
+        return message_is_accessible(message, allowed, workorder_access=decision)
+    if not await run_in_threadpool(check_acl):
+        raise HTTPException(status_code=403, detail="Document access changed")
+
+
 @router.post("/start/stream")
 async def start_conversation_stream(
     body: ConversationStartRequest,
@@ -426,14 +513,24 @@ async def start_conversation_stream(
         complex_id=body.complex_id,
     )
 
+    dependencies = []
+
+    def remember_sources(sources):
+        dependencies.extend(sources)
+
     async def execute(on_event):
         return await start_conversation_message(
             body=body, user=user, access_token=access_token,
             request_key=idempotency_key, on_event=on_event,
+            on_document_sources=remember_sources,
         )
 
+    async def before_delivery():
+        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
+        await require_stream_document_access(user, body.complex_id, access_token, dependencies)
+
     return StreamingResponse(
-        stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -452,6 +549,7 @@ async def send_message_stream(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -461,15 +559,25 @@ async def send_message_stream(
         complex_id=conversation["complex_id"],
     )
 
+    dependencies = []
+
+    def remember_sources(sources):
+        dependencies.extend(sources)
+
     async def execute(on_event):
         return await send_conversation_message(
             conversation_id=conversation_id, body=body,
             user=user, access_token=access_token,
             request_key=idempotency_key, on_event=on_event,
+            on_document_sources=remember_sources,
         )
 
+    async def before_delivery():
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+        await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
+
     return StreamingResponse(
-        stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -480,6 +588,7 @@ def load_owned_conversation(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
 ) -> dict | None:
     with connect_database() as connection:
         return repo.get_conversation(
@@ -487,4 +596,5 @@ def load_owned_conversation(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
         )

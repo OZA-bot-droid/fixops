@@ -49,22 +49,9 @@ export const nav = [
     buildingManagement: true,
   },
   {
-    name: "주민 등록·세대 연결",
-    url: "/residents/enroll",
-    icon: "house-plus",
-    resident: true,
-  },
-  {
-    name: "입주자 등록 코드",
-    url: "/residents/registration-codes",
+    name: "세대 계정 관리",
+    url: "/households/manage",
     icon: "key",
-    roles: ["ADMIN"],
-    buildingOnly: true,
-  },
-  {
-    name: "주민 등록 심사",
-    url: "/residents/review",
-    icon: "user-check",
     roles: ["ADMIN"],
     buildingOnly: true,
   },
@@ -109,10 +96,8 @@ export const navigationGroups = [
   {
     title: "입주자 관리",
     urls: [
-      "/residents/enroll",
+      "/households/manage",
       "/roster",
-      "/residents/registration-codes",
-      "/residents/review",
     ],
   },
   { title: "시스템 관리", urls: ["/audit"] },

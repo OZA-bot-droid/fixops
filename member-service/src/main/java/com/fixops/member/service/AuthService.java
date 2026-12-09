@@ -29,6 +29,8 @@ public class AuthService {
     private final TransactionTemplate txTemplate;
     private final JwtEncoder jwtEncoder;
     private final SecureRandom random = new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdAuthorizationService householdAuthorization;
 
     @Value("${fixops.jwt.issuer}")
     private String issuer;
@@ -61,6 +63,114 @@ public class AuthService {
         return members.save(new Member(normalized, encoder.encode(password), name.trim(), false));
     }
 
+    // Household login requires active occupancy and a dedicated session identity.
+    public TokenResult loginHousehold(String loginId,String password,String userAgent) {
+        return prepareHouseholdSession(loginId,password,userAgent);
+    }
+
+    private static ResponseStatusException invalidHouseholdCredentials(){
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS");
+    }
+
+    private record HouseholdCredentials(Member member, HouseholdAuthorizationService.Scope scope) {}
+
+    // Caller must own a transaction spanning credential verification and session creation.
+    // Lock member before session rows, consistent with household reset.
+    private HouseholdCredentials verifyHouseholdCredentials(String loginId,String password){
+        var identifier=LoginIdentifier.parse(null,loginId);
+        if(password==null||password.isEmpty()||password.getBytes(StandardCharsets.UTF_8).length>72)
+            throw invalidHouseholdCredentials();
+        Member member=members.lockHouseholdByLoginId(identifier.value()).orElseThrow(AuthService::invalidHouseholdCredentials);
+        if(member.isPersonal()||member.platformAdmin||member.mustChangePassword||!encoder.matches(password,member.passwordHash))
+            throw invalidHouseholdCredentials();
+        try{
+            var scope=householdAuthorization.current(member.id);
+            return new HouseholdCredentials(member,scope);
+        }catch(ResponseStatusException ex){
+            if(ex.getStatusCode().value()==403)throw invalidHouseholdCredentials();
+            throw ex;
+        }
+    }
+
+    // Create the household session and activate its Redis identity after commit.
+    private TokenResult prepareHouseholdSession(String loginId,String password,String userAgent){
+        UUID sid=UUID.randomUUID();
+        TokenResult tokens=txTemplate.execute(status->{
+            var credentials=verifyHouseholdCredentials(loginId,password);
+            var member=credentials.member();
+            var scope=credentials.scope();
+            AuthSession session=new AuthSession(sid,member.id,Instant.now().plus(Duration.ofDays(refreshDays)));
+            session.occupancyVersion=scope.occupancyVersion();
+            session.deviceLabel=SessionDeviceLabel.from(userAgent);
+            authSessions.saveAndFlush(session);
+            return issueScoped(member,session);
+        });
+        Long memberId=((Number)tokens.member().get("id")).longValue();
+        long version=((Number)tokens.member().get("occupancyVersion")).longValue();
+        try{
+            txTemplate.execute(status->{
+                members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+                AuthSession stored=authSessions.lockById(sid).orElseThrow(AuthService::invalidHouseholdCredentials);
+                if(!memberId.equals(stored.memberId)||!Objects.equals(stored.occupancyVersion,version)||stored.revoked||!stored.expiresAt.isAfter(Instant.now()))
+                    throw invalidHouseholdCredentials();
+                householdAuthorization.requireSession(memberId,sid,version);
+                cache.activateHousehold(sid,memberId,version,stored.expiresAt);
+                return null;
+            });
+            return tokens;
+        }catch(RuntimeException failure){
+            try{
+                txTemplate.execute(status->{
+                    members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+                    AuthSession stored=authSessions.lockById(sid).orElse(null);
+                    if(stored!=null){
+                        stored.revoked=true;stored.revokedAt=Instant.now();
+                        sessions.revokeByAuthSessionId(sid);
+                    }
+                    return null;
+                });
+            }catch(RuntimeException ex){failure.addSuppressed(ex);}
+            try{cache.revoke(sid);}catch(RuntimeException ex){failure.addSuppressed(ex);}
+            if(failure instanceof ResponseStatusException rse)throw rse;
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"SESSION_STORE_UNAVAILABLE",failure);
+        }
+    }
+
+    // Internal household refresh. Resolve the member without taking a session lock,
+    // then lock member -> session, matching reset and session activation order.
+    private TokenResult refreshHousehold(String raw,UUID expectedSid,Long expectedMemberId){
+        if((expectedSid==null)!=(expectedMemberId==null))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        String hash=sha(raw);
+        TokenResult result=txTemplate.execute(status->{
+            UUID sid=sessions.findSessionIdByTokenHash(hash).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN"));
+            // Scalar lookup avoids loading a stale session entity before acquiring locks.
+            Long memberId=authSessions.findOwnerId(sid).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
+            if(expectedSid!=null&&(!expectedSid.equals(sid)||!expectedMemberId.equals(memberId)))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"SESSION_SCOPE_DENIED");
+            Member member=members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+            AuthSession session=authSessions.lockById(sid).orElseThrow(AuthService::invalidHouseholdCredentials);
+            if(member.isPersonal()||!memberId.equals(session.memberId)||session.occupancyVersion==null||session.revoked||!session.expiresAt.isAfter(Instant.now()))
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+            householdAuthorization.requireSession(memberId,sid,session.occupancyVersion);
+            try{
+                if(!cache.isHouseholdActive(sid,memberId,session.occupancyVersion))
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"SESSION_NOT_ACTIVE");
+            }catch(DataAccessException ex){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"SESSION_STORE_UNAVAILABLE",ex);}
+            RefreshSession token=sessions.findByTokenHash(hash).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN"));
+            Instant now=Instant.now();
+            if(!sid.equals(token.authSessionId)||!memberId.equals(token.memberId)||!token.expiresAt.isAfter(now))
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN");
+            if(token.revoked){revokeSession(session);return null;}
+            token.revoked=true;
+            sessions.saveAndFlush(token);
+            session.lastRefreshedAt=now;
+            return issueScoped(member,session);
+        });
+        if(result==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"REFRESH_TOKEN_REUSED");
+        return result;
+    }
+
     public TokenResult login(String email, String password) {
         return login(email, password, null);
     }
@@ -70,6 +180,7 @@ public class AuthService {
         TokenResult tokens = txTemplate.execute(status -> {
             Member member = members.lockByEmail(email.trim().toLowerCase(Locale.ROOT))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS"));
+            requirePersonalAuthentication(member);
             if (!encoder.matches(password, member.passwordHash))
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
             AuthSession session = new AuthSession(sessionId, member.id,
@@ -122,6 +233,10 @@ public class AuthService {
     // 의도적으로 @Transactional을 붙이지 않는다.
     // 재사용 탐지 시 DB 회수를 커밋하고 난 뒤 401을 반환해야 한다.
     public TokenResult refresh(String raw, UUID expectedSid, Long expectedMemberId) {
+        // Select the refresh path from the stored session, never from client claims.
+        boolean household=Boolean.TRUE.equals(txTemplate.execute(status->sessions.findSessionIdByTokenHash(sha(raw))
+            .flatMap(authSessions::findOccupancyVersion).isPresent()));
+        if(household)return refreshHousehold(raw,expectedSid,expectedMemberId);
         if ((expectedSid == null) != (expectedMemberId == null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
         String hash = sha(raw);
@@ -130,6 +245,9 @@ public class AuthService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN"));
             AuthSession session = authSessions.lockById(sid)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+            // The personal refresh path never rotates household credentials.
+            if (session.occupancyVersion != null)
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION");
             // 세션을 먼저 잠그고 실제 토큰 엔티티를 조회한다.
             RefreshSession token = sessions.findByTokenHash(hash)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN"));
@@ -160,6 +278,23 @@ public class AuthService {
         if (result == null)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REUSED");
         return result;
+    }
+
+    @Transactional
+    public Map<String,Object> currentHousehold(long memberId,UUID sid,long version){
+        var scope=householdAuthorization.requireSession(memberId,sid,version);
+        var member=members.findById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+        return householdMemberView(member,memberships.findActiveScopes(memberId),scope);
+    }
+
+    @Transactional
+    public void logoutHousehold(Long memberId,UUID sid,long version,String raw){
+        members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+        AuthSession session=authSessions.lockById(sid).orElseThrow(AuthService::invalidHouseholdCredentials);
+        householdAuthorization.requireSession(memberId,sid,version);
+        if(!Objects.equals(session.occupancyVersion,version))throw invalidHouseholdCredentials();
+        requireMatchingCookie(session,memberId,sid,raw);
+        revokeSession(session);
     }
 
     @Transactional
@@ -291,7 +426,52 @@ public class AuthService {
         sessions.revokeByAuthSessionId(session.id);
     }
 
+    // The personal authentication path never accepts a household account.
+    static void requirePersonalAuthentication(Member member) {
+        if (!member.isPersonal())
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+    }
+
+    private Map<String,Object> memberView(Member member, Object scopes) {
+        Map<String,Object> view = new LinkedHashMap<>();
+        view.put("id",member.id);
+        view.put("email",member.email);
+        view.put("name",member.displayName);
+        view.put("platformAdmin",member.platformAdmin);
+        view.put("emailVerified",member.emailVerified);
+        view.put("memberships",scopes);
+        view.put("accountType",member.accountType);
+        view.put("loginId",member.loginId);
+        view.put("mustChangePassword",member.mustChangePassword);
+        return view;
+    }
+
+    private Map<String,Object> householdMemberView(Member member,List<Map<String,Object>> scopes,HouseholdAuthorizationService.Scope scope){
+        if(member.isPersonal()||member.platformAdmin||member.mustChangePassword||scope.memberId()!=member.id||
+                scopes.size()!=1||!"USER".equals(scopes.getFirst().get("role"))||
+                !"BUILDING".equals(scopes.getFirst().get("organizationKind"))||
+                !Objects.equals(scopes.getFirst().get("organizationId"),scope.organizationId())||
+                !Objects.equals(scopes.getFirst().get("membershipId"),scope.membershipId()))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        var view=memberView(member,scopes);
+        view.put("occupancyVersion",scope.occupancyVersion());
+        view.put("householdScope",Map.of("organizationId",scope.organizationId(),"complexId",scope.complexId(),"locationId",scope.locationId()));
+        return view;
+    }
+
     private TokenResult issue(Member member, AuthSession session) {
+        // Personal issuance must not bypass the household-specific path.
+        requirePersonalAuthentication(member);
+        return issueScoped(member,session);
+    }
+
+    private TokenResult issueScoped(Member member, AuthSession session) {
+        if(member.isPersonal() && session.occupancyVersion!=null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        HouseholdAuthorizationService.Scope householdScope=null;
+        if(!member.isPersonal()) {
+            if(session.occupancyVersion==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+            householdScope=householdAuthorization.requireSession(member.id,session.id,session.occupancyVersion);
+        }
         Instant now = Instant.now();
         Instant accessExpiry = now.plus(Duration.ofMinutes(accessMinutes));
         if (accessExpiry.isAfter(session.expiresAt)) accessExpiry = session.expiresAt;
@@ -299,12 +479,17 @@ public class AuthService {
         if (expiresIn <= 0)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_EXPIRED");
         var orgs = memberships.findActiveScopes(member.id);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        var view=householdScope==null?memberView(member,orgs):householdMemberView(member,orgs,householdScope);
+        JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .issuer(issuer).audience(List.of(audience)).issuedAt(now)
                 .expiresAt(accessExpiry)
                 .subject(member.id.toString()).claim("sid", session.id.toString())
-                .claim("email", member.email).claim("platform_admin", member.platformAdmin)
-                .claim("memberships", orgs).build();
+                .claim("platform_admin", member.platformAdmin)
+                .claim("account_type", member.accountType)
+                .claim("memberships", orgs);
+        if(member.isPersonal()) claimsBuilder.claim("email",member.email);
+        else claimsBuilder.claim("occupancy_version",session.occupancyVersion);
+        JwtClaimsSet claims=claimsBuilder.build();
         String access = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(SignatureAlgorithm.RS256).keyId("fixops-key-1").build(), claims)).getTokenValue();
         byte[] bytes = new byte[32];
@@ -314,16 +499,15 @@ public class AuthService {
         if (refreshExpiry.isAfter(session.expiresAt)) refreshExpiry = session.expiresAt;
         sessions.save(new RefreshSession(UUID.randomUUID(), session.id, member.id, sha(refresh), refreshExpiry));
         return new TokenResult(access, refresh, expiresIn, refreshExpiry, session.id,
-                Map.of("id", member.id, "email", member.email, "name", member.displayName,
-                        "platformAdmin", member.platformAdmin, "emailVerified", member.emailVerified, "memberships", orgs));
+                view);
     }
 
     @Transactional
     public Map<String,Object> currentMember(long id) {
         Member member=members.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
         var active=memberships.findActiveScopes(id);
-        return Map.of("id",member.id,"email",member.email,"name",member.displayName,
-            "platformAdmin",member.platformAdmin,"emailVerified",member.emailVerified,"memberships",active);
+        requirePersonalAuthentication(member);
+        return memberView(member, active);
     }
 
     @Transactional

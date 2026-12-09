@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {memberCapabilities,memberRouteAllowed,canEditStaff,canEditComplex} from "./memberManagementPolicy.mjs";
+const scope=(grants=[],extra={})=>({activeRole:"ADMIN",activeOrganizationId:"1",adminKind:"DELEGATED",hasAdminPermission:k=>grants.includes(k),...extra});
+test("read and invite independently admit member page",()=>{assert.equal(memberRouteAllowed(scope(["TECHNICIAN_INVITE"]),"/members/manage"),true);assert.equal(memberRouteAllowed(scope(["TECHNICIAN_INVITE"]),"/complexes/access"),false);assert.equal(memberRouteAllowed(scope(),"/members/manage"),false)});
+test("loading error and nonadmin fail closed",()=>{for(const extra of [{adminPermissionsLoading:true},{adminPermissionsError:"offline"},{activeRole:"USER"}])assert.equal(memberRouteAllowed(scope(["MEMBER_READ"],extra),"/members/manage"),false)});
+test("ordinary staff actions never edit ADMIN or household",()=>{const c=memberCapabilities(scope(["TECHNICIAN_MANAGE"],{adminKind:"OWNER"}));for(const role of ["role","remove"])assert.equal(canEditStaff(c,{role:"ADMIN",status:"ACTIVE",account_type:"PERSONAL"},role),false);assert.equal(canEditStaff(c,{role:"TECHNICIAN",status:"ACTIVE",account_type:"HOUSEHOLD"},"remove"),false);assert.equal(canEditComplex(c,{role:"ADMIN"}),false)});
+test("delegated manager can remove technician but not change role",()=>{const c=memberCapabilities(scope(["TECHNICIAN_MANAGE"])),item={role:"TECHNICIAN",status:"ACTIVE",account_type:"PERSONAL"};assert.equal(canEditStaff(c,item,"remove"),true);assert.equal(canEditStaff(c,item,"role"),false);assert.equal(canEditComplex(c,item),true)});

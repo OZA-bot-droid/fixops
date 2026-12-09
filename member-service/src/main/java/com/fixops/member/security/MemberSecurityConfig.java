@@ -1,6 +1,7 @@
 package com.fixops.member.security;
 
 import com.fixops.member.service.AuthSessionCache;
+import com.fixops.member.service.HouseholdAuthorizationService;
 import com.nimbusds.jose.jwk.*;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.*;
@@ -60,18 +61,20 @@ public class MemberSecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain filter(HttpSecurity http, AuthSessionCache sessions,
+    SecurityFilterChain filter(HttpSecurity http, AuthSessionCache sessions, HouseholdAuthorizationService households,
                                @Value("${fixops.cookie.allowed-origins}") String allowedOrigins) throws Exception {
         AuthenticationEntryPoint entry = (request, response, ex) ->
                 AuthSecurityErrors.write(request, response, 401, "UNAUTHENTICATED", "인증이 필요합니다.");
         AccessDeniedHandler denied = (request, response, ex) ->
                 AuthSecurityErrors.write(request, response, 403, "ORG_ACCESS_DENIED", "접근할 수 없습니다.");
+        var sessionFilter=new MemberSessionFilter(sessions,households);
         return http.csrf(csrf -> csrf.disable())
                 .addFilterBefore(new AuthOriginFilter(allowedOrigins), CsrfFilter.class)
-                .addFilterAfter(new MemberSessionFilter(sessions), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(sessionFilter, BearerTokenAuthenticationFilter.class)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers(HttpMethod.POST, "/members/signup", "/members/login", "/members/refresh", "/members/clear-cookie", "/members/password/reset/request", "/members/password/reset/verify", "/members/password/reset/confirm", "/members/email/find/request", "/members/email/find/verify").permitAll()
+                        .requestMatchers("/resident-enrollments", "/resident-enrollments/**").denyAll()
+                        .requestMatchers(HttpMethod.POST, "/members/household/activate", "/members/signup", "/members/login", "/members/refresh", "/members/clear-cookie", "/members/password/reset/request", "/members/password/reset/verify", "/members/password/reset/confirm", "/members/email/find/request", "/members/email/find/verify").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(entry).accessDeniedHandler(denied))

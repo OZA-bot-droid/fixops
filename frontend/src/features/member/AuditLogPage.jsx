@@ -11,20 +11,21 @@ const operations = {
   INVITATION_CREATE: "구성원 초대",
   INVITATION_ACCEPT: "초대 수락",
   MEMBER_ROLE_CHANGE: "역할 변경",
+  ADMIN_PERMISSION_REPLACE: "위임 관리자 권한 변경",
+  ADMIN_DELEGATION_REVOKE: "위임 관리자 권한 회수",
+  ADMIN_OWNER_TRANSFER: "대표 관리자 이전",
   MEMBER_DEACTIVATE: "구성원 비활성화",
   COMPLEX_APPLY: "단지 관리 신청",
   COMPLEX_DECISION: "단지 심사",
   COMPLEX_ACCESS_GRANT: "단지 권한 부여",
   COMPLEX_ACCESS_REVOKE: "단지 권한 회수",
   ROSTER_COMMIT: "명부 반영",
-  RESIDENT_APPLY: "주민 등록 신청",
-  RESIDENT_CODE_VERIFIED: "등록 코드 인증",
-  RESIDENT_OTP_VERIFIED: "연락처 인증",
-  RESIDENT_APPROVE: "주민 등록 승인",
-  RESIDENT_REJECT: "주민 등록 반려",
-  RESIDENT_MOVE_OUT_REJECT: "퇴거로 주민 신청 반려",
-  RESIDENT_CODE_ISSUE: "등록 코드 발급",
-  RESIDENT_CODE_REVOKE: "등록 코드 회수",
+  ROSTER_MANUAL_CREATE: "입주자 명부 직접 등록",
+  RESIDENT_MANUAL_MOVE_OUT: "입주자 명부 퇴거",
+  HOUSEHOLD_GENERATE: "세대 계정 생성",
+  HOUSEHOLD_ACTIVATION_ISSUE: "세대 활성화 코드 발급",
+  HOUSEHOLD_ACTIVATE: "세대 계정 활성화",
+  HOUSEHOLD_RESET: "세대 계정 초기화",
 };
 const states = {
   ACTIVE: "활성",
@@ -33,21 +34,24 @@ const states = {
   TECHNICIAN: "기술자",
   USER: "일반 사용자",
   PENDING_APPROVAL: "승인 대기",
-  PENDING_REVIEW: "심사 대기",
-  PENDING_VERIFICATION: "인증 대기",
   APPROVED: "승인",
   REJECTED: "반려",
   PREVIEW: "확정 대기",
   COMPLETE: "반영 완료",
   ISSUED: "발급",
   REVOKED: "회수",
+  ACTIVE_UNLINKED: "활성 명부",
+  ACTIVE_LINKED: "활성 연결",
+  MOVED_OUT: "퇴거",
+  VACANT: "공실",
+  PENDING_ACTIVATION: "활성화 대기",
 };
 const types = {
   membership: "구성원",
   complex: "단지",
-  resident_enrollment: "주민 신청",
-  resident_registration_code: "등록 코드",
+  roster_entry: "입주자 명부",
   roster_import: "명부 작업",
+  household: "세대 계정",
 };
 const date = (value) =>
   value
@@ -155,13 +159,7 @@ export default function AuditLogPage() {
             onClick={() => {
               setOperation("");
               setDays("30");
-              setQuery((q) => ({
-                ...q,
-                operation: "",
-                days: 30,
-                page: 0,
-                revision: q.revision + 1,
-              }));
+              setQuery((q) => ({ ...q, operation: "", days: 30, page: 0, revision: q.revision + 1 }));
             }}
           >
             조건 초기화
@@ -231,7 +229,7 @@ export default function AuditLogPage() {
                       {row.actor_name || `회원 #${row.actor_id}`}
                     </td>
                     <td className="px-4 py-3">
-                      {types[row.target_type] || row.target_type} #
+                      {row.operation === "HOUSEHOLD_GENERATE" ? "단지" : types[row.target_type] || row.target_type} #
                       {row.target_id}
                     </td>
                     <td className="px-4 py-3">{state(row.before_state)}</td>

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FixOps technician assignment event v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "reportId",
+    "workOrderId",
+    "organizationId",
+    "complexId",
+    "locationId",
+    "reporterMemberId",
+    "reporterOccupancyVersion",
+    "eventType",
+    "occurredAt",
+    "assignmentHistoryId",
+    "assignedTechnicianId"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reportId": {
+      "type": "null"
+    },
+    "workOrderId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "organizationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "complexId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "locationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterMemberId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterOccupancyVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "eventType": {
+      "const": "WORK_ORDER_ASSIGNED"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "assignmentHistoryId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "assignedTechnicianId": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reporterOccupancyVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "complexId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  ]
+}

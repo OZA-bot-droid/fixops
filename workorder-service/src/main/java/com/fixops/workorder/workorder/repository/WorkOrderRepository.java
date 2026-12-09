@@ -12,8 +12,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
+import java.util.List;
 
 public interface WorkOrderRepository extends JpaRepository<WorkOrder, Long> {
+
+    List<WorkOrder> findByOrganizationIdAndComplexIdAndIdIn(Long organizationId, Long complexId, List<Long> ids);
 
     // 같은 조직·단지 내 작업지시 목록
     Page<WorkOrder> findByOrganizationIdAndComplexId(Long organizationId, Long complexId, Pageable pageable);

@@ -1,3 +1,4 @@
+import { allowsAdminOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { useAuth } from "../../member/AuthProvider";
 import { sameId } from "../utils/ids";
@@ -33,6 +34,7 @@ export function useScope() {
     scope,
 
     role: o.activeRole,
+    hasOperation: code=>allowsAdminOperation(o,code),
 
     actor: user?.id,
 

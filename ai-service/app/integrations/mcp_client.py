@@ -12,6 +12,8 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+ALLOWED_TOOLS = frozenset({"mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts", "get_asset_info", "search_assets", "get_work_order", "search_work_orders", "get_my_work_orders", "get_available_slots"})
+
 ERROR_CODES = {
     "INVALID_INPUT", "UNAUTHENTICATED", "ORG_ACCESS_DENIED",
     "RESOURCE_NOT_FOUND", "DEPENDENCY_UNAVAILABLE", "RATE_LIMITED",
@@ -37,7 +39,11 @@ def validate_payload(payload: object) -> dict:
 
 
 async def invoke_tool(name: str, arguments: dict, *, headers: dict) -> dict:
+    if name not in ALLOWED_TOOLS:
+        raise HTTPException(status_code=403, detail="MCP tool not permitted")
     settings = get_settings()
+    if name == "get_available_slots" and not getattr(settings, "booking_tools_enabled", False):
+        raise HTTPException(403, "Booking tool disabled")
     try:
         async with asyncio.timeout(12):
             async with httpx2.AsyncClient(

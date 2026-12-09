@@ -23,7 +23,7 @@ class EmailFindSecurityTest {
     private final VerificationDelivery delivery=mock(VerificationDelivery.class);
     private final RequestRateLimiter limiter=mock(RequestRateLimiter.class);
     private final EmailFindService service=new EmailFindService(db,tx,phones,new RosterCrypto("",""),delivery,limiter,Base64.getEncoder().encodeToString(key));
-    @BeforeEach void setup(){when(phones.lookup(PHONE)).thenReturn(LOOKUP); when(delivery.residentSmsEnabled()).thenReturn(true);}
+    @BeforeEach void setup(){when(phones.lookup(PHONE)).thenReturn(LOOKUP); when(delivery.smsEnabled()).thenReturn(true);}
     @AfterEach void close(){service.close();}
     private String hash() throws Exception {
         Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(key,"HmacSHA256"));
@@ -44,7 +44,7 @@ class EmailFindSecurityTest {
     @Test void ambiguousMatchFailsClosed() throws Exception {challenge(0,"SMS");email("SMS",List.of("a@example.com","b@example.com"));assertEquals(false,service.verify("Tester",PHONE,id,CODE).get("verified"));}
     @Test void demoDoesNotUseSmsChallenge() throws Exception {challenge(0,"SMS");when(delivery.mock("EMAIL_FIND")).thenReturn(true);assertEquals(false,service.verify("Tester",PHONE,id,CODE).get("verified"));verify(db).queryForList(startsWith("select code_hash,attempts"),eq(id),eq(LOOKUP),eq("DEMO"));}
     @Test void demoUsesDemoContactsOnly() throws Exception {when(delivery.mock("EMAIL_FIND")).thenReturn(true);challenge(0,"DEMO");email("DEMO",List.of("demo@example.com"));assertEquals("dem****@example.com",service.verify("Tester",PHONE,id,CODE).get("maskedEmail"));}
-    @Test void disabledProviderFailsClosed(){when(delivery.residentSmsEnabled()).thenReturn(false);assertEquals(503,assertThrows(ResponseStatusException.class,()->service.request(PHONE)).getStatusCode().value());verifyNoInteractions(db,tx);}
+    @Test void disabledProviderFailsClosed(){when(delivery.smsEnabled()).thenReturn(false);assertEquals(503,assertThrows(ResponseStatusException.class,()->service.request(PHONE)).getStatusCode().value());verifyNoInteractions(db,tx);}
     @Test void requestRateLimitPreventsChallenge(){doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS)).when(limiter).check("email-find-request-minute",LOOKUP,1,60);assertEquals(429,assertThrows(ResponseStatusException.class,()->service.request(PHONE)).getStatusCode().value());verifyNoInteractions(db,tx);}
     @Test void demoRequestReturnsCodeWithoutAccountLookup(){
         when(delivery.mock("EMAIL_FIND")).thenReturn(true);

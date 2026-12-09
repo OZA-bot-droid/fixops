@@ -11,7 +11,7 @@ import { workOrderLink } from "../../api/notificationHistory.mjs";
 export default function NotificationBell(props){
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
-  return <ScopedBell key={JSON.stringify([user.id,organizationId,membershipId,role,kind,complexId])} organizationId={organizationId} complexId={complexId} role={role}/>;
+  return <ScopedBell key={JSON.stringify([user.id,user.accountType ?? "PERSONAL",user.occupancyVersion ?? null,user.householdScope?.locationId ?? null,organizationId,membershipId,role,kind,complexId])} organizationId={organizationId} complexId={complexId} role={role}/>;
 }
 function displayDate(value){
   if(value==null)return "—";

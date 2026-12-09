@@ -43,6 +43,13 @@ public class LocationService {
         return result.stream().map(LocationResponse::from).toList();
     }
 
+    public LocationResponse householdUnit(Long organizationId,Long complexId,Long locationId) {
+        Location unit=findInScope(locationId,organizationId,complexId);
+        if(unit.getLocationType()!=LocationType.UNIT||unit.getStatus()!=LocationStatus.ACTIVE||!allParentsActive(unit))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        return LocationResponse.from(unit);
+    }
+
     @Transactional
     public LocationResponse create(LocationCreateRequest request) {
         validateBusinessRegistrationNumber(request.locationType(), request.parentId(),

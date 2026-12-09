@@ -3,6 +3,11 @@ from typing import Any
 import grpc
 import pytest
 import pytest_asyncio
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
 
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
@@ -21,13 +26,16 @@ class FakeScheduleService(
     schedule_pb2_grpc.ScheduleQueryServiceServicer
 ):
     async def GetAvailableSlots(self, request, context):
-        if request.asset_id == 101:
+        metadata = dict(context.invocation_metadata())
+        if metadata.get("x-fixops-service-key")!=KEY or metadata.get("authorization")!="Bearer test-token":
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED,"Missing delegation")
+        if request.work_order_id == 101:
             await context.abort(
                 grpc.StatusCode.PERMISSION_DENIED,
                 "Internal permission details",
             )
 
-        if request.asset_id == 102:
+        if request.work_order_id == 102:
             await context.abort(
                 grpc.StatusCode.UNAVAILABLE,
                 "Internal database details",
@@ -42,6 +50,8 @@ class FakeScheduleService(
                 ),
             ],
             checked_at="2026-11-22T08:00:00Z",
+            work_order_id=request.work_order_id, date=request.date,
+            time_zone="Asia/Seoul", duration_minutes=60, slot_interval_minutes=30,
         )
 
 
@@ -67,7 +77,7 @@ async def grpc_server_address():
 
 async def call_test_mcp_tool(
     grpc_server_address: str,
-    asset_id: int,
+    work_order_id: int,
 ):
     async with grpc.aio.insecure_channel(
         grpc_server_address,
@@ -81,9 +91,10 @@ async def call_test_mcp_tool(
         async def get_test_slots() -> dict[str, Any]:
             result = await execute_grpc_tool(
                 grpc_client=grpc_client,
-                asset_id=asset_id,
+                work_order_id=work_order_id,
                 target_date="2026-12-01",
-                duration_minutes=60,
+                context=CONTEXT,
+                service_key=KEY,
                 trace_id="test-trace-e2e",
             )
 
@@ -100,7 +111,7 @@ async def call_test_mcp_tool(
 async def test_mcp_grpc_e2e_success(grpc_server_address):
     response = await call_test_mcp_tool(
         grpc_server_address,
-        asset_id=100,
+        work_order_id=100,
     )
 
     assert response.is_error is False
@@ -115,7 +126,7 @@ async def test_mcp_grpc_e2e_success(grpc_server_address):
 
 
 @pytest.mark.parametrize(
-    "asset_id, expected_code, expected_retryable",
+    "work_order_id, expected_code, expected_retryable",
     [
         (101, "ORG_ACCESS_DENIED", False),
         (102, "DEPENDENCY_UNAVAILABLE", True),
@@ -124,13 +135,13 @@ async def test_mcp_grpc_e2e_success(grpc_server_address):
 @pytest.mark.asyncio
 async def test_mcp_grpc_e2e_failure(
     grpc_server_address,
-    asset_id,
+    work_order_id,
     expected_code,
     expected_retryable,
 ):
     response = await call_test_mcp_tool(
         grpc_server_address,
-        asset_id=asset_id,
+        work_order_id=work_order_id,
     )
 
     assert response.is_error is True

@@ -12,6 +12,8 @@ public class AuthSession {
     public UUID id;
     @Column(name = "member_id", nullable = false)
     public Long memberId;
+    @Column(name = "occupancy_version")
+    public Long occupancyVersion;
     @Column(name = "expires_at", nullable = false)
     public Instant expiresAt;
     @Column(nullable = false)

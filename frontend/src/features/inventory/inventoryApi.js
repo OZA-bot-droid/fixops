@@ -17,6 +17,8 @@ let scope = {};
 export function setInventoryScope({ organizationId, complexId }) {
   scope = { organizationId, ...(complexId != null ? { complexId } : {}) };
 }
+export const captureInventoryScope = () => Object.freeze({...scope});
+export const isCurrentInventoryScope = captured => captured?.organizationId === scope.organizationId && captured?.complexId === scope.complexId;
 const withScope = (params = {}) => ({ ...scope, ...params });
 
 // 멱등 키: 화면이 만들어 보낸다. 같은 작업을 재시도할 때는 같은 키를 다시 보낸다 (D7 계약).

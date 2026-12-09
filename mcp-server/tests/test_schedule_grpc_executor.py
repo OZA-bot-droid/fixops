@@ -5,6 +5,11 @@ import pytest
 
 from app.services.schedule_grpc_executor import execute_grpc_tool
 from fixops.schedule.v1 import schedule_pb2
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
 
 
 @pytest.mark.asyncio
@@ -18,6 +23,8 @@ async def test_execute_grpc_tool_success():
             ),
         ],
         checked_at="2026-11-22T08:00:00Z",
+        work_order_id=100, date="2026-12-01", time_zone="Asia/Seoul",
+        duration_minutes=60, slot_interval_minutes=30,
     )
 
     mock_client = AsyncMock()
@@ -25,9 +32,10 @@ async def test_execute_grpc_tool_success():
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
-        asset_id=100,
+        work_order_id=100,
         target_date="2026-12-01",
-        duration_minutes=60,
+        context=CONTEXT,
+        service_key=KEY,
         trace_id="test-trace-001",
     )
 
@@ -43,9 +51,10 @@ async def test_execute_grpc_tool_success():
     )
 
     mock_client.get_available_slots.assert_awaited_once_with(
-        asset_id=100,
+        work_order_id=100,
         target_date="2026-12-01",
-        duration_minutes=60,
+        context=CONTEXT,
+        service_key=KEY,
     )
 
 
@@ -54,6 +63,8 @@ async def test_execute_grpc_tool_empty_slots():
     response = schedule_pb2.AvailabilityResponse(
         slots=[],
         checked_at="2026-11-22T08:00:00Z",
+        work_order_id=100, date="2026-12-01", time_zone="Asia/Seoul",
+        duration_minutes=60, slot_interval_minutes=30,
     )
 
     mock_client = AsyncMock()
@@ -61,9 +72,10 @@ async def test_execute_grpc_tool_empty_slots():
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
-        asset_id=100,
+        work_order_id=100,
         target_date="2026-12-01",
-        duration_minutes=60,
+        context=CONTEXT,
+        service_key=KEY,
         trace_id="test-trace-002",
     )
 
@@ -119,9 +131,10 @@ async def test_execute_grpc_tool_error(
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
-        asset_id=100,
+        work_order_id=100,
         target_date="2026-12-01",
-        duration_minutes=60,
+        context=CONTEXT,
+        service_key=KEY,
         trace_id="test-trace-003",
     )
 
@@ -150,9 +163,10 @@ async def test_execute_grpc_tool_unsupported_error():
     ):
         await execute_grpc_tool(
             grpc_client=mock_client,
-            asset_id=100,
+            work_order_id=100,
             target_date="2026-12-01",
-            duration_minutes=60,
+            context=CONTEXT,
+            service_key=KEY,
             trace_id="test-trace-004",
         )
 
@@ -169,8 +183,9 @@ async def test_execute_grpc_tool_invalid_input():
     with pytest.raises(ValueError, match="Invalid date format"):
         await execute_grpc_tool(
             grpc_client=mock_client,
-            asset_id=100,
+            work_order_id=100,
             target_date="invalid-date",
-            duration_minutes=60,
+            context=CONTEXT,
+            service_key=KEY,
             trace_id="test-trace-005",
         )

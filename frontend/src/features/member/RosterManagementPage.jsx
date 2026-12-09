@@ -1,4 +1,6 @@
+import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
 import ManualResidentEntry from "./ManualResidentEntry";
+import ResidentExitPanel from "./ResidentExitPanel";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -462,20 +464,22 @@ function RosterImport({ complexId }) {
   );
 }
 export default function RosterManagementPage() {
+  const scope=useOrganization();
   const {
     activeOrganizationKind,
     activeOrganizationId,
     activeOrganizationName,
     activeComplexId,
     complexes,
-  } = useOrganization();
+  } = scope;
+  const writable=allowsAdminOperation(scope,"ROSTER_WRITE");
   const complex = complexes.find(
     (c) => String(c.id) === String(activeComplexId),
   );
   return (
     <>
       <PageHeader
-        title="입주자 명부 관리"
+        title="입주자 명부 관리 (선택 사항)"
         description={activeOrganizationName || "업무 조직"}
       />
       {activeOrganizationKind !== "BUILDING" ||
@@ -486,15 +490,15 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <LinkButton to="/residents/registration-codes" variant="secondary">
-              입주자 등록 코드 관리
-            </LinkButton>
+            <div className="flex flex-wrap gap-2"><LinkButton to="/households/manage" variant="primary">세대 계정 관리</LinkButton></div>
           </div>
-          <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />
-          <RosterImport
+          <Alert>세대 계정 발급에 XLSX 명부는 필수가 아닙니다. 명부는 입주민 정보 관리 자료이며, 정보 등록만으로 인증이나 계정 활성화가 완료되지 않습니다. 명부 퇴거와 세대 계정 초기화는 현재 별도 처리됩니다.</Alert>
+          {writable&&<ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />}
+          <ResidentExitPanel key={`roster:${activeOrganizationId}:${activeComplexId}`} organizationId={activeOrganizationId} complexId={activeComplexId} writable={writable} />
+          {writable&&<RosterImport
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}
-          />
+          />}
         </>
       )}
     </>

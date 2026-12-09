@@ -1,3 +1,4 @@
+import { usageCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { Alert, Button, Field } from "../../../components/ui";
 import { useOrganization } from "../../member/OrganizationProvider";
@@ -46,8 +47,10 @@ const newRow = (partId = "") => {
 
 export default function UsePartModal({ open, onClose, parts, onDone, defaultPartId, items, onItemsChange }) {
   const [workOrderId, setWorkOrderId] = useState("");
-  const { activeRole } = useOrganization();
-  const workOrders = useLoad((signal) => listUsableWorkOrders({ mine: activeRole === "TECHNICIAN" }, signal), [activeRole]);
+  const scope=useOrganization();
+  const {activeRole}=scope;
+  const caps=usageCapabilities(scope);
+  const workOrders = useLoad((signal) => open && caps.write && caps.workOrders ? listUsableWorkOrders({ mine: activeRole === "TECHNICIAN" }, signal) : Promise.resolve([]), [open,activeRole,caps.write,caps.workOrders]);
   const [rows, setRows] = useState(() => (items?.length
     ? items.map((it) => ({ ...newRow(it.partId), quantity: it.quantity ?? 1 }))
     : [newRow(defaultPartId ?? "")]));
@@ -98,8 +101,9 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     e?.preventDefault();
     setError("");
     setErrorPartId(null);
+    if (!caps.write) return setError("부품 사용 권한이 없습니다.");
     const wo = Number(workOrderId);
-    if (!wo) return setError("작업지시를 골라 주세요.");
+    if (!Number.isSafeInteger(wo) || wo<=0) return setError("작업지시를 골라 주세요.");
     const filled = rows.filter((r) => r.partId);
     if (filled.length === 0) return setError("사용할 부품을 1개 이상 골라 주세요.");
     for (const r of filled) {
@@ -125,7 +129,7 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     }
   }
 
-  if (!open) return null;
+  if (!open || !caps.write) return null;
   return (
     <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 sm:items-center sm:p-4">
@@ -146,10 +150,10 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
         {/* 내용: 길어지면 이 부분만 스크롤 */}
         <div className="mt-3 grid min-h-0 gap-4 overflow-y-auto border-t border-fixops-border px-5 py-4 sm:mt-5 sm:px-7 sm:py-5">
           {error && <Alert tone="error">{error}</Alert>}
-          {workOrders.error ? (
+          {!caps.workOrders || workOrders.error ? (
             // 목록을 못 불러오면 번호를 직접 적는다
             <Field label="작업지시 번호" type="number" inputMode="numeric" min="1" placeholder="예: 1045" value={workOrderId}
-              hint="작업지시 목록을 불러오지 못해 번호를 직접 입력합니다." onChange={(e) => setWorkOrderId(e.target.value)} />
+              hint={caps.workOrders ? "작업지시 목록을 불러오지 못해 번호를 직접 입력합니다." : "작업지시 조회 권한 없이 번호로 등록합니다. 서버에서 작업 범위와 상태를 확인합니다."} onChange={(e) => setWorkOrderId(e.target.value)} />
           ) : (
             <Field label="작업지시" as="select" searchable value={workOrderId} disabled={workOrders.loading}
               hint={!workOrders.loading && !(workOrders.data || []).length

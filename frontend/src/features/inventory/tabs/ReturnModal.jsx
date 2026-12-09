@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { usageCapabilities, canReturnOwnUsage } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Field, Modal } from "../../../components/ui";
 import { currentMemberId, inventoryErrorMessage, newOperationKey, returnUsage } from "../inventoryApi";
@@ -8,6 +10,8 @@ import { currentMemberId, inventoryErrorMessage, newOperationKey, returnUsage } 
  *   멱등 키는 창을 열 때 한 번 만든다. 실패 후 다시 누르면 같은 키로 재시도 (두 번 반납 방지).
  */
 export default function ReturnModal({ usage, onClose, onDone }) {
+  const caps=usageCapabilities(useOrganization());
+  const allowed=canReturnOwnUsage(usage,currentMemberId(),caps);
   const [quantity, setQuantity] = useState(usage.returnable);
   const [reason, setReason] = useState("");
   const [key] = useState(() => newOperationKey("return"));
@@ -16,6 +20,7 @@ export default function ReturnModal({ usage, onClose, onDone }) {
 
   async function submit() {
     setError("");
+    if (!allowed) return setError("본인이 기록한 사용만 반납할 수 있습니다.");
     const qty = Number(quantity);
     if (!Number.isInteger(qty) || qty < 1 || qty > usage.returnable) return setError(`1 ~ ${usage.returnable}개 사이로 입력해 주세요.`);
     setSaving(true);
@@ -31,7 +36,7 @@ export default function ReturnModal({ usage, onClose, onDone }) {
 
   return (
     <Modal open onClose={onClose} title="부품 반납" description={`WO-${usage.workOrderId} · ${usage.partName}`}
-      footer={<><Button variant="secondary" onClick={onClose}>취소</Button><Button disabled={saving} onClick={submit}>{saving ? "반납 중…" : "반납 확정"}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>취소</Button><Button disabled={saving || !allowed} onClick={submit}>{saving ? "반납 중…" : "반납 확정"}</Button></>}>
       <div className="grid gap-4">
         {error && <Alert tone="error">{error}</Alert>}
         <p className="rounded-xl bg-fixops-background p-3 text-[13px]">

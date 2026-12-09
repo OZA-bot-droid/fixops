@@ -1,17 +1,14 @@
-"""Asset REST 조회를 MCP 도구와 연결하기 위한 어댑터.
-
-아직 MCP 서버에 공개 도구로 등록하지 않았다. 서버가 인증된 사용자 위임 컨텍스트를
-도구 인자와 별도로 전달하도록 연결한 뒤 등록해야 한다.
-"""
+"""Read-only Asset MCP adapter with delegated scope."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Annotated, Any, Callable
+from typing import Annotated, Any
 import uuid
 
 from mcp.server.mcpserver import Context
 from pydantic import BaseModel, ConfigDict, Field
+from app.core.config import get_settings
+from app.core.delegation import DelegatedContext, parse_delegation
 from app.clients.asset_client import (
     AssetClientAuthorizationError,
     AssetClientError,
@@ -26,7 +23,7 @@ DEFAULT_SEARCH_LIMIT = 10
 class GetAssetInfoArguments(BaseModel):
     """get_asset_info 입력 계약. 사용자·조직 권한 정보는 도구 인자로 받지 않는다."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, strict=True, extra="forbid")
 
     asset_id: int = Field(alias="assetId", gt=0)
 
@@ -34,23 +31,10 @@ class GetAssetInfoArguments(BaseModel):
 class SearchAssetsArguments(BaseModel):
     """search_assets 입력 계약. 검색어·단지 필터·최대 결과 수만 받는다."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, strict=True, extra="forbid")
 
     query: str = Field(min_length=1, max_length=100)
-    complex_id: int | None = Field(default=None, alias="complexId", gt=0)
     limit: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT)
-
-
-@dataclass(frozen=True)
-class DelegatedAssetContext:
-    """MCP 호스트가 인증 후 전달하는 신뢰된 사용자 범위 정보.
-
-    이 값은 AI가 만든 Tool 인자에서 가져오면 안 된다.
-    """
-
-    access_token: str
-    organization_id: int
-    complex_id: int | None = None
 
 
 class AssetToolError(RuntimeError):
@@ -73,7 +57,7 @@ class AssetRestAdapter:
         self.client = client or AssetRestClient(base_url, timeout_seconds)
 
     async def get_asset_info(
-        self, arguments: GetAssetInfoArguments, context: DelegatedAssetContext
+        self, arguments: GetAssetInfoArguments, context: DelegatedContext
     ) -> dict[str, Any]:
         """인증된 사용자의 현재 범위에서 ID가 일치하는 설비 한 건을 반환한다."""
         # 현재 Asset REST에는 단건 조회 경로가 없어, 권한이 확인되는 목록에서 ID를 찾는다.
@@ -92,18 +76,14 @@ class AssetRestAdapter:
         }
 
     async def search_assets(
-        self, arguments: SearchAssetsArguments, context: DelegatedAssetContext
+        self, arguments: SearchAssetsArguments, context: DelegatedContext
     ) -> dict[str, Any]:
         """위임 범위 안에서 검색하고 반환 레코드 수를 제한한다."""
         query = arguments.query.strip().casefold()
         if not query:
             raise AssetToolError("INVALID_SEARCH_QUERY")
 
-        # complexId는 조회 범위를 좁히는 필터다. 실제 접근 가능 여부는 Asset REST가
-        # 전달된 사용자 JWT를 사용해 Member 권한 확인을 거쳐 검증한다.
-        effective_complex_id = (
-            arguments.complex_id if arguments.complex_id is not None else context.complex_id
-        )
+        effective_complex_id = context.complex_id
         assets = await self._list_assets(context, effective_complex_id)
         matches = [
             item for item in assets
@@ -121,15 +101,16 @@ class AssetRestAdapter:
         }
 
     async def _list_assets(
-        self, context: DelegatedAssetContext, complex_id: int | None = None
+        self, context: DelegatedContext, complex_id: int | None = None
     ) -> list[dict[str, Any]]:
         try:
             # 사용자와 조직 범위는 MCP 도구 인자가 아닌 위임 컨텍스트만 사용한다.
-            return await self.client.list_assets(
+            rows = await self.client.list_assets(
                 context.access_token,
                 context.organization_id,
                 complex_id,
             )
+            return _validate_rows(rows, context)
         except AssetClientAuthorizationError as error:
             raise AssetToolAuthorizationError(str(error)) from error
         except AssetClientError as error:
@@ -148,13 +129,8 @@ def _tool_error(tool_name: str, code: str, retryable: bool = False) -> dict[str,
 
 def register(
     mcp: Any,
-    delegated_context: Callable[[Context], DelegatedAssetContext | None],
 ) -> None:
-    """Asset 읽기 전용 MCP 도구 두 개를 서버에 등록한다.
-
-    인증 헤더 해석은 공용 MCP 인증 담당자가 제공하는 위임 컨텍스트 함수에
-    맡긴다. Asset 도구가 자체적으로 사용자·조직 신뢰 여부를 판단하지 않는다.
-    """
+    """Register read-only tools using the common MCP delegation contract."""
     adapter = AssetRestAdapter()
 
     @mcp.tool()
@@ -163,44 +139,43 @@ def register(
         ctx: Context,
     ) -> dict[str, Any]:
         """현재 선택한 업무 조직·단지에서 설비 한 건의 정보를 조회한다."""
-        context = delegated_context(ctx)
+        context = parse_delegation(ctx.headers, get_settings().mcp_service_key)
         if context is None:
             return _tool_error("get_asset_info", "UNAUTHENTICATED")
         try:
-            return await adapter.get_asset_info(GetAssetInfoArguments(assetId=assetId), context)
+            return _success(await adapter.get_asset_info(GetAssetInfoArguments(assetId=assetId), context))
         except AssetToolAuthorizationError:
             return _tool_error("get_asset_info", "ORG_ACCESS_DENIED")
         except AssetToolError as error:
-            code = str(error)
+            code = {"ASSET_NOT_FOUND":"RESOURCE_NOT_FOUND", "INVALID_SEARCH_QUERY":"INVALID_INPUT"}.get(str(error), "DEPENDENCY_UNAVAILABLE")
             return _tool_error(
                 "get_asset_info",
                 code,
-                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+                retryable=code == "DEPENDENCY_UNAVAILABLE",
             )
 
     @mcp.tool()
     async def search_assets(
         query: Annotated[str, Field(min_length=1, max_length=100, description="설비명, 코드, 카테고리 또는 설명 검색어")],
-        complexId: Annotated[int | None, Field(ge=1, description="검색할 단지 번호. 생략하면 현재 선택 단지 사용")] = None,
         limit: Annotated[int, Field(ge=1, le=MAX_SEARCH_LIMIT, description="최대 결과 수 (1~50)")] = DEFAULT_SEARCH_LIMIT,
         *,
         ctx: Context,
     ) -> dict[str, Any]:
         """허용된 업무 조직·단지 안에서 설비명, 코드, 카테고리, 설명을 검색한다."""
-        context = delegated_context(ctx)
+        context = parse_delegation(ctx.headers, get_settings().mcp_service_key)
         if context is None:
             return _tool_error("search_assets", "UNAUTHENTICATED")
         try:
-            arguments = SearchAssetsArguments(query=query, complexId=complexId, limit=limit)
-            return await adapter.search_assets(arguments, context)
+            arguments = SearchAssetsArguments(query=query, limit=limit)
+            return _success(await adapter.search_assets(arguments, context))
         except AssetToolAuthorizationError:
             return _tool_error("search_assets", "ORG_ACCESS_DENIED")
         except AssetToolError as error:
-            code = str(error)
+            code = {"ASSET_NOT_FOUND":"RESOURCE_NOT_FOUND", "INVALID_SEARCH_QUERY":"INVALID_INPUT"}.get(str(error), "DEPENDENCY_UNAVAILABLE")
             return _tool_error(
                 "search_assets",
                 code,
-                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+                retryable=code == "DEPENDENCY_UNAVAILABLE",
             )
 
 
@@ -217,6 +192,10 @@ def _asset_fields(asset: dict[str, Any]) -> dict[str, Any]:
     if isinstance(description, str) and len(description) > 200:
         result["description"] = description[:200]
         result["descriptionTruncated"] = True
+    for field, value in result.items():
+        if isinstance(value, str) and len(value) > 200:
+            result[field] = value[:200]
+            result["truncated"] = True
     return result
 
 
@@ -228,3 +207,47 @@ def _visibility(complex_id: int | None) -> str:
 def _utc_now() -> str:
     """도구 결과에 넣을 현재 UTC 시각을 ISO 8601 형식으로 반환한다."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _validate_rows(rows, context):
+    """Reject the entire response on scope mismatch, duplicates or invalid DTO."""
+    def positive(value):
+        return type(value) is int and 0 < value <= 2**63 - 1
+    if not isinstance(rows, list):
+        raise AssetToolError("INVALID_ASSET_RESPONSE")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise AssetToolError("INVALID_ASSET_RESPONSE")
+        if (not positive(row.get("id")) or row["id"] in seen
+                or not positive(row.get("organizationId"))
+                or row["organizationId"] != context.organization_id
+                or "complexId" not in row
+                or (row["complexId"] is not None and not positive(row["complexId"]))
+                or row["complexId"] != context.complex_id
+                or not positive(row.get("locationId"))
+                or not positive(row.get("categoryId"))
+                or row.get("status") not in ("ACTIVE", "INACTIVE")
+                or any(not isinstance(row.get(k), str) for k in ("name", "assetCode", "categoryName"))
+                or (row.get("description") is not None and not isinstance(row["description"], str))):
+            raise AssetToolError("INVALID_ASSET_RESPONSE")
+        for field in ("createdAt", "updatedAt"):
+            value = row.get(field)
+            try:
+                if not isinstance(value, str) or len(value)>40 or datetime.fromisoformat(value.replace("Z","+00:00")).tzinfo is None:
+                    raise ValueError()
+            except ValueError:
+                raise AssetToolError("INVALID_ASSET_RESPONSE") from None
+        seen.add(row["id"])
+    return rows
+
+
+def _success(result):
+    meta = {key: result[key] for key in ("sourceService", "checkedAt", "visibility")}
+    if "resourceId" in result:
+        meta["resourceId"] = result["resourceId"]
+        data = result["data"]
+    else:
+        meta["resourceIds"] = result["resourceIds"]
+        data = {"assets": result["assets"]}
+    return {"ok": True, "data": data, "meta": meta}

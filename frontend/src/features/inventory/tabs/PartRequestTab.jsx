@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { requestCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
 import { createPartRequest, inventoryErrorMessage, listPartRequestsPage, listParts } from "../inventoryApi";
@@ -23,9 +25,10 @@ const NEW_PART = "__new__";
 const REQUESTS_PER_PAGE = 7;
 
 export default function PartRequestTab({ prefill }) {
-  const parts = useLoad((signal) => listParts({ status: "ACTIVE", size: 100 }, signal), []);
+  const caps=requestCapabilities(useOrganization());
+  const parts = useLoad((signal) => caps.write && caps.partRead ? listParts({ status: "ACTIVE", size: 100 }, signal) : Promise.resolve(null), [caps.write,caps.partRead]);
   const [form, setForm] = useState({
-    partId: prefill?.partId ? String(prefill.partId) : "",
+    partId: caps.partRead ? (prefill?.partId ? String(prefill.partId) : "") : NEW_PART,
     newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null,   // null: 지금 값 그대로 (새 부품이면 0·빈칸)
     quantity: prefill?.quantity ?? 1,
     workOrderId: "",
@@ -36,7 +39,7 @@ export default function PartRequestTab({ prefill }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [page, setPage, fixEmpty] = usePage(notice, REQUESTS_PER_PAGE);   // 새로 요청하면 1쪽(최신)으로
-  const requests = useLoad((signal) => listPartRequestsPage({ page, size: REQUESTS_PER_PAGE }, signal), [notice, page]);
+  const requests = useLoad((signal) => caps.technician && caps.read ? listPartRequestsPage({ page, size: REQUESTS_PER_PAGE }, signal) : Promise.resolve(null), [notice, page,caps.technician,caps.read]);
   useEffect(() => fixEmpty(requests.data), [requests.data, fixEmpty]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const list = parts.data?.content || [];
@@ -54,6 +57,7 @@ export default function PartRequestTab({ prefill }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (!caps.write || (!caps.partRead && form.partId !== NEW_PART)) return setError("부품 요청 등록 권한이 없습니다.");
     const isNew = form.partId === NEW_PART;
     const partName = isNew ? form.newPartName.trim() : selected ? `${selected.sku} · ${selected.name}` : "";
     if (!partName || !Number.isInteger(qty) || qty < 0) return setError("부품과 수량을 확인해 주세요.");
@@ -79,7 +83,7 @@ export default function PartRequestTab({ prefill }) {
       setNotice(infoOnly
         ? `${partName} 정보 변경을 요청했습니다 (${proposals}). 관리자가 승인하면 반영됩니다.`
         : `${partName} ${qty}개를 요청했습니다.${proposals && !isNew ? ` (${proposals} 변경 제안)` : ""}`);
-      setForm({ partId: "", newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
+      setForm({ partId: caps.partRead ? "" : NEW_PART, newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
       setImages([]);
     } catch (err) {
       setError(inventoryErrorMessage(err));
@@ -97,15 +101,16 @@ export default function PartRequestTab({ prefill }) {
     { key: "status", label: "상태", render: (r) => <div><RequestBadge status={r.displayStatus} /><ReceivedNote request={r} />{r.rejectReason && <p className="mt-1 text-[11px] text-fixops-muted">{r.rejectReason}</p>}</div> },
   ];
 
+  if (!caps.write) return <Alert tone="error">부품 요청 등록 권한이 없습니다.</Alert>;
   return (
     <>
       {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
-      <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
+      <div className={caps.technician ? "grid gap-5 lg:grid-cols-[400px_1fr]" : "grid max-w-2xl gap-5"}>
         <Card className="h-fit p-6">
           <h2 className="mb-5 text-[18px] font-bold">부품 요청</h2>
           <form onSubmit={submit} className="grid gap-4">
             {error && <Alert tone="error">{error}</Alert>}
-            <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart}>
+            <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart} disabled={!caps.partRead}>
               <option value="">부품을 선택하세요</option>
               {list.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
               <option value={NEW_PART}>+ 목록에 없는 부품 (직접 입력)</option>
@@ -152,7 +157,7 @@ export default function PartRequestTab({ prefill }) {
             <Button type="submit" disabled={saving}>{saving ? "요청 중…" : "요청 보내기"}</Button>
           </form>
         </Card>
-        <Card className="p-6">
+        {caps.technician && caps.read && <Card className="p-6">
           <h2 className="mb-4 text-[16px] font-bold">내 요청 내역</h2>
           {requests.loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
             : (<>
@@ -167,7 +172,7 @@ export default function PartRequestTab({ prefill }) {
             </>)}
           {!requests.loading && requests.data && <Pagination page={page} size={REQUESTS_PER_PAGE} total={requests.data.total} onChange={setPage} />}
           <p className="mt-3 text-[12px] text-fixops-muted">관리자가 승인하면 입고 후 [부품 사용]에서 사용할 수 있습니다.</p>
-        </Card>
+        </Card>}
       </div>
     </>
   );
