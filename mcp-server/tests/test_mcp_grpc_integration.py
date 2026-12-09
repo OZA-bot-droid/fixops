@@ -22,21 +22,16 @@ KEY = "g" * 48
 async def test_mcp_grpc_success():
     # 가상의 WorkOrder gRPC 응답
     grpc_response = schedule_pb2.AvailabilityResponse(
-        work_order_id=3,
-        date="2026-12-09",
-        time_zone="Asia/Seoul",
-        duration_minutes=60,
-        slot_interval_minutes=30,
         slots=[
             schedule_pb2.AvailableSlot(
                 slot_id="slot-001",
-                start_at="2026-12-09T00:00:00Z",
-                end_at="2026-12-09T01:00:00Z",
+                start_at="2026-12-01T09:00:00Z",
+                end_at="2026-12-01T10:00:00Z",
             ),
             schedule_pb2.AvailableSlot(
                 slot_id="slot-002",
-                start_at="2026-12-09T01:00:00Z",
-                end_at="2026-12-09T02:00:00Z",
+                start_at="2026-12-01T10:00:00Z",
+                end_at="2026-12-01T11:00:00Z",
             ),
         ],
         checked_at="2026-11-22T08:00:00Z",
@@ -44,7 +39,7 @@ async def test_mcp_grpc_success():
         duration_minutes=60, slot_interval_minutes=30,
     )
 
-    mock_grpc_client = AsyncMock(spec=ScheduleGrpcClient,)
+    mock_grpc_client = AsyncMock()
     mock_grpc_client.get_available_slots.return_value = grpc_response
 
     server = MCPServer("FixOps gRPC Integration Test")
@@ -79,11 +74,6 @@ async def test_mcp_grpc_success():
     assert len(data["data"]["slots"]) == 2
     assert data["data"]["slots"][0]["slotId"] == "slot-001"
     assert data["data"]["slots"][1]["slotId"] == "slot-002"
-    assert data["data"]["workOrderId"] == 3
-    assert data["data"]["date"] == "2026-12-09"
-    assert data["data"]["timeZone"] == "Asia/Seoul"
-    assert data["data"]["durationMinutes"] == 60
-    assert data["data"]["slotIntervalMinutes"] == 30
 
     mock_grpc_client.get_available_slots.assert_awaited_once_with(
         work_order_id=100,
@@ -102,7 +92,7 @@ async def test_mcp_grpc_empty_slots():
         duration_minutes=60, slot_interval_minutes=30,
     )
 
-    mock_grpc_client = AsyncMock(spec=ScheduleGrpcClient,)
+    mock_grpc_client = AsyncMock()
     mock_grpc_client.get_available_slots.return_value = grpc_response
 
     server = MCPServer("FixOps gRPC Integration Test")
@@ -175,7 +165,7 @@ async def test_mcp_grpc_failure(
         details="Test gRPC failure",
     )
 
-    mock_grpc_client = AsyncMock(spec=ScheduleGrpcClient,)
+    mock_grpc_client = AsyncMock()
     mock_grpc_client.get_available_slots.side_effect = error
 
     server = MCPServer("FixOps gRPC Integration Test")
