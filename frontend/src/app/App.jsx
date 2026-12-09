@@ -8,6 +8,7 @@ import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import AdminPermissionManagementPage from "../features/member/AdminPermissionManagementPage";
 import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
@@ -15,7 +16,7 @@ import InventoryPage from "../features/inventory/InventoryPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
-import ComplexAccessPage from "../features/member/ComplexAccessPage";
+
 import PlatformComplexReviewPage from "../features/member/PlatformComplexReviewPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout from "../components/layout/AppLayout";
@@ -199,10 +200,13 @@ export default function App() {
                 >
                   <Route
                     path="/complexes/access"
-                    element={<ComplexAccessPage />}
+                    element={<Navigate to="/members/permissions?tab=complex" replace />}
                   />
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/permissions" />}>
+                  <Route path="/members/permissions" element={<AdminPermissionManagementPage />} />
                 </Route>
                 <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route

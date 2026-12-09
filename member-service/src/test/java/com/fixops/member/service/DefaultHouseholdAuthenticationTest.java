@@ -51,6 +51,7 @@ class DefaultHouseholdAuthenticationTest {
         when(tx.getTransaction(any())).thenAnswer(inv -> new SimpleTransactionStatus());
         auth = new AuthService(members, memberships, tokens, sessions, cache, passwords, encoder, new TransactionTemplate(tx));
         ReflectionTestUtils.setField(auth, "householdAuthorization", households);
+        when(households.displayName(any())).thenReturn(Optional.of("테스트 아파트"));
         ReflectionTestUtils.setField(auth, "issuer", "fixops-auth");
         ReflectionTestUtils.setField(auth, "audience", "fixops-api");
         ReflectionTestUtils.setField(auth, "accessMinutes", 15);
@@ -91,6 +92,8 @@ class DefaultHouseholdAuthenticationTest {
         var result = auth.loginHousehold(member.loginId, "test-password", null);
         assertEquals("HOUSEHOLD", result.member().get("accountType"));
         assertEquals(2L, result.member().get("occupancyVersion"));
+        assertEquals(Map.of("organizationId", 7L, "complexId", 8L, "locationId", 9L, "complexName", "테스트 아파트"), result.member().get("householdScope"));
+        verify(encoder).encode(argThat(p -> !p.getClaims().getClaims().containsKey("complexName") && !p.getClaims().getClaims().containsKey("householdScope")));
         verify(cache).activateHousehold(eq(result.sessionId()), eq(memberId), eq(2L), any(Instant.class));
         verify(cache, never()).activate(any(), anyLong(), any());
     }
@@ -110,9 +113,20 @@ class DefaultHouseholdAuthenticationTest {
         var result = auth.refresh("test-cookie", sid, memberId);
         assertEquals(sid, result.sessionId());
         assertEquals(2L, result.member().get("occupancyVersion"));
+        assertEquals(Map.of("organizationId", 7L, "complexId", 8L, "locationId", 9L, "complexName", "테스트 아파트"), result.member().get("householdScope"));
+        verify(encoder).encode(argThat(p -> !p.getClaims().getClaims().containsKey("complexName") && !p.getClaims().getClaims().containsKey("householdScope")));
         assertTrue(refresh.revoked);
         verify(tokens).saveAndFlush(refresh);
         verify(cache, never()).isActive(sid, memberId);
+    }
+
+    @Test void missingDisplayNameDoesNotChangeHouseholdScope() {
+        refreshFixture(); tokenFixture();
+        when(households.requireSession(memberId, sid, 2L)).thenReturn(scope());
+        when(households.displayName(scope())).thenReturn(Optional.empty());
+        when(cache.isHouseholdActive(sid, memberId, 2L)).thenReturn(true);
+        var result = auth.refresh("test-cookie", sid, memberId);
+        assertEquals(Map.of("organizationId", 7L, "complexId", 8L, "locationId", 9L), result.member().get("householdScope"));
     }
 
     @Test void staleOccupancyRefreshFailsBeforeRotation() {

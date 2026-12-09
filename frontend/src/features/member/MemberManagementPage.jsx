@@ -1,5 +1,5 @@
 import { memberCapabilities, canEditStaff } from "./memberManagementPolicy.mjs";
-import AdminInvitationPanel from "./AdminInvitationPanel";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
@@ -185,7 +185,7 @@ export default function MemberManagementPage() {
   return (
     <>
       <PageHeader
-        title="회원·역할 관리"
+        title="구성원 관리"
         description={activeOrganizationName || "조직 #" + orgId}
         action={
           <Button disabled={busy || !inviteRoles.length} onClick={() => open({ type: "invite" })}>
@@ -196,7 +196,7 @@ export default function MemberManagementPage() {
       {notice && <Alert tone="success">{notice}</Alert>}
       {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
-        {caps.owner && <AdminInvitationPanel key={String(orgId)} orgId={orgId} kind={activeOrganizationKind} complexes={scope.complexes}/>}
+
         {caps.owner && <Card className="grid gap-4 p-6">
           <div className="flex items-center justify-between">
             <h2 className="font-bold">가입 승인 대기</h2>
