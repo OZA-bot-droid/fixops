@@ -32,7 +32,7 @@ function HouseholdInfo({user,scope,signOut,signingOut}){
   },[organizationId,complexId,locationId,revision]);
   const fields=[
     ["소속 조직",user.memberships[0].organizationName || "조직 #"+organizationId],
-    ["소속 단지",scope.complexName || "단지 #"+complexId],
+    ["소속 단지",scope.complexName?.trim() || "소속 단지"],
     ["동",state.unit?.building_no],
     ["호수",state.unit?.unit_no],
     ["입주 상태","입주 중"],

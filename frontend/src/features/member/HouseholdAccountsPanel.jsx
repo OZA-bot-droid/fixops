@@ -26,6 +26,8 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [lookupError,setLookupError]=useState("");
+  const [uncertain,setUncertain]=useState("");
   const [notice,setNotice]=useState("");
   const [credential,setCredential]=useState(null);
   const [resetTarget,setResetTarget]=useState(null);
@@ -35,25 +37,31 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const lock=useRef(false);
   useEffect(()=>{
     const controller=new AbortController();
-    setLoading(true);setRows([]);setError("");setSummary(null);
+    setLoading(true);setRows([]);setLookupError("");setSummary(null);
     api.get(base+"/search",{params:{page,size:20,q:query,status},signal:controller.signal}).then(unwrap).then(v=>{
       if(!Array.isArray(v?.items)||!Number.isSafeInteger(v?.total)||v.total<0||!v.summary)throw new Error("INVALID_RESPONSE");
       if(!controller.signal.aborted){setRows(v.items);setTotal(v.total);setSummary(v.summary);setLoading(false);if(page>0&&page*20>=v.total)setPage(Math.max(0,Math.ceil(v.total/20)-1));}
-    }).catch(e=>{if(!controller.signal.aborted){setError(explainError(e));setLoading(false);}});
+    }).catch(e=>{if(!controller.signal.aborted){setLookupError(explainError(e));setLoading(false);}});
     return ()=>controller.abort();
   },[base,page,revision,query,status]);
   async function run(path,issue=false,body={}){
     const code=path==="/generate"?"HOUSEHOLD_GENERATE":path.endsWith("/activation-code")?"HOUSEHOLD_ISSUE":path.endsWith("/reset")?"HOUSEHOLD_RESET":path.endsWith("/profile/roster")?"HOUSEHOLD_PROFILE_WRITE":null;
-    if(lock.current||!code||!has(code))return false;
+    if(lock.current||uncertain||!code||!has(code))return false;
     lock.current=true;setBusy(true);setError("");setNotice("");setCredential(null);
     try{
-      const v=unwrap(await api.post(base+path,body));
+      const v=unwrap(await api.post(base+path,body,path==="/generate"?{timeout:120000}:{}));
       if(issue){setCredential(v);setRosterTarget(null);}
       else if(path.endsWith("/profile/roster")) {setNotice("입주자 명부 연결 완료");setLinkTarget(null);}
       else if(path.endsWith("/reset")) {setNotice("세대 계정 초기화 완료");setResetTarget(null);}
       else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개`);
       setRevision(x=>x+1);return true;
-    }catch(e){setError(explainError(e));return false;}
+    }catch(e){
+      if(["ECONNABORTED","ETIMEDOUT","ERR_NETWORK"].includes(e?.code)||[408,502,503,504].includes(e?.response?.status)){
+        setUncertain(issue?"활성화 코드 발급 결과를 확인할 수 없습니다. 목록에서 상태를 확인하세요. 코드를 받지 못했다면 상태 확인 후 재발급해야 합니다.":"서버에서 요청을 처리했을 수 있습니다. 목록을 확인한 후에만 다시 요청하세요.");
+        setRosterTarget(null);setLinkTarget(null);setResetTarget(null);setLoading(true);setRevision(x=>x+1);
+      }else setError(explainError(e));
+      return false;
+    }
     finally{lock.current=false;setBusy(false);}
   }
   return <Card className="grid gap-4 p-6">
@@ -65,8 +73,10 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       <Field label="입주 상태" as="select" value={status} disabled={busy} onChange={e=>{setCredential(null);setPage(0);setStatus(e.target.value);}}><option value="ALL">전체</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</Field>
       <Button type="submit" variant="secondary" disabled={busy} className="self-end">검색</Button>
     </form>
-    <Button disabled={busy||loading||!has("HOUSEHOLD_GENERATE")} onClick={()=>run("/generate")}>세대 계정 일괄 생성</Button>
+    <Button disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_GENERATE")} onClick={()=>run("/generate")}>세대 계정 일괄 생성</Button>
     {error&&<Alert tone="error">{error}</Alert>}
+    {uncertain&&<div role="status" className="grid gap-2 rounded-md border border-fixops-border p-3"><p>{uncertain}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button><Button variant="secondary" disabled={busy||loading||!!lookupError} onClick={()=>setUncertain("")}>목록 확인 완료</Button></div></div>}
+    {lookupError&&<div className="grid gap-2"><Alert tone="error">목록 조회 실패: {lookupError}</Alert><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button></div>}
     {notice&&<Alert tone="success">{notice}</Alert>}
     {has("HOUSEHOLD_ISSUE")&&credential&&<div className="grid gap-2 rounded-md border border-fixops-border p-4">
       <p className="font-semibold">입주민 전달용 정보 (발급 시에만 표시)</p>
@@ -77,16 +87,16 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       <Button variant="secondary" onClick={()=>setCredential(null)}>닫기</Button>
     </div>}
     {loading&&<p role="status">조회 중…</p>}
-    {!loading&&!error&&!rows.length&&<p>검색 조건에 해당하는 세대 계정이 없습니다.</p>}
+    {!loading&&!lookupError&&!rows.length&&<p>검색 조건에 해당하는 세대 계정이 없습니다.</p>}
     {rows.map(row=><div key={row.member_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
       <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {labels[row.occupancy_status] || row.occupancy_status} · 개인정보: {({NONE:"미등록",MANUAL:"직접 등록",ROSTER:"명부 등록"})[row.profile_source] || "확인 필요"}</p></div>
-      <div className="flex flex-wrap gap-2">{has("HOUSEHOLD_PROFILE_READ")&&row.occupancy_status!=="VACANT"&&["ROSTER","MANUAL"].includes(row.profile_source)&&<Button variant="secondary" disabled={busy||loading} onClick={()=>{setCredential(null);setProfileTarget(row);}}>개인정보 확인</Button>}{has("HOUSEHOLD_PROFILE_WRITE")&&has("ROSTER_READ")&&canLinkProfile(row)&&<Button variant="secondary" disabled={busy||loading} onClick={()=>{setCredential(null);setError("");setLinkTarget(row);}}>명부 연결</Button>}<Button variant="secondary" disabled={busy||loading||!has("HOUSEHOLD_ISSUE")||row.occupancy_status==="ACTIVE"} onClick={()=>{
+      <div className="flex flex-wrap gap-2">{has("HOUSEHOLD_PROFILE_READ")&&row.occupancy_status!=="VACANT"&&["ROSTER","MANUAL"].includes(row.profile_source)&&<Button variant="secondary" disabled={busy||loading} onClick={()=>{setCredential(null);setProfileTarget(row);}}>개인정보 확인</Button>}{has("HOUSEHOLD_PROFILE_WRITE")&&has("ROSTER_READ")&&canLinkProfile(row)&&<Button variant="secondary" disabled={busy||loading||!!uncertain} onClick={()=>{setCredential(null);setError("");setLinkTarget(row);}}>명부 연결</Button>}<Button variant="secondary" disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_ISSUE")||row.occupancy_status==="ACTIVE"} onClick={()=>{
         try {
           const id=householdId(row.member_id);
           if(row.occupancy_status==="VACANT"){setCredential(null);setError("");setRosterTarget(row);}
           else run(`/${id}/activation-code`,true,reissueRequest(row));
         }catch(e){setError("세대 정보가 변경되었습니다. 목록을 다시 조회해 주세요.");setRevision(x=>x+1);}
-      }}>{row.occupancy_status==="PENDING_ACTIVATION"?"활성화 코드 재발급":"활성화 코드 발급"}</Button><Button variant="danger" disabled={busy||loading||!has("HOUSEHOLD_RESET")||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
+      }}>{row.occupancy_status==="PENDING_ACTIVATION"?"활성화 코드 재발급":"활성화 코드 발급"}</Button><Button variant="danger" disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_RESET")||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
     <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/20))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*20>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
     {has("HOUSEHOLD_ISSUE")&&rosterTarget&&<HouseholdRosterCandidateModal key={`${base}:${rosterTarget.member_id}`} base={base} target={rosterTarget} onClose={()=>{if(!lock.current){setRosterTarget(null);setRevision(x=>x+1);}}} busy={busy} issueError={error} onIssue={body=>run(`/${householdId(rosterTarget.member_id)}/activation-code`,true,body)}/> }
