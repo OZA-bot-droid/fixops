@@ -1,0 +1,3 @@
+# Phase 6.7.5f-6-5d-2d-3b
+
+Baseline e9eaaed CI success. Actual Member InternalAuthorizationController /check omits complexId for PERSONAL; use existing /workorder-operation/check WORKORDER_READ for technician scope with strict role, operation and exact scope checks. No Java changes. WorkOrder MCP server registers three read-only tools with existing parse_delegation and downstream JWT checks; AI allowlist and Agent remain unchanged. Envelope aligns with staged AI validator: workorder, checkedAt, visibility, string IDs, exact count/truncation. No redirects or fallback. Tests mock registration and transport; actual service integration and CI pending.
