@@ -4,15 +4,17 @@ Service Authentication, Delegated User Identity 및
 각 업무 서비스의 ACL 검증을 기반으로 Tool을 제공한다.
 """
 import os
-from app.core.safe_logging import configure_safe_logging
-from app.core.telemetry import configure_telemetry
 from contextlib import asynccontextmanager
-from app.clients.http_client import inventory_client_lifespan
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+
+from app.core.safe_logging import configure_safe_logging
+from app.core.telemetry import configure_telemetry
+from app.clients.http_client import inventory_client_lifespan
 from app.tools.dev import register_dev_tools
 from app.tools.inventory import register as register_inventory_tools
+from app.tools.asset import register as register_asset_tools
 
 @asynccontextmanager
 async def lifespan(server):
@@ -31,6 +33,9 @@ register_dev_tools(mcp)
 
 # Inventory Service 조회에 사용하는 Tool 등록
 register_inventory_tools(mcp)
+
+# Asset Service 조회 Tool 등록
+register_asset_tools(mcp)
 
 def main() -> None:
     """로그 보호 및 OpenTelemetry를 초기화하고 MCP Server를 실행"""

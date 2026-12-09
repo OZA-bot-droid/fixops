@@ -1,5 +1,6 @@
 import asyncio
 import httpx
+from typing import Any
 from opentelemetry.trace import SpanKind
 
 from http.cookiejar import CookieJar, DefaultCookiePolicy
@@ -15,11 +16,12 @@ class FixOpsHTTPClient:
         self.client = client
 
     async def get(
-            self,
-            path: str,
-            headers: dict[str, str] | None = None,
-            *, params: dict | None = None,
-    ) -> dict:
+        self,
+        path: str,
+        headers: dict[str, str] | None = None,
+        *,
+        params: dict | None = None,
+    ) -> Any:
 
         # 주입받은 AsyncClient로 GET 요청 전송
         with operation_span("domain.http.get", kind=SpanKind.CLIENT) as span:
@@ -32,19 +34,25 @@ class FixOpsHTTPClient:
 
 
 def create_http_client(
-        # 호출할 서비스의 기본 주소
-        base_url: str,
+    # 호출할 서비스의 기본 주소
+    base_url: str,
 
-        # httpx.AsyncBaseTransport 비동기 HTTP 전송 구현의 기본 클래스
-        transport: httpx.AsyncBaseTransport | None = None,
-        *, timeout: float | httpx.Timeout | None = None,
+    # httpx.AsyncBaseTransport 비동기 HTTP 전송 구현의 기본 클래스
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    timeout: float | httpx.Timeout | None = None,
 ) -> httpx.AsyncClient:
     settings = get_settings()
 
     return httpx.AsyncClient(
         base_url=base_url,
-        timeout=settings.http_timeout if timeout is None else timeout,
+        timeout=(
+            settings.http_timeout
+            if timeout is None
+            else timeout
+        ),
         follow_redirects=False,
+        cookies=CookieJar(policy=RejectCookies()),
         transport=transport,
     )
 
@@ -54,8 +62,8 @@ async def get_with_retry(
     path: str,
     *,
     headers: dict,
-    params: dict
-) -> dict:
+    params: dict,
+) -> Any:
     """일시적인 장애에 대해 읽기 전용 GET 요청을 재시도"""
 
     max_attempts = 2
