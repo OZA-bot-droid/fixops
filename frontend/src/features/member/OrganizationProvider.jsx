@@ -1,4 +1,6 @@
+import { useAdminPermissions } from "./useAdminPermissions";
 import { createContext, useContext, useState, useEffect } from "react";
+import { isHousehold, householdScope } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
@@ -8,6 +10,7 @@ const Context = createContext(null);
 const roles = new Set(["ADMIN", "TECHNICIAN", "USER"]);
 
 function ComplexScope({ active, userId, children, ...organization }) {
+  const adminPermissions = useAdminPermissions(active);
   const orgId = active?.organizationId;
   const building = active?.organizationKind === "BUILDING";
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
@@ -51,7 +54,7 @@ function ComplexScope({ active, userId, children, ...organization }) {
     writePreference(userId, "complex", orgId, value);
     return true;
   }
-  return <Context.Provider value={{ ...organization,
+  return <Context.Provider value={{ ...organization, ...adminPermissions,
     activeOrganizationKind: active?.organizationKind ?? null,
     activeOrganizationName: active?.organizationName ?? null,
     complexes, activeComplexId: complex?.id ?? null,
@@ -67,28 +70,26 @@ function ComplexScope({ active, userId, children, ...organization }) {
 }
 
 function OrganizationScope({ user, userId, children }) {
-  const [selectedId, setSelectedId] = useState(() => readPreference(userId, "organization"));
   const memberships = (Array.isArray(user?.memberships) ? user.memberships : [])
     .filter(m => validId(m?.organizationId) && validId(m?.membershipId) && roles.has(m.role)
       && (m.status == null || m.status === "ACTIVE") && (m.organizationStatus == null || m.organizationStatus === "ACTIVE"));
-  const active = resolveSelection(selectedId, memberships, "organizationId");
-  const known = Array.isArray(user?.memberships);
-  useEffect(() => {
-    if (!validId(userId) || !known) return;
-    if (selectedId && !active) {
-      setSelectedId("");
-      writePreference(userId, "organization", null, "");
-    } else if (selectedId == null && active) {
-      setSelectedId(String(active.organizationId));
-      writePreference(userId, "organization", null, active.organizationId);
-    }
-  }, [userId, known, selectedId, active]);
+  if (isHousehold(user)) {
+    const h = householdScope(user);
+    const active = h && memberships.length === 1 && String(memberships[0].organizationId) === String(h.organizationId) ? memberships[0] : null;
+    const fixed = active ? h : null;
+    return <Context.Provider value={{ memberships: active ? [active] : [], activeOrganizationId: active?.organizationId ?? null,
+      activeMembershipId: active?.membershipId ?? null, activeRole: active?.role ?? null,
+      activeOrganizationKind: active?.organizationKind ?? null, activeOrganizationName: active?.organizationName ?? null,
+      complexes: fixed ? [{id:fixed.complexId, name:fixed.complexName || `단지 #${fixed.complexId}`}] : [],
+      activeComplexId: fixed?.complexId ?? null, activeLocationId: fixed?.locationId ?? null,
+      complexesLoading:false, complexesError:fixed ? "" : "세대 권한을 확인할 수 없습니다.",
+      adminKind:null,adminPermissions:[],adminPermissionsLoading:false,adminPermissionsError:"",hasAdminPermission:()=>false,reloadAdminPermissions:()=>{},
+      scopeFixed:true, selectOrganization:()=>false, selectComplex:()=>false, reloadComplexes:()=>{} }}>{children}</Context.Provider>;
+  }
+  // A single active organization is authoritative; inconsistent scopes fail closed.
+  const active = memberships.length === 1 ? memberships[0] : null;
   function selectOrganization(id) {
-    const value = String(id ?? "");
-    if (!validId(userId) || (value && !memberships.some(m => String(m.organizationId) === value))) return false;
-    setSelectedId(value);
-    writePreference(userId, "organization", null, value);
-    return true;
+    return active != null && String(id) === String(active.organizationId);
   }
   return <ComplexScope key={`${active?.organizationId ?? "none"}:${active?.membershipId ?? "none"}:${active?.role ?? "none"}:${active?.organizationKind ?? "none"}`}
     userId={userId} active={active} memberships={memberships} activeOrganizationId={active?.organizationId ?? null}
@@ -98,7 +99,7 @@ function OrganizationScope({ user, userId, children }) {
 export function OrganizationProvider({ children }) {
   const { user, loggedIn } = useAuth();
   const authenticated = loggedIn && validId(user?.id);
-  return <OrganizationScope key={authenticated ? `member:${user.id}` : "anonymous"} user={authenticated ? user : null} userId={authenticated ? user.id : null}>{children}</OrganizationScope>;
+  return <OrganizationScope key={authenticated ? `member:${user.id}:${user.accountType ?? "PERSONAL"}:${user.occupancyVersion ?? "none"}` : "anonymous"} user={authenticated ? user : null} userId={authenticated ? user.id : null}>{children}</OrganizationScope>;
 }
 export function useOrganization() {
   const value = useContext(Context);

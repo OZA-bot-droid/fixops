@@ -214,8 +214,9 @@ public class PartRequestService {
      *   - 다시 사용 요청(REACTIVATE)이면 부품을 ACTIVE 로
      *   - 수량 0 요청(정보 변경, 2026-12-04)이면 제안한 안전 재고·분류·사진을 부품에 반영
      */
-    public PartRequestResult approve(long organizationId, long adminId, long requestId) {
-        return decide(organizationId, adminId, requestId, "APPROVED", null);
+    public PartRequestResult approve(long organizationId, long adminId, long requestId, Runnable authorizePartChange) {
+        java.util.Objects.requireNonNull(authorizePartChange);
+        return decide(organizationId, adminId, requestId, "APPROVED", null, authorizePartChange);
     }
 
     /**
@@ -227,10 +228,11 @@ public class PartRequestService {
      *   이미 입고한 요청은 취소할 수 없다 (409). 입고와 동시에 들어오면 행 잠금으로 둘 중 하나만 된다.
      */
     public PartRequestResult reject(long organizationId, long adminId, long requestId, String rejectReason) {
-        return decide(organizationId, adminId, requestId, "REJECTED", requireText(rejectReason, "rejectReason"));
+        return decide(organizationId, adminId, requestId, "REJECTED", requireText(rejectReason, "rejectReason"), null);
     }
 
-    private PartRequestResult decide(long organizationId, long adminId, long requestId, String next, String rejectReason) {
+    private PartRequestResult decide(long organizationId, long adminId, long requestId, String next, String rejectReason,
+                                     Runnable authorizePartChange) {
         // 확인(REQUESTED 인가)과 변경을 한 문장으로. 바뀐 줄이 없으면 아래에서 이유를 구분한다
         // 다시 사용 승인은 "요청 승인 + 부품 ACTIVE" 를 한 트랜잭션으로 (둘 중 하나만 되는 일이 없게)
         List<PartRequestResult> updated = tx.execute(status -> {
@@ -247,6 +249,11 @@ public class PartRequestService {
                     "UPDATE part_request SET status = ?, reject_reason = ?, decided_by = ?, decided_at = now() "
                             + "WHERE id = ? AND organization_id = ? AND status = 'REQUESTED' RETURNING *",
                     ROW, next, rejectReason, adminId, requestId, organizationId);
+            // UPDATE RETURNING locks the exact request in this transaction. If the combined
+            // authorization fails, TransactionTemplate rolls back the status update as well.
+            if (!rows.isEmpty() && "APPROVED".equals(next) && requiresPartChange(rows.get(0))) {
+                authorizePartChange.run();
+            }
             if (!rows.isEmpty() && "APPROVED".equals(next) && "REACTIVATE".equals(rows.get(0).requestType())) {
                 jdbc.update("UPDATE part SET status = 'ACTIVE', updated_at = now() WHERE id = ? AND organization_id = ?",
                         rows.get(0).partId(), organizationId);
@@ -286,6 +293,11 @@ public class PartRequestService {
                         + "content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, "
                         + "data = EXCLUDED.data, created_at = now()",
                 r.partId(), r.requestId(), organizationId);
+    }
+
+    static boolean requiresPartChange(PartRequestResult r) {
+        return "REACTIVATE".equals(r.requestType())
+                || ("STOCK".equals(r.requestType()) && r.quantity() == 0 && r.partId() != null);
     }
 
     // ---- 도우미 ----

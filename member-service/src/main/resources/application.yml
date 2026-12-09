@@ -1,6 +1,23 @@
 server:
   port: ${PORT:8081}
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fixops_local}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: fixops
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        auto-startup: false
+        acknowledge-mode: manual
+        prefetch: 10
+        default-requeue-rejected: false
   application:
     name: member-service
   mail:
@@ -79,6 +96,9 @@ fixops:
     platform-email: ${PLATFORM_ADMIN_EMAIL:}
     platform-password: ${PLATFORM_ADMIN_PASSWORD:}
 management:
+  health:
+    rabbit:
+      enabled: ${FIXOPS_MESSAGING_ENABLED:false}
   endpoints:
     web:
       exposure:

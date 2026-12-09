@@ -55,3 +55,43 @@ def test_no_service_key_fails_closed():
             )
 
     assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_inventory_tool_invokes_mcp_once():
+    from unittest.mock import AsyncMock
+    payload = {"ok": True, "data": {"items": [], "count": 0, "truncated": False}, "meta": {"sourceService":"inventory","resourceId":"part:list","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG"}}
+    with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)), \
+         patch("app.agent.tools.inventory_tools.authorize_inventory_read", new_callable=AsyncMock), \
+         patch("app.agent.tools.inventory_tools.invoke_tool", new_callable=AsyncMock) as invoke:
+        invoke.return_value = payload
+        tools = create_inventory_tools(user=make_user("ADMIN"), complex_id=3, access_token="secret")
+        search = next(t for t in tools if t.name == "search_parts")
+        await search.ainvoke({"query": "Bolt", "limit": 10})
+        invoke.assert_awaited_once()
+        assert invoke.call_args.kwargs["headers"]["X-Organization-Id"] == "2"
+
+
+def test_household_has_no_inventory_tools():
+    user = VerifiedUserContext(member_id=1, organization_id=2, role="USER",
+                               account_type="HOUSEHOLD", occupancy_version=2)
+    with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)):
+        assert create_inventory_tools(user=user, complex_id=3, access_token="secret") == []
+
+
+@pytest.mark.parametrize("changes", [{"partId":9},{"quantity":True},{"quantity":-1},{"belowSafetyStock":False}])
+def test_invalid_detail_rejected(changes):
+    from app.agent.tools.inventory_tools import validate_inventory_result
+    data={"partId":1,"sku":"A","name":"Bolt","quantity":2,"unit":"EA","safetyStock":3,"status":"ACTIVE","belowSafetyStock":True}
+    payload={"ok":True,"data":data | changes,"meta":{"sourceService":"inventory","resourceId":"part:1","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG"}}
+    with pytest.raises(HTTPException) as exc:
+        validate_inventory_result("get_part_stock",{"partId":1},payload)
+    assert exc.value.status_code==503
+
+def test_response_projection_excludes_unapproved_fields():
+    from app.agent.tools.inventory_tools import validate_inventory_result
+    row={"partId":1,"sku":"A","name":"Bolt","quantity":2,"unit":"EA","status":"ACTIVE","secret":"fixture"}
+    payload={"ok":True,"data":{"items":[row],"count":1,"truncated":False},"meta":{"sourceService":"inventory","resourceId":"part:list","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG","secret":"fixture"}}
+    result=validate_inventory_result("search_parts",{"limit":1},payload)
+    assert "secret" not in result["data"]["items"][0]
+    assert "secret" not in result["meta"]

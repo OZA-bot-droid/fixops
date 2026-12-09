@@ -8,6 +8,10 @@ ENV_FILE = PROJECT_ROOT / ".env"
 
 class Settings(BaseSettings):
     mcp_service_key: str = Field(default="", repr=False)
+    workorder_grpc_enabled: bool = False
+    booking_tools_enabled: bool = False
+    workorder_grpc_target: str = "127.0.0.1:9093"
+    workorder_grpc_service_key: str = Field(default="", repr=False)
     inventory_timeout_seconds: float = Field(default=3.0, gt=0)
 
     asset_service_url: str = Field(default="http://localhost:8082")

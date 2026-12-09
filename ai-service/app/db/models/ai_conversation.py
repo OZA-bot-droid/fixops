@@ -37,6 +37,9 @@ class AiConversation(Base):
     organization_id: Mapped[int] = mapped_column(
         BigInteger, nullable=False
     )
+    occupancy_version: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0"
+    )
     complex_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True
     )
@@ -76,6 +79,8 @@ class AiConversation(Base):
             "complex_id IS NULL OR complex_id > 0",
             name="ck_ai_conversations_complex",
         ),
+        CheckConstraint("occupancy_version >= 0", name="ck_ai_conversations_occupancy"),
+        Index("ix_ai_conversations_occupancy_owner", "member_id", "organization_id", "occupancy_version", "updated_at"),
         Index(
             "ix_ai_conversations_owner",
             "member_id",

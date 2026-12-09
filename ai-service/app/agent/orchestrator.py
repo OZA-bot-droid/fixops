@@ -43,8 +43,11 @@ async def run_agent(
     try:
         async with asyncio.timeout(settings.agent_timeout_seconds):
             # 역할별 Agent Tool 구성
-            if user.role in ("ADMIN", "TECHNICIAN"):
+            if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN"):
                 agent_tools = list(extra_tools or [])
+                # Defense in depth: a caller cannot expose the other role\'s list.
+                forbidden = "get_my_work_orders" if user.role == "ADMIN" else "search_work_orders"
+                agent_tools = [tool for tool in agent_tools if tool.name != forbidden]
             else:
                 agent_tools = []
 
@@ -242,6 +245,18 @@ def build_system_message(
             instructions.append("부품 ID가 있으면 get_part_stock으로 실제 재고를 확인하세요.")
         if "get_low_stock_parts" in available_tool_names:
             instructions.append("안전재고 미만 품목은 get_low_stock_parts로 확인하세요.")
+
+        if "get_work_order" in available_tool_names:
+            instructions.append("개별 작업지시는 get_work_order의 이번 요청에서 확인된 결과만 사용하세요.")
+        if user.role == "ADMIN" and "search_work_orders" in available_tool_names:
+            instructions.append("관리자 작업지시 목록은 search_work_orders로 조회하세요.")
+        if user.role == "TECHNICIAN" and "get_my_work_orders" in available_tool_names:
+            instructions.append("본인 담당 작업은 get_my_work_orders로 조회하세요. 다른 기술자의 작업을 추측하지 마세요.")
+        if available_tool_names.intersection({"get_work_order", "search_work_orders", "get_my_work_orders"}):
+            instructions.append("현재 작업 상태나 담당 목록은 이번 요청의 성공한 WorkOrder Tool 결과로만 답하세요. 과거 이력은 현재 상태의 증거가 아닙니다. 0건은 해당 조회 조건의 결과이며 truncated가 참이면 전체 목록이 아닙니다.")
+
+        if "get_available_slots" in available_tool_names:
+            instructions.append("방문 가능 시간은 이번 요청에서 성공한 get_available_slots 결과만 사용하세요. 후보는 확정 예약이 아니며 과거 이력으로 현재 가용 시간을 추측하지 마세요. 조회 날짜와 시간대를 함께 안내하세요.")
 
         # ADMIN 전용 문서 목록 조회
         if (

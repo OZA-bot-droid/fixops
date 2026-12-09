@@ -109,10 +109,6 @@ public class AvailabilityService {
         WorkOrder workOrder = workOrderRepository.findById(workOrderId).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // 실제 예약 생성 권한 검증
-        accessPolicy.requireCreateSchedule(bearer, workOrder);
-
-
         // gRPC 요청의 조직 및 단지 범위 검증
         if (scoped && (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
                                                                                                          workOrder.getComplexId()))) {
@@ -120,6 +116,9 @@ public class AvailabilityService {
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
 
+
+        // 실제 예약 생성 권한 검증 (범위 일치 후에만 Member 호출)
+        accessPolicy.requireCreateSchedule(bearer, workOrder);
 
         // 작업지시 상태 확인
         validateWorkOrder(workOrder);

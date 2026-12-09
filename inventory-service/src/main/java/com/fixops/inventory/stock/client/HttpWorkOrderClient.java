@@ -16,29 +16,14 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-/**
- * 실제 WorkOrder API 를 부르는 구현 (D11). WorkOrderClient 의 유일한 구현이다.
- *
- * 부르는 API : GET {url}{base-path}/{workOrderId}   예) http://127.0.0.1:8083/work-orders/15
- *              직접 호출이면 base-path=/work-orders, Gateway 경유면 url=Gateway 주소, base-path=/api/work-orders
- * 보내는 헤더 : Authorization (사용자 JWT, 있을 때만). X-Member-Id 는 보내지 않는다 (위조 가능 헤더, 2026-12-03 삭제)
- * 받는 값    : 응답 data 의 id, organizationId, status, assignedTo 만 쓰고 나머지 필드는 무시한다
- *
- * 응답 → Inventory 결과 (docs/04 "외부 API 장애 시 무조건 성공 처리 금지")
- *   200                     → 작업 정보
- *   404                     → Optional.empty() (StockService 가 404 로 바꾼다)
- *   401                     → 401 UNAUTHENTICATED
- *   403                     → 403 ORG_ACCESS_DENIED
- *   400                     → 503 + 오류 로그 (우리가 요청을 잘못 보냈다는 뜻이라 사용자 잘못이 아니다)
- *   5xx · 시간 초과 · 연결 실패 → 503 DEPENDENCY_UNAVAILABLE (차감하지 않음)
- */
+/** Direct internal WorkOrder check; no public detail API fallback. */
 @Component
 public class HttpWorkOrderClient implements WorkOrderClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpWorkOrderClient.class);
 
     private final RestClient client;
-    private final String basePath;
+    private final String serviceKey;
 
     /**
      * Asset 서비스(LocationAuthorization)와 같은 방식으로 RestClient 를 만든다.
@@ -46,14 +31,14 @@ public class HttpWorkOrderClient implements WorkOrderClient {
      */
     public HttpWorkOrderClient(
             @Value("${fixops.workorder.url:http://127.0.0.1:8083}") String url,
-            @Value("${fixops.workorder.base-path:/work-orders}") String basePath,
+            @Value("${INVENTORY_WORKORDER_SERVICE_KEY:}") String serviceKey,
             @Value("${fixops.workorder.connect-timeout-ms:2000}") long connectTimeoutMs,
             @Value("${fixops.workorder.read-timeout-ms:3000}") long readTimeoutMs) {
-        var http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectTimeoutMs)).build();
+        var http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectTimeoutMs)).followRedirects(HttpClient.Redirect.NEVER).build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.client = RestClient.builder().baseUrl(url).requestFactory(factory).build();
-        this.basePath = basePath;
+        this.serviceKey = serviceKey;
     }
 
     // WorkOrder 응답 모양 {success, data:{...}}. 필요한 필드만 받고, 모르는 필드는 무시한다
@@ -62,20 +47,27 @@ public class HttpWorkOrderClient implements WorkOrderClient {
     record Envelope(Boolean success, Data data) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Data(Long id, Long organizationId, String status, Long assignedTo) {}
+    record Data(Long id, Long organizationId, Long complexId, String status, Long assignedTo) {}
+    record Scope(long organizationId, Long complexId) {}
 
     @Override
     public Optional<WorkOrderInfo> findWorkOrder(long organizationId, long workOrderId, WorkOrderCaller caller) {
+        if (serviceKey == null || serviceKey.length() < 43)
+            throw new DependencyUnavailableException("Inventory WorkOrder service key is missing.");
+        if (caller == null || caller.authorization() == null || !caller.authorization().startsWith("Bearer ")
+                || caller.authorization().substring(7).isBlank()) throw new UnauthenticatedException();
         Envelope body;
         try {
-            body = client.get()
-                    .uri(basePath + "/{id}", workOrderId)
-                    .headers(h -> {
-                        if (caller.authorization() != null && !caller.authorization().isBlank()) {
-                            h.set("Authorization", caller.authorization());
-                        }
-                    })
+            body = client.post()
+                    .uri("/internal/work-orders/{id}/inventory-check", workOrderId)
+                    .header("Authorization", caller.authorization())
+                    .header("X-FixOps-Service", "inventory")
+                    .header("X-FixOps-Service-Key", serviceKey)
+                    .body(new Scope(organizationId, caller.complexId()))
                     .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful() && !status.isError(), (request, response) -> {
+                        throw new DependencyUnavailableException("Unexpected WorkOrder HTTP status.");
+                    })
                     .body(Envelope.class);
         } catch (RestClientResponseException e) {          // WorkOrder 가 오류 상태 코드로 답한 경우
             int status = e.getStatusCode().value();
@@ -89,14 +81,13 @@ public class HttpWorkOrderClient implements WorkOrderClient {
                 throw new OrgAccessDeniedException();
             }
             if (status == 400) {
-                log.error("WorkOrder 가 400 을 돌려줌 (Inventory 의 요청 형식 문제). workOrderId={}, body={}",
-                        workOrderId, e.getResponseBodyAsString());
+                log.error("WorkOrder request rejected status=400 workOrderId={}", workOrderId);
             } else {
                 log.warn("WorkOrder 응답 오류 status={} workOrderId={}", status, workOrderId);
             }
             throw new DependencyUnavailableException("WorkOrder 서비스 응답 오류 (" + status + ")");
         } catch (RestClientException e) {                  // 연결 실패, 시간 초과, 응답 해석 실패
-            log.warn("WorkOrder 호출 실패 workOrderId={}: {}", workOrderId, e.getMessage());
+            log.warn("WorkOrder call failed workOrderId={} type={}", workOrderId, e.getClass().getSimpleName());
             throw new DependencyUnavailableException("WorkOrder 서비스에 연결할 수 없습니다.");
         }
 
@@ -108,6 +99,10 @@ public class HttpWorkOrderClient implements WorkOrderClient {
         }
 
         Data d = body.data();
+        if (d.id() != workOrderId || d.organizationId() != organizationId
+                || !java.util.Objects.equals(d.complexId(), caller.complexId())
+                || !java.util.Set.of("REPORTED","ASSIGNED","IN_PROGRESS","COMPLETED","REJECTED","CANCELLED").contains(d.status()))
+            throw new DependencyUnavailableException("Invalid WorkOrder scope or status.");
         // 이름 맞추기: WorkOrder 의 assignedTo → 우리 쪽 assignedTechnicianId
         return Optional.of(new WorkOrderInfo(d.id(), d.organizationId(), d.status(), d.assignedTo()));
     }

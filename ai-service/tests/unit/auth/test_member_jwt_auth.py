@@ -48,7 +48,7 @@ def signed_token(monkeypatch, tmp_path):
         ),
     )
 
-    def issue(memberships=None):
+    def issue(memberships=None, extra_claims=None):
         now = datetime.now(UTC)
 
         return jwt.encode(
@@ -59,6 +59,7 @@ def signed_token(monkeypatch, tmp_path):
                 "iat": now,
                 "exp": now + timedelta(minutes=15),
                 "sid": str(uuid4()),
+                **(extra_claims or {}),
                 "memberships": (
                     memberships
                     if memberships is not None
@@ -133,4 +134,16 @@ def test_invalid_role_returns_403(signed_token):
         },
     )
 
+    assert response.status_code == 403
+
+
+def test_household_token_is_denied_until_scope_is_fully_enabled(signed_token):
+    token = signed_token(
+        [{"organizationId": 20, "membershipId": 30, "role": "USER"}],
+        {"account_type": "HOUSEHOLD", "occupancy_version": 2},
+    )
+    response = TestClient(app).get(
+        "/protected",
+        headers={"Authorization": f"Bearer {token}", "X-Organization-Id": "20"},
+    )
     assert response.status_code == 403

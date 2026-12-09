@@ -24,7 +24,7 @@ class MemberPhoneSecurityTest {
         when(db.queryForList(startsWith("select id from auth_sessions"),eq(sid),eq(MEMBER))).thenReturn(List.of(Map.of("id",sid)));
         when(sessions.isActive(sid,MEMBER)).thenReturn(true);
         when(passwords.matches(PASSWORD,"hash")).thenReturn(true);
-        when(delivery.residentSmsEnabled()).thenReturn(true);
+        when(delivery.smsEnabled()).thenReturn(true);
     }
     @Test void unverifiedMemberCannotRequest(){when(db.queryForList(startsWith("select password_hash,email_verified"),eq(MEMBER))).thenReturn(List.of(Map.of("email_verified",false)));assertEquals(403,assertThrows(ResponseStatusException.class,()->service.request(MEMBER,sid,PHONE,PASSWORD)).getStatusCode().value());verifyNoInteractions(otp);}
     @Test void wrongPasswordCannotRequest(){authorized();when(passwords.matches(PASSWORD,"hash")).thenReturn(false);assertEquals(400,assertThrows(ResponseStatusException.class,()->service.request(MEMBER,sid,PHONE,PASSWORD)).getStatusCode().value());verifyNoInteractions(otp);}

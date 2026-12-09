@@ -1,3 +1,4 @@
+import { staffOperation } from "../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button } from "../../components/ui";
@@ -51,7 +52,7 @@ function BookingContent({ base }) {
   const creating = !!(wid || rid);
 
   // 작업지시 기반 방문 예약 화면 접근 가능 역할
-  const isStaff = ["ADMIN", "TECHNICIAN"].includes(ctx.role);
+  const isStaff = ["ADMIN", "TECHNICIAN"].includes(ctx.role) && staffOperation(ctx,"BOOKING_WRITE");
 
   return (
     <>
@@ -123,7 +124,7 @@ function BookingContent({ base }) {
             key={residentLocationId ?? "scope"}
             ctx={ctx}
             onOpen={onOpen}
-            onCreate={() => setParams({ view: "choose" })}
+            onCreate={isStaff?()=>setParams({ view: "choose" }):undefined}
           />
         )
       )}

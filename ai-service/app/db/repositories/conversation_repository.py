@@ -15,6 +15,7 @@ def create_conversation(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
     title: str,
 ) -> dict:
@@ -24,11 +25,11 @@ def create_conversation(
         cursor.execute(
             """
             INSERT INTO ai_conversations (
-                id, member_id, organization_id,
+                id, member_id, organization_id, occupancy_version,
                 complex_id, title,
                 created_at, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())
             RETURNING id, title, complex_id,
                       created_at, updated_at
             """,
@@ -36,6 +37,7 @@ def create_conversation(
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
                 complex_id,
                 title,
             ),
@@ -49,6 +51,7 @@ def list_conversations(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
 ) -> list[dict]:
     with connection.cursor(row_factory=dict_row) as cursor:
@@ -58,13 +61,14 @@ def list_conversations(
                    created_at, updated_at
             FROM ai_conversations
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND complex_id IS NOT DISTINCT FROM %s
             ORDER BY updated_at DESC, id DESC
             """,
             (
                 member_id,
                 organization_id,
+                occupancy_version,
                 complex_id,
             ),
         )
@@ -78,6 +82,7 @@ def get_conversation(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
 ) -> dict | None:
     with connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
@@ -91,12 +96,13 @@ def get_conversation(
             FROM ai_conversations
             WHERE id = %s
               AND member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
             """,
             (
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
             ),
         )
 
@@ -134,6 +140,7 @@ def save_message_pair(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     message: str,
     answer: str,
     sources: list[dict],
@@ -148,13 +155,13 @@ def save_message_pair(
             SELECT owner_token, lease_until
             FROM ai_message_requests
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND operation = 'MESSAGE'
               AND request_key = %s
               AND status = 'PROCESSING'
             FOR UPDATE
             """,
-            (member_id, organization_id, request_key),
+            (member_id, organization_id, occupancy_version, request_key),
         )
 
         request = cursor.fetchone()
@@ -184,13 +191,14 @@ def save_message_pair(
             FROM ai_conversations
             WHERE id = %s
               AND member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
             FOR UPDATE
             """,
             (
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
             ),
         )
 
@@ -271,7 +279,7 @@ def save_message_pair(
                 owner_token = NULL,
                 lease_until = NULL
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND operation = 'MESSAGE'
               AND request_key = %s
               AND owner_token = %s
@@ -281,6 +289,7 @@ def save_message_pair(
                 Jsonb(response_body),
                 member_id,
                 organization_id,
+                occupancy_version,
                 request_key,
                 owner_token,
             ),
@@ -297,6 +306,7 @@ def save_started_conversation(
     *,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
     message: str,
     answer: str,
@@ -314,13 +324,13 @@ def save_started_conversation(
             SELECT owner_token, lease_until
             FROM ai_message_requests
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND operation = 'START'
               AND request_key = %s
               AND status = 'PROCESSING'
             FOR UPDATE
             """,
-            (member_id, organization_id, request_key),
+            (member_id, organization_id, occupancy_version, request_key),
         )
 
         request = cursor.fetchone()
@@ -353,12 +363,12 @@ def save_started_conversation(
         cursor.execute(
             """
             INSERT INTO ai_conversations (
-                id, member_id, organization_id,
+                id, member_id, organization_id, occupancy_version,
                 complex_id, title, next_message_seq,
                 created_at, updated_at
             )
             VALUES (
-                %s, %s, %s,
+                %s, %s, %s, %s,
                 %s, %s, 3,
                 NOW(), NOW()
             )
@@ -369,6 +379,7 @@ def save_started_conversation(
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
                 complex_id,
                 message[:200],
             ),
@@ -439,7 +450,7 @@ def save_started_conversation(
                 owner_token = NULL,
                 lease_until = NULL
             WHERE member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
               AND operation = 'START'
               AND request_key = %s
               AND owner_token = %s
@@ -450,6 +461,7 @@ def save_started_conversation(
                 Jsonb(jsonable_encoder(result)),
                 member_id,
                 organization_id,
+                occupancy_version,
                 request_key,
                 owner_token,
             ),
@@ -469,6 +481,7 @@ def rename_conversation(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     title: str,
 ) -> dict | None:
     """소유권을 확인하면서 채팅방 제목을 변경한다."""
@@ -481,7 +494,7 @@ def rename_conversation(
                 updated_at = NOW()
             WHERE id = %s
               AND member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
             RETURNING
                 id,
                 title,
@@ -494,6 +507,7 @@ def rename_conversation(
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
             ),
         )
 
@@ -506,6 +520,7 @@ def delete_conversation(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
 ) -> bool:
     with connection.cursor() as cursor:
         cursor.execute(
@@ -513,12 +528,13 @@ def delete_conversation(
             DELETE FROM ai_conversations
             WHERE id = %s
               AND member_id = %s
-              AND organization_id = %s
+              AND organization_id = %s AND occupancy_version = %s
             """,
             (
                 conversation_id,
                 member_id,
                 organization_id,
+                occupancy_version,
             ),
         )
 
@@ -563,6 +579,7 @@ def search_older_chat_messages(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     before_sequence: int,
     terms: list[str],
     after_sequence: int = 0,
@@ -586,7 +603,7 @@ def search_older_chat_messages(
                  AND a.role = 'assistant'
                 JOIN ai_conversations AS c ON c.id = u.conversation_id
                 WHERE c.id = %s AND c.member_id = %s
-                  AND c.organization_id = %s
+                  AND c.organization_id = %s AND c.occupancy_version = %s
                   AND u.role = 'user'
                   AND a.sequence_number < %s
                   AND u.sequence_number > %s
@@ -605,7 +622,7 @@ def search_older_chat_messages(
             WHERE m.conversation_id = %s
             ORDER BY m.sequence_number ASC
             """,
-            (conversation_id, member_id, organization_id, before_sequence,
+            (conversation_id, member_id, organization_id, occupancy_version, before_sequence,
              after_sequence, terms, limit, conversation_id),
         )
         return cursor.fetchall()
@@ -617,6 +634,7 @@ def get_older_summary_messages(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     before_sequence: int,
 ) -> list[dict]:
     """Load a bounded window of complete older turns for summarization."""
@@ -629,12 +647,12 @@ def get_older_summary_messages(
                 FROM ai_messages AS m
                 JOIN ai_conversations AS c ON c.id = m.conversation_id
                 WHERE c.id = %s AND c.member_id = %s
-                  AND c.organization_id = %s AND m.sequence_number < %s
+                  AND c.organization_id = %s AND c.occupancy_version = %s AND m.sequence_number < %s
                 ORDER BY m.sequence_number DESC
                 LIMIT 40
             ) AS older
             ORDER BY sequence_number ASC
             """,
-            (conversation_id, member_id, organization_id, before_sequence),
+            (conversation_id, member_id, organization_id, occupancy_version, before_sequence),
         )
         return cursor.fetchall()

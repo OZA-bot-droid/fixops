@@ -56,6 +56,17 @@ public class AssetService {
         return result.stream().map(AssetResponse::from).toList();
     }
 
+    /** Household read: only active equipment directly installed in the authorized UNIT. */
+    public List<ReportAssetOptionResponse> householdUnitAssets(Long organizationId,Long complexId,Long locationId) {
+        Location unit=locations.findByIdAndOrganizationIdAndComplexId(locationId,organizationId,complexId)
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED"));
+        if(unit.getLocationType()!=LocationType.UNIT||unit.getStatus()!=LocationStatus.ACTIVE||!isLocationHierarchyActive(unit))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        return assets.findAllByOrganizationIdAndComplexIdAndLocation_IdAndStatusOrderByIdDesc(
+            organizationId,complexId,locationId,AssetStatus.ACTIVE).stream()
+            .map(ReportAssetOptionResponse::from).toList();
+    }
+
     /** USER 신고 화면에는 활성 COMMON_AREA 위치에 설치된 활성 설비만 제공한다. */
     public List<ReportAssetOptionResponse> reportOptions(Long organizationId, Long complexId) {
         return assets.findAllByOrganizationIdAndComplexIdAndStatusOrderByIdDesc(

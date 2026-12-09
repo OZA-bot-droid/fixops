@@ -30,11 +30,8 @@ fixops:
   internal:
     inventory-authz-key: ${INVENTORY_AUTHZ_KEY:}            # .env 의 값. Member 가 "Inventory 가 보낸 요청"인지 확인하는 열쇠
   workorder:
-    # 실제 WorkOrder 호출 설정 (D11, HttpWorkOrderClient)
-    #   직접 호출   : url=http://127.0.0.1:8083 (Docker 안에서는 http://workorder:8083), base-path=/work-orders
-    #   Gateway 경유: url=Gateway 주소, base-path=/api/work-orders
+    # Direct internal WorkOrder endpoint; never route through Gateway.
     url: ${WORKORDER_SERVICE_URL:http://127.0.0.1:8083}   # dev.py 가 이미 이 이름으로 넘겨준다
-    base-path: ${WORKORDER_BASE_PATH:/work-orders}
     connect-timeout-ms: ${WORKORDER_CONNECT_TIMEOUT_MS:2000}  # 연결 대기 2초 (Asset 과 같은 값)
     read-timeout-ms: ${WORKORDER_READ_TIMEOUT_MS:3000}        # 응답 대기 3초. 넘으면 503, 차감하지 않음
 management:

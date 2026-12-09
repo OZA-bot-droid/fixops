@@ -1,3 +1,4 @@
+import { eligibleComplexOrganizations } from "./businessPermissionPolicy.mjs";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -90,8 +91,11 @@ function ManagementHistory({ org }) {
   );
 }
 export default function ComplexManagementPage() {
-  const { activeOrganizationId } = useOrganization();
-  const { eligible, loading, error, reload } = useOnboardingAccess();
+  const scope = useOrganization();
+  const { activeOrganizationId } = scope;
+  const { eligible: candidates, loading, error, reload } = useOnboardingAccess();
+  const eligible = eligibleComplexOrganizations(scope,candidates,"manage");
+  const registerable = eligibleComplexOrganizations(scope,candidates,"register");
   const [selected, setSelected] = useState("");
   const org = selected
     ? eligible.get(selected)
@@ -103,7 +107,7 @@ export default function ComplexManagementPage() {
         title="단지 관리"
         description="조직별 단지 등록 신청 및 심사 결과를 확인합니다."
         action={
-          eligible.size > 0 && (
+          registerable.size > 0 && (
             <LinkButton to="/complexes/register" variant="secondary">
               단지 등록 신청
             </LinkButton>

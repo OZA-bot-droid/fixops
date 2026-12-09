@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FixOps workorder notification v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "reportId",
+    "workOrderId",
+    "organizationId",
+    "complexId",
+    "locationId",
+    "reporterMemberId",
+    "reporterOccupancyVersion",
+    "eventType",
+    "occurredAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reportId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "workOrderId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "organizationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "complexId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "locationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterMemberId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterOccupancyVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "eventType": {
+      "enum": [
+        "WORK_ORDER_REPORTED",
+        "WORK_ORDER_ASSIGNED",
+        "WORK_ORDER_COMPLETED"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reporterOccupancyVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "complexId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  ]
+}

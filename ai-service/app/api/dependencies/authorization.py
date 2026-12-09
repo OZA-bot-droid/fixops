@@ -46,6 +46,12 @@ async def _request_member_authorization(
     access_token: str,
     organization_id: int,
     complex_id: int | None,
+    permission_code: str | None = None,
+    document_scope: bool = False,
+    inventory_read: bool = False,
+    asset_read: bool = False,
+    workorder_admin_read: bool = False,
+    workorder_my_read: bool = False,
 ) -> httpx.Response:
     """Member Service에 권한 검증을 요청한다.
 
@@ -57,7 +63,12 @@ async def _request_member_authorization(
 
     url = (
         settings.member_service_url.rstrip("/")
-        + "/internal/authorization/check"
+        + ("/internal/authorization/workorder-operation/check" if workorder_admin_read or workorder_my_read
+           else "/internal/authorization/asset-operation/check" if asset_read
+           else "/internal/authorization/inventory-operation/check" if inventory_read
+           else "/internal/authorization/ai-document/check" if document_scope
+           else "/internal/authorization/permissions/check" if permission_code is not None
+           else "/internal/authorization/check")
     )
 
     max_attempts = (
@@ -85,7 +96,13 @@ async def _request_member_authorization(
                     json={
                         "organizationId": organization_id,
                         "complexId": complex_id,
-                        "locationId": None,
+                        **({"operation": "WORKORDER_ADMIN_READ"} if workorder_admin_read
+                           else {"operation": "WORKORDER_READ"} if workorder_my_read
+                           else {"operation": "ASSET_READ"} if asset_read
+                           else {"operation": "PART_READ"} if inventory_read
+                           else {"permissionCode": permission_code} if document_scope
+                           else {"permissionCodes": [permission_code]} if permission_code is not None
+                           else {"locationId": None}),
                     },
                 )
                 request.extensions["timeout"] = timeout.as_dict()
@@ -224,3 +241,197 @@ async def authorize_document_access(
         organization_id=user.organization_id,
         complex_id=complex_id,
     )
+
+
+async def authorize_household_chat(*, user: VerifiedUserContext, complex_id: int | None,
+                                  access_token: str) -> None:
+    """Live Member check for household chat only; never grants RAG or inventory."""
+    if (user.account_type != "HOUSEHOLD" or user.role != "USER"
+            or user.occupancy_version <= 0 or type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=403, detail="Household chat access denied")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id,
+    )
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="Household chat access denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in
+                       ("memberId", "organizationId", "complexId", "occupancyVersion", "membershipId"))):
+            raise ValueError("Invalid response types")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id
+            and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id
+            and data["occupancyVersion"] == user.occupancy_version
+            and data.get("accountType") == "HOUSEHOLD"
+            and data.get("organizationKind") == "BUILDING" and data.get("role") == "USER"):
+        raise HTTPException(status_code=403, detail="Household chat access denied")
+
+
+async def authorize_admin_permission(
+    *, user: VerifiedUserContext, complex_id: int | None,
+    access_token: str, permission_code: str,
+    document_scope: bool = False,
+) -> DocumentAccessScope:
+    """Exact ADMIN grant contract. No fallback to membership-only authorization."""
+    if user.account_type != "PERSONAL" or user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if permission_code not in ("AI_CHAT", "AI_DOCUMENT_READ", "AI_DOCUMENT_WRITE"):
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if complex_id is not None and (type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=422, detail="Invalid complex")
+    if document_scope and permission_code == "AI_CHAT":
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if not document_scope and permission_code != "AI_CHAT" and complex_id is not None:
+        raise HTTPException(status_code=422, detail="Document permission requires organization scope")
+    if not access_token or not access_token.strip():
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id,
+        complex_id=complex_id, permission_code=permission_code,
+        **({"document_scope": True} if document_scope else {}),
+    )
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="AI permission denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in
+                       ("memberId", "organizationId", "membershipId"))
+                or (data["complexId"] is not None and type(data["complexId"]) is not int)
+                or not isinstance(data["permissionCodes"], list)):
+            raise ValueError("Invalid response types")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    kind = data.get("organizationKind")
+    expected_scope = (
+        kind == "FACTORY" and complex_id is None
+        or kind == "BUILDING" and
+        (((permission_code == "AI_CHAT" or document_scope) and complex_id is not None)
+         or (permission_code != "AI_CHAT" and not document_scope and complex_id is None))
+    )
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id
+            and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id and expected_scope
+            and data.get("role") == "ADMIN" and data.get("accountType") == "PERSONAL"
+            and data.get("adminKind") in ("OWNER", "DELEGATED")
+            and data["permissionCodes"] == [permission_code]):
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    return DocumentAccessScope(user.member_id, user.organization_id, complex_id)
+
+
+async def authorize_document_management(*, user: VerifiedUserContext, complex_id: int | None,
+                                        access_token: str, permission_code: str) -> DocumentAccessScope:
+    """Member validates org grant and exact target scope; no owner-only legacy fallback."""
+    return await authorize_admin_permission(user=user, complex_id=complex_id,
+        access_token=access_token, permission_code=permission_code, document_scope=True)
+
+
+async def _authorize_business_read(*, user: VerifiedUserContext, complex_id: int | None,
+                                   access_token: str, asset: bool = False, workorder: bool = False) -> None:
+    """Reuse the exact downstream read decision; no write operation is selectable."""
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        raise HTTPException(status_code=403, detail="Business data access denied")
+    if workorder and user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="WorkOrder administrator access denied")
+    if not access_token or not access_token.strip():
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if complex_id is not None and (type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=422, detail="Invalid complex")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(access_token=access_token,
+        organization_id=user.organization_id, complex_id=complex_id, **({'workorder_admin_read': True} if workorder else {'asset_read': True} if asset else {'inventory_read': True}))
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="Business data access denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (type(result["success"]) is not bool or type(data["allowed"]) is not bool
+            or any(type(data[k]) is not int for k in ("memberId","organizationId","membershipId"))
+            or (data["complexId"] is not None and type(data["complexId"]) is not int)):
+            raise ValueError("Invalid decision")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+        and data["memberId"] == user.member_id and data["organizationId"] == user.organization_id
+        and data["complexId"] == complex_id and data.get("role") == user.role
+        and data.get("accountType") == "PERSONAL" and data.get("operation") == ("WORKORDER_ADMIN_READ" if workorder else "ASSET_READ" if asset else "PART_READ")
+        and ((data.get("organizationKind") == "FACTORY" and complex_id is None)
+             or (data.get("organizationKind") == "BUILDING" and complex_id is not None))
+        and ((user.role == "ADMIN" and data.get("adminKind") in ("OWNER","DELEGATED"))
+             or (user.role == "TECHNICIAN" and data.get("adminKind") is None))):
+        raise HTTPException(status_code=403, detail="Business data access denied")
+
+
+async def authorize_inventory_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
+    await _authorize_business_read(user=user, complex_id=complex_id, access_token=access_token)
+
+
+async def authorize_asset_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
+    await _authorize_business_read(user=user, complex_id=complex_id, access_token=access_token, asset=True)
+
+
+async def authorize_workorder_admin_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
+    """List capability only; technicians must use the resource-specific check."""
+    await _authorize_business_read(user=user, complex_id=complex_id, access_token=access_token, workorder=True)
+
+
+async def authorize_workorder_my_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
+    """Live technician-list scope, matching WorkOrder /my requireTechnician.
+
+    This is not an administrator grant or an individual assignment decision.
+    The existing Member WORKORDER_READ operation provides exact scope and role.
+    """
+    if user.account_type != "PERSONAL" or user.role != "TECHNICIAN":
+        raise HTTPException(403, "WorkOrder technician access denied")
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise HTTPException(401, "Authentication required")
+    if (any(type(v) is not int or not 0 < v <= 2**63-1 for v in (user.member_id, user.organization_id))
+            or (complex_id is not None and (type(complex_id) is not int or not 0 < complex_id <= 2**63-1))):
+        raise HTTPException(422, "Invalid WorkOrder scope")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(503, "Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id, workorder_my_read=True)
+    if response.status_code in (401, 403):
+        raise HTTPException(response.status_code, "WorkOrder technician access denied")
+    if response.status_code != 200:
+        raise HTTPException(503, "Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in ("memberId", "organizationId", "membershipId"))
+                or (data["complexId"] is not None and type(data["complexId"]) is not int)):
+            raise ValueError("Invalid decision")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(503, "Invalid authorization response") from None
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id and data.get("role") == "TECHNICIAN"
+            and data.get("accountType") == "PERSONAL" and data.get("adminKind") is None
+            and data.get("operation") == "WORKORDER_READ"
+            and ((data.get("organizationKind") == "FACTORY" and complex_id is None)
+                 or (data.get("organizationKind") == "BUILDING" and complex_id is not None))):
+        raise HTTPException(403, "WorkOrder technician access denied")

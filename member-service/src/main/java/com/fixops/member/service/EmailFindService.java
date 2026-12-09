@@ -39,7 +39,7 @@ public class EmailFindService {
     private ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
     private ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
     private String normalize(String raw){try{return crypto.normalize(raw);}catch(IllegalArgumentException ex){throw invalid();}}
-    private String mode(){if(!delivery.residentSmsEnabled())throw unavailable();return delivery.mock("EMAIL_FIND")?"DEMO":"SMS";}
+    private String mode(){if(!delivery.smsEnabled())throw unavailable();return delivery.mock("EMAIL_FIND")?"DEMO":"SMS";}
     private String hash(UUID id,String code){
         try{
             byte[] key=Base64.getDecoder().decode(secret);if(key.length!=32)throw new IllegalArgumentException();

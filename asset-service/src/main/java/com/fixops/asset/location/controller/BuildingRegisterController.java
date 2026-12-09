@@ -23,12 +23,12 @@ public class BuildingRegisterController {
                                 @NotNull Boolean confirmedParcel){}
     @PostMapping("/preview")
     public BuildingUnitImportService.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
-        auth.requireWrite(bearer,req.organizationId(),req.complexId());
+        auth.requireLocationWrite(bearer,req.organizationId(),req.complexId());
         return service.preview(req.organizationId(),req.complexId(),req.parcel());
     }
     @PostMapping("/commit")
     public BuildingUnitImportService.Result commit(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody CommitRequest req){
-        auth.requireWrite(bearer,req.organizationId(),req.complexId());
+        auth.requireLocationWrite(bearer,req.organizationId(),req.complexId());
         if(!Boolean.TRUE.equals(req.confirmedParcel()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return service.commit(req.organizationId(),req.complexId(),req.rootId(),req.parcel(),req.selectedIds());
     }

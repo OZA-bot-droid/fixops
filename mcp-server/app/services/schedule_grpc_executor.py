@@ -1,5 +1,7 @@
 import grpc
 
+from app.core.delegation import DelegatedContext
+
 # Proto 기반 gRPC 요청 및 응답 처리
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
 # gRPC 오류를 FixOps 공통 오류로 변환
@@ -15,18 +17,20 @@ from app.schemas.tool_result import (
 async def execute_grpc_tool(
     *,
     grpc_client: ScheduleGrpcClient,
-    asset_id: int,
+    work_order_id: int,
     target_date: str,
-    duration_minutes: int,
+    context: DelegatedContext,
+    service_key: str,
     trace_id: str,
 ) -> ToolSuccess | ToolFailure:
     tool_name = "get_available_slots"
 
     try:
         response = await grpc_client.get_available_slots(
-            asset_id=asset_id,
+            work_order_id=work_order_id,
             target_date=target_date,
-            duration_minutes=duration_minutes,
+            context=context,
+            service_key=service_key,
         )
 
     except grpc.RpcError as exc:
@@ -37,6 +41,12 @@ async def execute_grpc_tool(
         )
 
     data = {
+        "workOrderId": response.work_order_id,
+        "date": response.date,
+        "timeZone": response.time_zone,
+        "durationMinutes": response.duration_minutes,
+        "slotIntervalMinutes": response.slot_interval_minutes,
+        "unavailableReason": response.unavailable_reason or None,
         "slots": [
             {
                 "slotId": slot.slot_id,

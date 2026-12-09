@@ -50,7 +50,7 @@ const STATUS_ORDER = { IN_PROGRESS: 0, ASSIGNED: 1, REPORTED: 2, COMPLETED: 3, R
  *   기술자: 내 배정 작업 / 관리자: 조직 전체 작업지시
  *   부품을 안 쓴 작업지시도 나온다 (hasUsage = false, 수량은 "-")
  */
-function mergeWorkOrders(myOrders, groups, { byLastAt = false } = {}) {
+function mergeWorkOrders(myOrders, groups) {
   const byId = new Map(groups.map((g) => [g.workOrderId, g]));
   return myOrders.map((w) => {
     const g = byId.get(w.id);
@@ -59,20 +59,7 @@ function mergeWorkOrders(myOrders, groups, { byLastAt = false } = {}) {
       usages: g?.usages || [], partCount: g?.partCount || 0, used: g?.used || 0, returned: g?.returned || 0,
       lastAt: g?.lastAt || null, memberIds: g?.memberIds || [], canReturnAny: g?.canReturnAny || false,
     };
-  }).sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
-    || (byLastAt ? byLastAtDesc(a, b) : 0)
-    || b.workOrderId - a.workOrderId);
-}
-
-/**
- * 관리자 정렬 (2026-12-08): 같은 상태 안에서는 마지막 등록이 최근인 작업지시가 위로.
- * 부품을 아직 안 쓴 작업지시(마지막 등록 없음)는 그 상태의 맨 아래 (그 안에서는 최근 번호 먼저)
- */
-function byLastAtDesc(a, b) {
-  if (a.lastAt && b.lastAt) return new Date(b.lastAt) - new Date(a.lastAt);
-  if (a.lastAt) return -1;
-  if (b.lastAt) return 1;
-  return 0;
+  }).sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || b.workOrderId - a.workOrderId);
 }
 
 /** 사용 기록을 작업지시별로 묶는다. 가장 최근에 쓴 작업지시가 위로 */
@@ -106,7 +93,6 @@ function groupByWorkOrder(usages) {
  *          기술자: ✅ GET /work-orders/my (내 배정 작업) — 작업지시(제목) · 상태 · 부품 종류 · 가져간 · 반납 · 실사용 · 마지막 등록
  *                  [전체] [작업 중] [배정 완료] [완료] [오늘 사용]
  *          관리자: ✅ GET /work-orders (조직 전체) — 위에 배정 기사 칸 추가. 한 쪽 10개 (기술자도 10개)
- *                  정렬: 상태(작업 중 → 배정 완료 → 접수 → 완료 → …) → 마지막 등록 최근 순 (2026-12-08)
  *          좁은 화면(768px 미만)에서는 관리자·기술자 모두 아코디언: 작업지시·상태만 보이고 눌러서 나머지 (GroupAccordion)
  *                  [전체] [접수] [작업 중] [배정 완료] [완료] + 부품 쓴 작업만 + 날짜 칸(부품 등록일) + 배정 기사 고르기 + CSV
  *          기간·기사로 거를 때는 "그 조건의 사용이 한 번이라도 있는 작업지시"를 남기고, 수량은 그 작업지시 전체 합계
@@ -140,7 +126,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
   const inPeriod = (u) => (!from || localDate(u.occurredAt) >= from) && (!to || localDate(u.occurredAt) <= to);
   const allGroups = groupByWorkOrder(recent.data?.items || []);
   const groups = admin
-    ? mergeWorkOrders(myOrders.data?.items || [], allGroups, { byLastAt: true })   // 관리자: 상태 → 마지막 등록 순
+    ? mergeWorkOrders(myOrders.data?.items || [], allGroups)
       .filter((g) => filter === "ALL" || g.status === filter)
       .filter((g) => !onlyUsed || g.hasUsage)
       // 기간을 고르면 "그 기간에 부품을 등록한 작업" 만 (부품 안 쓴 작업은 빠진다)

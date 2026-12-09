@@ -299,7 +299,12 @@ public class ScheduleProposalService {
 
 
         // 2. Member 인증 및 협의 참여 권한 검증
-        Long userId = accessPolicy.requireNegotiationParticipant(bearer, workOrder, schedule);
+        String permissionOperation = switch (operation) {
+            case BookingIdempotencyService.CREATE_PROPOSAL -> "BOOKING_WRITE";
+            case BookingIdempotencyService.ACCEPT_PROPOSAL, BookingIdempotencyService.REJECT_PROPOSAL -> "BOOKING_APPROVE";
+            default -> throw new BusinessException(ErrorCode.INVALID_INPUT);
+        };
+        Long userId = accessPolicy.requireNegotiationParticipant(bearer, workOrder, schedule, permissionOperation);
 
 
         // 3. 기존 멱등성 요청 확인

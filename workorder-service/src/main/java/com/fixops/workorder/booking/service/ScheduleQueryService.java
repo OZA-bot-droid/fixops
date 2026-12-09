@@ -78,8 +78,8 @@ public class ScheduleQueryService {
         Pageable pageable = validateSearch(dto);
 
         // 1. ADMIN 역할 및 조직·단지 권한 검증
-        AuthorizationDecision decision = authorizationService.requireAdmin(bearer, dto.getOrganizationId(),
-                                                                           dto.getComplexId());
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, dto.getOrganizationId(),
+                dto.getComplexId(), dto.getLocationId(), "BOOKING_ADMIN_READ", Set.of(MemberRole.ADMIN));
 
         Long userId = decision.memberId();
 
@@ -130,9 +130,9 @@ public class ScheduleQueryService {
         }
 
         // ADMIN 및 USER 역할과 조직·단지·세대 권한 검증
-        AuthorizationDecision decision = authorizationService.require(bearer, dto.getOrganizationId(),
-                                                                      dto.getComplexId(), dto.getLocationId(),
-                                                                      Set.of(MemberRole.ADMIN, MemberRole.USER));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, dto.getOrganizationId(),
+                dto.getComplexId(), dto.getLocationId(), "BOOKING_REQUESTED_READ",
+                Set.of(MemberRole.ADMIN, MemberRole.USER));
 
         Long userId = decision.memberId();
 
@@ -142,7 +142,7 @@ public class ScheduleQueryService {
 
         if (decision.role() == MemberRole.USER) {
 
-            specification = specification.and(ScheduleSpecifications.reportOwner(userId));
+            specification = specification.and(ScheduleSpecifications.reportOwner(userId, decision.occupancyVersion(), decision.homeLocationId()));
         }
 
         Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(specification, pageable);
