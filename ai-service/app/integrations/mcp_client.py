@@ -13,6 +13,8 @@ from mcp.client.streamable_http import streamable_http_client
 from app.core.config import get_settings
 from app.integrations.inventory_response import validate_inventory_response, ALLOWED_INVENTORY_TOOLS
 from app.integrations.inventory_arguments import validate_inventory_arguments
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_response
+from app.integrations.asset_arguments import validate_asset_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,41 @@ def validate_payload(payload: object) -> dict:
     }
 
 
+# 요청 Header의 조직·단지 정보 검증
+def _get_request_scope(
+    headers: dict,
+) -> tuple[int, int | None]:
+    """인증된 MCP 요청 Header에서 조직·단지 범위를 추출."""
+
+    normalized = {
+        key.lower(): value
+        for key, value in headers.items()
+    }
+
+    organization_id = int(
+        normalized["x-organization-id"]
+    )
+
+    complex_value = normalized.get("x-complex-id")
+
+    complex_id = (
+        int(complex_value)
+        if complex_value is not None
+        else None
+    )
+
+    if (
+        organization_id <= 0
+        or (
+            complex_id is not None
+            and complex_id <= 0
+        )
+    ):
+        raise ValueError("Invalid MCP request scope")
+
+    return organization_id, complex_id
+
+
 async def invoke_tool(
     name: str,
     arguments: dict,
@@ -106,10 +143,17 @@ async def _invoke_tool(
 
     try:
         # 1. 허용된 Tool 및 입력값 검증
-        if name not in ALLOWED_INVENTORY_TOOLS:
+        if name in ALLOWED_INVENTORY_TOOLS:
+            validate_inventory_arguments(name, arguments)
+
+        elif name in ALLOWED_ASSET_TOOLS:
+            validate_asset_arguments(name, arguments)
+
+        else:
             raise ValueError("MCP tool not allowed")
 
-        validate_inventory_arguments(name, arguments)
+        # 인증된 MCP 요청의 조직·단지 범위 검증
+        organization_id, complex_id = _get_request_scope(headers)
 
         # 2. MCP Server 호출
         # MCP Client 연결 및 Tool 호출 과정에 전체 Timeout 적용
@@ -167,11 +211,20 @@ async def _invoke_tool(
         if response.is_error != (payload["ok"] is False):
             raise ValueError("Inconsistent MCP response status")
 
-        # 7. Inventory 응답 검증
-        return validate_inventory_response(
+        # 7. 업무 서비스별 응답 Contract 검증
+        if name in ALLOWED_INVENTORY_TOOLS:
+            return validate_inventory_response(
+                name,
+                arguments,
+                payload,
+            )
+
+        return validate_asset_response(
             name,
             arguments,
             payload,
+            organization_id=organization_id,
+            complex_id=complex_id,
         )
 
     except (TimeoutError, httpx2.TimeoutException) as exc:
