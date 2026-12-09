@@ -1,0 +1,3 @@
+# C-stage gated controller and granular UI
+
+Baseline fb1dd16 CI success. Owner-only lifecycle status and hard-blocked mutation endpoints, no environment switch, no DB migration change. UI displays disabled lifecycle controls. Existing transaction implementation remains uninvoked by HTTP until 6.7.5n. Separate location and asset write flags; work order/report/booking and household/roster UI action restrictions added, backend remains authoritative. Existing role handling preserved. Actual browser and DB activation tests not run. Remaining audit: all detail/modal submit paths, auxiliary reads and backend operation mappings, gateway routing, activation UI and lifecycle transaction tests under isolated migration. Do not declare operational closure. Phase 7 held.
