@@ -8,3 +8,5 @@ test("ordinary staff actions never edit ADMIN or household",()=>{const c=memberC
 test("delegated manager can remove technician but not change role",()=>{const c=memberCapabilities(scope(["TECHNICIAN_MANAGE"])),item={role:"TECHNICIAN",status:"ACTIVE",account_type:"PERSONAL"};assert.equal(canEditStaff(c,item,"remove"),true);assert.equal(canEditStaff(c,item,"role"),false);assert.equal(canEditComplex(c,item),true)});
 
 test("permission management is owner only and fails closed",()=>{const path="/members/permissions";assert.equal(memberRouteAllowed(scope([],{adminKind:"OWNER"}),path),true);for(const extra of [{},{adminKind:"OWNER",adminPermissionsLoading:true},{adminKind:"OWNER",adminPermissionsError:"offline"},{adminKind:"OWNER",activeRole:"USER"}])assert.equal(memberRouteAllowed(scope(["MEMBER_READ","TECHNICIAN_MANAGE"],extra),path),false)});
+
+test("building readers can reach integrated complex tab only",()=>{assert.equal(memberRouteAllowed(scope(["MEMBER_READ"],{activeOrganizationKind:"BUILDING"}),"/members/permissions"),true);assert.equal(memberRouteAllowed(scope(["MEMBER_READ"],{activeOrganizationKind:"FACTORY"}),"/members/permissions"),false);});

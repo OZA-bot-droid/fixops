@@ -5,7 +5,7 @@ export function memberCapabilities(s) {
 }
 export function memberRouteAllowed(s,path){
  const c=memberCapabilities(s);
- if(path==="/members/permissions")return c.owner;
+ if(path==="/members/permissions")return c.owner||(s?.activeOrganizationKind==="BUILDING"&&c.read);
  if(path==="/members/manage")return c.owner||c.read||c.invite;
  if(path==="/complexes/access")return c.read;
  return true;

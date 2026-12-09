@@ -525,6 +525,8 @@ public class InternalAuthorizationController {
             // Same live session, occupancy and resource policy as existing WorkOrder authorization.
             var existing=householdDecision(service,member,new Scope(org,complex,location),token);
             if(!(existing.get("data") instanceof Map<?,?> data))throw denied();
+            if(Set.of("BOOKING_WRITE","BOOKING_APPROVE").contains(op)
+                && !java.util.Objects.equals(location,data.get("homeLocationId")))throw denied();
             data.forEach((k,v)->result.put((String)k,v));
         }else{
             if(!"PERSONAL".equals(type)||token.getToken().hasClaim("occupancy_version"))throw denied();

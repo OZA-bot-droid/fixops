@@ -103,7 +103,7 @@ function AccessList({ orgId, complexId }) {
         return (
           <div
             key={item.membership_id}
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-4"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-2"
           >
             <div className="min-w-0">
               <p className="font-semibold">
@@ -112,7 +112,7 @@ function AccessList({ orgId, complexId }) {
               <p className="break-all text-xs text-fixops-muted">
                 {item.email}
               </p>
-              <p className="mt-1 text-sm">
+              <p className="text-xs text-fixops-muted">
                 {granted
                   ? "접근 허용"
                   : item.access_status === "REVOKED"
@@ -186,7 +186,7 @@ function AccessList({ orgId, complexId }) {
     </Card>
   );
 }
-export default function ComplexAccessPage() {
+export default function ComplexAccessPage({embedded=false}) {
   const caps=memberCapabilities(useOrganization());
   const {
     activeOrganizationId,
@@ -200,10 +200,7 @@ export default function ComplexAccessPage() {
   );
   return (
     <>
-      <PageHeader
-        title="단지 접근 권한 관리"
-        description={activeOrganizationName || "업무 조직"}
-      />
+      {!embedded&&<PageHeader title="단지 접근 권한 관리" description={activeOrganizationName || "업무 조직"}/>}
       {!caps.read ? <Alert tone="error">구성원 조회 권한이 없습니다.</Alert> : activeOrganizationKind !== "BUILDING" ? (
         <Alert>공동주택 조직에서만 이용할 수 있습니다.</Alert>
       ) : !complex || complex.access_scope !== "ADMIN" ? (
