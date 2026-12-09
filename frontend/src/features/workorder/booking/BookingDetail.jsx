@@ -123,8 +123,13 @@ export function BookingDetail({ id, ctx, onBack }) {
                       </Button>
                     )}
 
-                  <Button variant="secondary" onClick={q.reload}>
-                    최신 정보 조회
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={q.loading || action != null}
+                    onClick={q.reload}
+                  >
+                    {q.loading ? "조회 중…" : "최신 정보 조회"}
                   </Button>
                   {b.canRespond && !b.responseExpired && (
                     <>

@@ -95,8 +95,13 @@ export function BookingList({ ctx, onOpen, onCreate }) {
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" onClick={q.reload}>
-                새로고침
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={q.loading}
+                onClick={q.reload}
+              >
+                {q.loading ? "조회 중…" : "새로고침"}
               </Button>
 
               {["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
@@ -121,6 +126,11 @@ export function BookingList({ ctx, onOpen, onCreate }) {
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
+
+              if (q.loading) {
+                return;
+              }
+
               setStatus(draft);
               setPage(0);
             }}
@@ -156,7 +166,9 @@ export function BookingList({ ctx, onOpen, onCreate }) {
               <option value="startAt,desc">방문 예정일 늦은 순</option>
             </Field>
 
-            <Button type="submit">검색</Button>
+            <Button type="submit" disabled={q.loading}>
+              {q.loading ? "검색 중…" : "검색"}
+            </Button>
           </form>
           <QueryState query={q}>
             {(data) => (
