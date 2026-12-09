@@ -25,6 +25,7 @@ def test_grpc_error_mapping(
 ):
     error = Mock(spec=grpc.aio.AioRpcError)
     error.code.return_value = status_code
+    error.trailing_metadata.return_value = None
 
     result = map_grpc_error(
         exc=error,
@@ -38,25 +39,29 @@ def test_grpc_error_mapping(
     assert result.tool_name == "get_available_slots"
 
 
-def test_unsupported_grpc_status():
+def test_failed_precondition_mapping():
     error = grpc.aio.AioRpcError(
         code=grpc.StatusCode.FAILED_PRECONDITION,
         initial_metadata=None,
         trailing_metadata=None,
-        details="Unsupported gRPC status",
+        details="Invalid state transition",
     )
 
-    with pytest.raises(ValueError, match="Unsupported gRPC status"):
-        map_grpc_error(
-            exc=error,
-            tool_name="get_available_slots",
-            trace_id="test-trace-002",
-        )
+    result = map_grpc_error(
+        exc=error,
+        tool_name="get_available_slots",
+        trace_id="test-trace-002",
+    )
+
+    assert result.ok is False
+    assert result.error.code == "INVALID_STATE_TRANSITION"
+    assert result.error.retryable is False
 
 
 def test_grpc_error_serialization():
     error = Mock(spec=grpc.aio.AioRpcError)
     error.code.return_value = grpc.StatusCode.UNAVAILABLE
+    error.trailing_metadata.return_value = None
 
     result = map_grpc_error(
         exc=error,

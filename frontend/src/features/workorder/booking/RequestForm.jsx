@@ -42,8 +42,9 @@ export function RequestForm({ ctx, target, onOpen }) {
 
   const chosen = (q.data?.slots ?? []).find((s) => s.slotId === selected);
   function reload() {
-    setSelected(null);
-    q.reload();
+    if (q.reload()) {
+      setSelected(null);
+    }
   }
   return (
     <Card className="grid gap-5 p-6">
@@ -84,8 +85,13 @@ export function RequestForm({ ctx, target, onOpen }) {
       </div>
       <div className="flex items-center justify-between">
         <h3 className="font-bold">예약 가능 시간 (KST)</h3>
-        <Button variant="secondary" onClick={reload}>
-          다시 조회
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={q.loading || confirm}
+          onClick={reload}
+        >
+          {q.loading ? "조회 중…" : "다시 조회"}
         </Button>
       </div>
       <QueryState query={q}>
@@ -129,7 +135,10 @@ export function RequestForm({ ctx, target, onOpen }) {
       </Alert>
       <div className="flex justify-end">
         <Button
-          disabled={!validDuration || !chosen || q.loading || !!q.error}
+          type="button"
+          disabled={
+            !validDuration || !chosen || q.loading || !!q.error || confirm
+          }
           onClick={() => setConfirm(true)}
         >
           방문 예약

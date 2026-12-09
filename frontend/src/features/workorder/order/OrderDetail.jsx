@@ -243,13 +243,28 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 )}
 
                 <Button
+                  type="button"
                   variant="secondary"
+                  disabled={
+                    q.loading ||
+                    action != null ||
+                    (isAdmin && ctx.assetsLoading)
+                  }
                   onClick={() => {
-                    q.reload();
-                    if (isAdmin) ctx.reloadAssets?.();
+                    if (q.loading || action != null) {
+                      return;
+                    }
+
+                    if (q.reload()) {
+                      if (isAdmin && !ctx.assetsLoading) {
+                        ctx.reloadAssets?.();
+                      }
+                    }
                   }}
                 >
-                  최신 정보 조회
+                  {q.loading || (isAdmin && ctx.assetsLoading)
+                    ? "조회 중…"
+                    : "최신 정보 조회"}
                 </Button>
               </div>
               {action && actionAllowed(action) && action !== "followUp" && (
@@ -312,7 +327,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   mode="followUp"
                   ctx={ctx}
                   item={w}
-                  onClose={() => setAction(null)}
+                  onClose={() => {
+                    setAction(null);
+                    q.reload();
+                  }}
                   onSuccess={(result) => {
                     setAction(null);
 

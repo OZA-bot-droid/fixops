@@ -10,6 +10,7 @@ from app.schemas.tool_result import (
     ToolFailure,
     ToolSuccess,
     build_tool_success,
+    build_tool_failure,
 )
 
 
@@ -22,10 +23,12 @@ async def execute_grpc_tool(
     context: DelegatedContext,
     service_key: str,
     trace_id: str,
+    complex_id: int | None = None,
 ) -> ToolSuccess | ToolFailure:
     tool_name = "get_available_slots"
 
     try:
+        # Java gRPC Server 호출
         response = await grpc_client.get_available_slots(
             work_order_id=work_order_id,
             target_date=target_date,
@@ -33,13 +36,25 @@ async def execute_grpc_tool(
             service_key=service_key,
         )
 
+
     except grpc.RpcError as exc:
+        # gRPC 오류 변환
         return map_grpc_error(
             exc=exc,
             tool_name=tool_name,
             trace_id=trace_id,
         )
 
+    except ValueError:
+        # Client 요청값 검증 오류
+        return build_tool_failure(
+            tool_name=tool_name,
+            code="INVALID_INPUT",
+            retryable=False,
+            trace_id=trace_id,
+        )
+
+    # gRPC 응답을 FixOps Tool 응답 데이터로 변환
     data = {
         "workOrderId": response.work_order_id,
         "date": response.date,

@@ -231,6 +231,11 @@ def env_for(service,integrate=False):
                 'WORKORDER_GRPC_SERVICE_KEY',
                 ''
             ),
+
+            WORKORDER_GRPC_TIMEOUT_SECONDS=vals.get(
+                'WORKORDER_GRPC_TIMEOUT_SECONDS',
+                '2.0'
+            ),
         )
     return env
 
