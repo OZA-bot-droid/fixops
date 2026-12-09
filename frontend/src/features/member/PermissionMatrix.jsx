@@ -1,5 +1,5 @@
 import { togglePermissionBundle } from "./adminPermissionEditor.mjs";
-import { permissionRows } from "./permissionMatrix.mjs";
+import { permissionRows } from "./permissionMatrixPolicy.mjs";
 export default function PermissionMatrix({catalog,permissions,selected,disabled,onChange}){
  const rows=permissionRows(catalog,permissions), codes=permissions.map(p=>p.code);
  return <div className="min-w-0 space-y-2">
