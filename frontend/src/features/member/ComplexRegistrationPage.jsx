@@ -1,3 +1,4 @@
+import { eligibleComplexOrganizations } from "./businessPermissionPolicy.mjs";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -17,12 +18,14 @@ import KaptRegionSelector from "./KaptRegionSelector";
 const SIZE = 20;
 const initialForm = { kaptCode: "", displayName: "", roadAddress: "" };
 export default function ComplexRegistrationPage() {
-  const { activeOrganizationId, reloadComplexes } = useOrganization();
+  const scope=useOrganization();
+  const { activeOrganizationId, reloadComplexes } = scope;
   const {
-    eligible,
+    eligible: candidates,
     error: applicationsError,
     loading: applicationsLoading,
   } = useOnboardingAccess();
+  const eligible=eligibleComplexOrganizations(scope,candidates,"register");
   const [params] = useSearchParams();
   const [orgId, setOrgId] = useState(() => params.get("organizationId") || "");
   const [region, setRegion] = useState("");

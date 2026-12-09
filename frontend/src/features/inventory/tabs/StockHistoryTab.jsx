@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { partCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { Alert, Card } from "../../../components/ui";
 import { dateRangeToInstants, getPart, listMovementsPage } from "../inventoryApi";
@@ -22,6 +24,7 @@ import useLoad, { PAGE_SIZE, usePage } from "./useLoad";
  */
 
 export default function StockHistoryTab() {
+  const caps=partCapabilities(useOrganization());
   const [type, setType] = useState("ALL");
   const [q, setQ] = useState("");
   const [fromDate, setFromDate] = useState("");   // 기간 시작일 "2026-12-01" (빈 값 = 처음부터)
@@ -34,7 +37,7 @@ export default function StockHistoryTab() {
   useEffect(() => fixEmpty(data), [data, fixEmpty]);
   const [selectedId, setSelectedId] = useState(null);   // 상세 이력을 볼 부품 번호
   // 원장 한 줄에는 부품 번호·이름만 있어서, 상세 화면에 필요한 부품 정보(수량·안전 재고·사진 등)를 따로 받는다
-  const selected = useLoad((signal) => (selectedId ? getPart(selectedId, signal) : Promise.resolve(null)), [selectedId]);
+  const selected = useLoad((signal) => (caps.read && selectedId ? getPart(selectedId, signal) : Promise.resolve(null)), [selectedId,caps.read]);
   const [exportError, setExportError] = useState("");   // CSV 내려받기 실패·잘림 문구
 
   const [openIds, setOpenIds] = useState(() => new Set());   // 좁은 화면에서 펼친 줄 (movementId)
@@ -42,10 +45,10 @@ export default function StockHistoryTab() {
   // PC·태블릿 표 칸
   const columns = [
     { key: "occurredAt", label: "일시", render: (m) => formatTime(m.occurredAt) },
-    { key: "partName", label: "부품", render: (m) => (
+    { key: "partName", label: "부품", render: (m) => caps.read ? (
       <button type="button" onClick={() => setSelectedId(m.partId)} title="이 부품의 상세 변동 이력 보기"
         className="text-left font-semibold underline-offset-4 hover:text-fixops-primary hover:underline">{m.partName}</button>
-    ) },
+    ) : m.partName },
     { key: "type", label: "구분", render: (m) => <MovementBadge type={m.type} /> },
     { key: "delta", label: "변동", render: (m) => <Delta value={m.delta} /> },
     { key: "remaining", label: "변동 후 재고" },
@@ -114,14 +117,14 @@ export default function StockHistoryTab() {
                 </div>
                 {/* 좁은 화면: 일시 · 부품명만, 눌러서 펼치기 */}
                 <div className="md:hidden">
-                  <MovementFoldList items={data?.items || []} openIds={openIds} setOpenIds={setOpenIds} onOpenPart={setSelectedId} />
+                  <MovementFoldList items={data?.items || []} openIds={openIds} setOpenIds={setOpenIds} onOpenPart={caps.read ? setSelectedId : null} />
                 </div>
               </>)}
             {!loading && data && <Pagination page={page} size={PAGE_SIZE} total={data.total} onChange={setPage} />}
           </>
         )}
       </Card>
-      {!selectedId && <p className="mt-3 text-[12px] text-fixops-muted">부품명을 누르면 그 부품의 상세 변동 이력을 볼 수 있습니다. 원장은 수정·삭제하지 않습니다.</p>}
+      {!selectedId && <p className="mt-3 text-[12px] text-fixops-muted">{caps.read && "부품명을 누르면 상세 변동 이력을 볼 수 있습니다. "}원장은 수정·삭제하지 않습니다.</p>}
     </>
   );
 }
@@ -162,8 +165,8 @@ function MovementFoldList({ items, openIds, setOpenIds, onOpenPart }) {
                   <span className={`inline-block w-3 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">▸</span>
                   <span className="whitespace-nowrap tabular-nums">{formatTime(m.occurredAt)}</span>
                 </button>
-                <button type="button" onClick={() => onOpenPart(m.partId)} title="이 부품의 상세 변동 이력 보기"
-                  className="min-w-0 truncate text-left font-semibold underline-offset-4 hover:text-fixops-primary hover:underline">{m.partName}</button>
+                {onOpenPart ? <button type="button" onClick={() => onOpenPart(m.partId)} title="이 부품의 상세 변동 이력 보기"
+                  className="min-w-0 truncate text-left font-semibold underline-offset-4 hover:text-fixops-primary hover:underline">{m.partName}</button> : <span className="min-w-0 truncate">{m.partName}</span>}
                 {/* 남는 자리를 눌러도 펼쳐지게 */}
                 <button type="button" onClick={() => toggle(m.movementId)} aria-label={open ? "접기" : "펼치기"} tabIndex={-1}
                   className="h-6 min-w-0 flex-1" />

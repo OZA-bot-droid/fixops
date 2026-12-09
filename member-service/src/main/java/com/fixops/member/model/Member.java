@@ -11,8 +11,16 @@ public class Member {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     public Long id;
-    @Column(nullable = false, unique = true)
+    @Column(unique = true)
     public String email;
+    @Column(name = "account_type", nullable = false, length = 16)
+    public String accountType = "PERSONAL";
+    @Column(name = "login_id", unique = true, length = 100)
+    public String loginId;
+    @Column(name = "must_change_password", nullable = false)
+    public boolean mustChangePassword;
+
+    public boolean isPersonal() { return "PERSONAL".equals(accountType); }
     @Column(name = "password_hash", nullable = false)
     public String passwordHash;
     @Column(name = "display_name", nullable = false)

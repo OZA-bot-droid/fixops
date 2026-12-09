@@ -93,7 +93,7 @@ public class CompensationService {
                 throw new PartNotFoundException(partId);
             }
             // 3) 중복
-            ReturnResult replay = replayReturn(organizationId, r);
+            ReturnResult replay = replayReturn(organizationId, member.memberId(), r, reason);
             if (replay != null) {
                 return replay;
             }
@@ -121,15 +121,17 @@ public class CompensationService {
         });
     }
 
-    private ReturnResult replayReturn(long organizationId, ReturnRequest r) {
+    private ReturnResult replayReturn(long organizationId, long actorId, ReturnRequest r, String reason) {
         List<ReturnResult> found = jdbc.query(
-                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.usage_id, m.work_order_id, m.created_at, "
+                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.usage_id, m.work_order_id, m.created_at, m.created_by, m.note, "
                         + "(SELECT quantity FROM stock_balance WHERE part_id = m.part_id) AS remaining "
                         + "FROM stock_movement m WHERE m.organization_id = ? AND m.operation_key = ?",
                 (rs, i) -> {
+                    StockReplayPolicy.requireActor(rs.getObject("created_by", Long.class), actorId);
                     boolean same = "STOCK_RETURN".equals(rs.getString("movement_type"))
                             && rs.getLong("usage_id") == r.usageId()
-                            && rs.getInt("quantity_delta") == r.quantity();
+                            && rs.getInt("quantity_delta") == r.quantity()
+                            && java.util.Objects.equals(rs.getString("note"), reason);
                     if (!same) {
                         throw new IdempotencyKeyReuseException(
                                 "operationKey already used with different content: " + r.operationKey());
@@ -174,7 +176,7 @@ public class CompensationService {
             if (locked.isEmpty()) {
                 throw new PartNotFoundException(partId);                // 없거나 다른 조직 (404)
             }
-            StockChangeResult replay = replayAdjustment(organizationId, r);
+            StockChangeResult replay = replayAdjustment(organizationId, actorId, r, reason);
             if (replay != null) {
                 return replay;
             }
@@ -199,15 +201,17 @@ public class CompensationService {
         });
     }
 
-    private StockChangeResult replayAdjustment(long organizationId, AdjustmentRequest r) {
+    private StockChangeResult replayAdjustment(long organizationId, long actorId, AdjustmentRequest r, String reason) {
         List<StockChangeResult> found = jdbc.query(
-                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.created_at, "
+                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.created_at, m.created_by, m.note, "
                         + "(SELECT quantity FROM stock_balance WHERE part_id = m.part_id) AS remaining "
                         + "FROM stock_movement m WHERE m.organization_id = ? AND m.operation_key = ?",
                 (rs, i) -> {
+                    StockReplayPolicy.requireActor(rs.getObject("created_by", Long.class), actorId);
                     boolean same = "ADJUSTMENT".equals(rs.getString("movement_type"))
                             && rs.getLong("part_id") == r.partId()
-                            && rs.getInt("quantity_delta") == r.quantityDelta();
+                            && rs.getInt("quantity_delta") == r.quantityDelta()
+                            && java.util.Objects.equals(rs.getString("note"), reason);
                     if (!same) {
                         throw new IdempotencyKeyReuseException(
                                 "operationKey already used with different content: " + r.operationKey());

@@ -40,15 +40,25 @@ public class LocationController {
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @RequestParam @Positive Long organizationId,
             @RequestParam(required = false) @Positive Long complexId) {
-        authorization.requireRead(bearer, organizationId, complexId);
+        authorization.requireLocationRead(bearer, organizationId, complexId);
         return locations.list(organizationId, complexId);
+    }
+
+    @GetMapping("/household-unit")
+    public LocationResponse householdUnit(
+            @RequestHeader(value="Authorization",required=false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId,
+            @RequestParam @Positive Long locationId) {
+        authorization.requireHouseholdUnitRead(bearer,organizationId,complexId,locationId);
+        return locations.householdUnit(organizationId,complexId,locationId);
     }
 
     @PostMapping
     public ResponseEntity<LocationResponse> create(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody LocationCreateRequest request) {
-        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        var decision = authorization.requireLocationWrite(bearer, request.organizationId(), request.complexId());
         authorization.requireIndustry(decision, request.locationType().industryType());
         LocationResponse created = locations.create(request);
         return ResponseEntity.created(URI.create("/api/locations/" + created.id())).body(created);
@@ -61,7 +71,7 @@ public class LocationController {
             @RequestParam @Positive Long organizationId,
             @RequestParam(required = false) @Positive Long complexId,
             @Valid @RequestBody LocationUpdateRequest request) {
-        authorization.requireWrite(bearer, organizationId, complexId);
+        authorization.requireLocationStatusWrite(bearer, organizationId, complexId);
         return locations.update(id, organizationId, complexId, request);
     }
 }

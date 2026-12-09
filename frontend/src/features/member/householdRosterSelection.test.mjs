@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { householdId, parseRosterCandidates, initialRosterSelection, selectedRosterCandidate } from './householdRosterSelection.mjs';
+const c = {rosterEntryId:'70', name:'가상 입주민', maskedContact:'***-****-5678'};
+const fixture = (candidates = [c]) => ({memberId:'40',occupancyStatus:'VACANT',occupancyVersion:'0',rosterVersion:'3',matchType:candidates.length===0?'NONE':candidates.length===1?'SINGLE':'MULTIPLE',candidateCount:candidates.length,candidates});
+test('single auto selects',()=>assert.equal(initialRosterSelection(parseRosterCandidates(fixture(),'40')),'70'));
+test('multiple requires explicit selection',()=>{const result=parseRosterCandidates(fixture([c,{...c,rosterEntryId:'71'}]),40);assert.equal(initialRosterSelection(result),'');assert.equal(selectedRosterCandidate(result,'71').rosterEntryId,'71');assert.equal(selectedRosterCandidate(result,'99'),null)});
+test('no match permits null roster version',()=>assert.equal(initialRosterSelection(parseRosterCandidates({...fixture([]),rosterVersion:null},40)),''));
+test('reject mismatched account and malformed count',()=>{assert.throws(()=>parseRosterCandidates(fixture(),41));assert.throws(()=>parseRosterCandidates({...fixture(),candidateCount:2},40))});
+test('reject duplicate IDs and raw phone',()=>{assert.throws(()=>parseRosterCandidates(fixture([c,c]),40));assert.throws(()=>parseRosterCandidates(fixture([{...c,maskedContact:'01012345678'}]),40))});
+test('reject incorrect classification or missing roster version',()=>{assert.throws(()=>parseRosterCandidates({...fixture(),matchType:'NONE'},40));assert.throws(()=>parseRosterCandidates({...fixture(),rosterVersion:null},40))});
+test('retain precise decimal IDs and reject unsafe numeric IDs',()=>{assert.equal(householdId('9223372036854775807'),'9223372036854775807');assert.throws(()=>householdId(9007199254740992));assert.throws(()=>householdId('9223372036854775808'))});
+test('strip unexpected candidate properties',()=>{const parsed=parseRosterCandidates(fixture([{...c,contact:'not returned'}]),40);assert.deepEqual(parsed.candidates,[c])});

@@ -126,14 +126,16 @@ function assertGeneration(expected) {
 }
 function currentIdentity() {
   return state.sessionId && state.user?.id != null
-    ? { sessionId: state.sessionId, memberId: state.user.id }
+    ? { sessionId: state.sessionId, memberId: state.user.id, accountType: state.user.accountType ?? 'PERSONAL', occupancyVersion: state.user.occupancyVersion ?? null }
     : null;
 }
 function matchesIdentity(data, identity) {
   return (
     !identity ||
     (data?.sessionId === identity.sessionId &&
-      String(data?.member?.id) === String(identity.memberId))
+      String(data?.member?.id) === String(identity.memberId) &&
+      (data?.member?.accountType ?? 'PERSONAL') === identity.accountType &&
+      String(data?.member?.occupancyVersion ?? null) === String(identity.occupancyVersion))
   );
 }
 
@@ -147,6 +149,13 @@ function acceptTokens(data, expectedGeneration, expectedIdentity = null) {
     !Number.isFinite(lifetime) ||
     lifetime <= 0
   ) {
+    throw new Error("INVALID_AUTH_RESPONSE");
+  }
+  const accountType = data.member.accountType ?? "PERSONAL";
+  const occupancy = data.member.occupancyVersion;
+  if (accountType === "HOUSEHOLD"
+    ? !/^[1-9][0-9]*$/.test(String(occupancy))
+    : accountType !== "PERSONAL" || occupancy != null) {
     throw new Error("INVALID_AUTH_RESPONSE");
   }
   if (!matchesIdentity(data, expectedIdentity ?? currentIdentity())) {
@@ -223,7 +232,15 @@ function notifyAuthChange(type, identity) {
   }
 }
 
-export function signIn(email, password) {
+export function signIn(identifier, password) {
+  const credentials = typeof identifier === "string"
+    ? { email: identifier, password }
+    : identifier?.loginId && !identifier?.email
+      ? { loginId: identifier.loginId, password }
+      : identifier?.email && !identifier?.loginId
+        ? { email: identifier.email, password }
+        : null;
+  if (!credentials) return Promise.reject(new Error("INVALID_LOGIN_IDENTIFIER"));
   if (loginPromise) return loginPromise;
   if (
     logoutPromise ||
@@ -238,7 +255,7 @@ export function signIn(email, password) {
   publish({ status: "signingIn", notice: null });
   loginPromise = withAuthLock(async () => {
     assertGeneration(expectedGeneration);
-    const response = await authHttp.post("/members/login", { email, password });
+    const response = await authHttp.post("/members/login", credentials);
     const data = acceptTokens(response.data.data, expectedGeneration);
     setRestoreBlock(null);
     notifyAuthChange(AUTH_EVENT.LOGIN, currentIdentity());
@@ -258,7 +275,7 @@ export function signIn(email, password) {
 // 다른 탭의 Cookie를 회전시키기 전에 불일치를 차단한다.
 async function refreshInsideLock(expectedGeneration, identity) {
   assertGeneration(expectedGeneration);
-  const response = await authHttp.post("/members/refresh", identity ?? {}, {
+  const response = await authHttp.post("/members/refresh", identity ? { sessionId: identity.sessionId, memberId: identity.memberId } : {}, {
     headers: {
       "Content-Type": "application/json",
     },
@@ -529,14 +546,16 @@ export function retryLogout() {
 }
 
 function handleAuthMessage(event) {
-  const { type, sessionId, memberId, timestamp } = event.data ?? {};
+  const { type, sessionId, memberId, timestamp, accountType, occupancyVersion } = event.data ?? {};
   if (!Number.isFinite(timestamp) || timestamp < lastLocalMutation) return;
   const restoring = state.status === "restoring";
   const matchingSid = Boolean(sessionId && state.sessionId === sessionId);
   const matchingMember =
     memberId != null &&
     state.user?.id != null &&
-    String(state.user.id) === String(memberId);
+    String(state.user.id) === String(memberId) &&
+    (state.user.accountType ?? "PERSONAL") === (accountType ?? "PERSONAL") &&
+    String(state.user.occupancyVersion ?? null) === String(occupancyVersion ?? null);
   if (
     type === AUTH_EVENT.LOGIN &&
     ((state.sessionId && !matchingSid) ||

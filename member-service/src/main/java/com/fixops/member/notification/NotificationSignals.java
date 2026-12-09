@@ -14,9 +14,11 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Configuration
 public class NotificationSignals {
     public static final String CHANNEL="fixops:notification:changed:v1";
+    public static final String HOUSEHOLD_CHANNEL="fixops:notification:changed:household:v1";
     private static final Logger log=LoggerFactory.getLogger(NotificationSignals.class);
-    public record Changed(long memberId) {
-        public Changed { if(memberId<=0)throw new IllegalArgumentException(); }
+    public record Changed(long memberId,Long occupancyVersion) {
+        public Changed(long memberId){this(memberId,null);}
+        public Changed { if(memberId<=0||(occupancyVersion!=null&&occupancyVersion<=0))throw new IllegalArgumentException(); }
     }
     @Bean NotificationWaitRegistry notificationWaitRegistry(){return new NotificationWaitRegistry(200,4);}
     @Bean RedisMessageListenerContainer notificationListener(RedisConnectionFactory factory, NotificationWaitRegistry registry){
@@ -32,6 +34,16 @@ public class NotificationSignals {
                 registry.signal(Long.parseLong(value));
             } catch(NumberFormatException ignored) { /* invalid signal */ }
         },new ChannelTopic(CHANNEL));
+        listener.addMessageListener((message,pattern)->{
+            byte[] body=message.getBody();
+            if(body.length<3||body.length>39)return;
+            try{
+                String value=new String(body,StandardCharsets.US_ASCII);
+                if(!value.matches("[1-9][0-9]{0,18}:[1-9][0-9]{0,18}"))return;
+                String[] parts=value.split(":");
+                registry.signal(Long.parseLong(parts[0]),Long.parseLong(parts[1]));
+            }catch(NumberFormatException ignored){}
+        },new ChannelTopic(HOUSEHOLD_CHANNEL));
         return listener;
     }
     @Bean Publisher notificationPublisher(StringRedisTemplate redis){return new Publisher(redis);}
@@ -40,7 +52,8 @@ public class NotificationSignals {
         public Publisher(StringRedisTemplate redis){this.redis=redis;}
         @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
         public void afterCommit(Changed event){
-            try { redis.convertAndSend(CHANNEL,Long.toString(event.memberId())); }
+            try { if(event.occupancyVersion()==null)redis.convertAndSend(CHANNEL,Long.toString(event.memberId()));
+                else redis.convertAndSend(HOUSEHOLD_CHANNEL,event.memberId()+":"+event.occupancyVersion()); }
             catch(RuntimeException ex){log.warn("Notification signal failed: {}",ex.getClass().getSimpleName());}
         }
     }

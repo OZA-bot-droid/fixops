@@ -2,6 +2,11 @@
 import grpc
 import pytest
 import pytest_asyncio
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
 
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
 from fixops.schedule.v1 import schedule_pb2
@@ -27,6 +32,7 @@ class MockScheduleService(
 ):
 
     async def GetAvailableSlots(self, request, context):
+<<<<<<< HEAD
 
         metadata = dict(context.invocation_metadata())
 
@@ -38,6 +44,18 @@ class MockScheduleService(
             await context.abort(
                 grpc.StatusCode.UNAUTHENTICATED,
                 "Invalid service key",
+=======
+        metadata = dict(context.invocation_metadata())
+        if any(metadata.get(k)!=v for k,v in {
+            "authorization":"Bearer test-token","x-fixops-service":"mcp",
+            "x-fixops-service-key":KEY,"x-organization-id":"12","x-complex-id":"34",
+        }.items()):
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED,"Missing delegation")
+        if request.work_order_id == 999:
+            await context.abort(
+                grpc.StatusCode.NOT_FOUND,
+                "WorkOrder not found",
+>>>>>>> feature/bigchange
             )
 
         # 호출 서비스 검증
@@ -103,6 +121,12 @@ class MockScheduleService(
                     end_at=f"{request.date}T01:00:00Z",
                 ),
             ],
+<<<<<<< HEAD
+=======
+            checked_at="2026-11-22T08:00:00Z",
+            work_order_id=request.work_order_id, date=request.date,
+            time_zone="Asia/Seoul", duration_minutes=60, slot_interval_minutes=30,
+>>>>>>> feature/bigchange
         )
 
 
@@ -133,12 +157,20 @@ async def grpc_server():
 @pytest.mark.asyncio
 async def test_real_grpc_channel_success(grpc_server):
 
+<<<<<<< HEAD
     async with grpc.aio.insecure_channel(
         grpc_server
     ) as channel:
 
         stub = schedule_pb2_grpc.ScheduleQueryServiceStub(
             channel
+=======
+        response = await client.get_available_slots(
+            work_order_id=100,
+            target_date="2026-12-01",
+            context=CONTEXT,
+            service_key=KEY,
+>>>>>>> feature/bigchange
         )
 
         client = ScheduleGrpcClient(
@@ -192,7 +224,14 @@ async def test_real_grpc_channel_not_found(grpc_server):
         with pytest.raises(grpc.aio.AioRpcError) as exc_info:
 
             await client.get_available_slots(
+<<<<<<< HEAD
                 **invalid_args,
+=======
+                work_order_id=999,
+                target_date="2026-12-01",
+                context=CONTEXT,
+                service_key=KEY,
+>>>>>>> feature/bigchange
             )
 
         error = exc_info.value

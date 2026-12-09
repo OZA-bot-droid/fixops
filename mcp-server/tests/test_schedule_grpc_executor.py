@@ -5,7 +5,15 @@ import pytest
 
 from app.services.schedule_grpc_executor import execute_grpc_tool
 from fixops.schedule.v1 import schedule_pb2
+<<<<<<< HEAD
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
+=======
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
+>>>>>>> feature/bigchange
 
 
 # 공통 테스트 요청 데이터
@@ -34,18 +42,31 @@ async def test_execute_grpc_tool_success():
                 end_at="2026-12-09T01:00:00Z",
             ),
         ],
+<<<<<<< HEAD
         checked_at="2026-12-08T08:00:00Z",
     )
 
     mock_client = AsyncMock(
         spec=ScheduleGrpcClient,
+=======
+        checked_at="2026-11-22T08:00:00Z",
+        work_order_id=100, date="2026-12-01", time_zone="Asia/Seoul",
+        duration_minutes=60, slot_interval_minutes=30,
+>>>>>>> feature/bigchange
     )
 
     mock_client.get_available_slots.return_value = response
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
+<<<<<<< HEAD
         **REQUEST_ARGS,
+=======
+        work_order_id=100,
+        target_date="2026-12-01",
+        context=CONTEXT,
+        service_key=KEY,
+>>>>>>> feature/bigchange
         trace_id="test-trace-001",
     )
 
@@ -68,7 +89,14 @@ async def test_execute_grpc_tool_success():
     assert slot["endAt"] == "2026-12-09T01:00:00Z"
 
     mock_client.get_available_slots.assert_awaited_once_with(
+<<<<<<< HEAD
         **REQUEST_ARGS,
+=======
+        work_order_id=100,
+        target_date="2026-12-01",
+        context=CONTEXT,
+        service_key=KEY,
+>>>>>>> feature/bigchange
     )
 
 
@@ -82,18 +110,31 @@ async def test_execute_grpc_tool_empty_slots():
         duration_minutes=60,
         slot_interval_minutes=30,
         slots=[],
+<<<<<<< HEAD
         checked_at="2026-12-08T08:00:00Z",
     )
 
     mock_client = AsyncMock(
         spec=ScheduleGrpcClient,
+=======
+        checked_at="2026-11-22T08:00:00Z",
+        work_order_id=100, date="2026-12-01", time_zone="Asia/Seoul",
+        duration_minutes=60, slot_interval_minutes=30,
+>>>>>>> feature/bigchange
     )
 
     mock_client.get_available_slots.return_value = response
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
+<<<<<<< HEAD
         **REQUEST_ARGS,
+=======
+        work_order_id=100,
+        target_date="2026-12-01",
+        context=CONTEXT,
+        service_key=KEY,
+>>>>>>> feature/bigchange
         trace_id="test-trace-002",
     )
 
@@ -159,7 +200,14 @@ async def test_execute_grpc_tool_error(
 
     result = await execute_grpc_tool(
         grpc_client=mock_client,
+<<<<<<< HEAD
         **REQUEST_ARGS,
+=======
+        work_order_id=100,
+        target_date="2026-12-01",
+        context=CONTEXT,
+        service_key=KEY,
+>>>>>>> feature/bigchange
         trace_id="test-trace-003",
     )
 
@@ -187,6 +235,7 @@ async def test_execute_grpc_tool_unsupported_error():
 
     mock_client.get_available_slots.side_effect = error
 
+<<<<<<< HEAD
     result = await execute_grpc_tool(
         grpc_client=mock_client,
         **REQUEST_ARGS,
@@ -197,6 +246,20 @@ async def test_execute_grpc_tool_unsupported_error():
     assert result.error.code == "INTERNAL_ERROR"
     assert result.error.retryable is False
     assert result.trace_id == "test-trace-004"
+=======
+    with pytest.raises(
+        ValueError,
+        match="Unsupported gRPC status",
+    ):
+        await execute_grpc_tool(
+            grpc_client=mock_client,
+            work_order_id=100,
+            target_date="2026-12-01",
+            context=CONTEXT,
+            service_key=KEY,
+            trace_id="test-trace-004",
+        )
+>>>>>>> feature/bigchange
 
 
 # 5. 잘못된 입력값 처리
@@ -210,6 +273,7 @@ async def test_execute_grpc_tool_invalid_input():
         "Invalid date format"
     )
 
+<<<<<<< HEAD
     invalid_args = {
         **REQUEST_ARGS,
         "target_date": "invalid-date",
@@ -251,3 +315,14 @@ async def test_execute_grpc_tool_failed_precondition():
     assert result.ok is False
     assert result.error.code == "INVALID_STATE_TRANSITION"
     assert result.error.retryable is False
+=======
+    with pytest.raises(ValueError, match="Invalid date format"):
+        await execute_grpc_tool(
+            grpc_client=mock_client,
+            work_order_id=100,
+            target_date="invalid-date",
+            context=CONTEXT,
+            service_key=KEY,
+            trace_id="test-trace-005",
+        )
+>>>>>>> feature/bigchange

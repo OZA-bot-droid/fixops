@@ -13,7 +13,8 @@ def build_conversation_history(
     for item in messages:
         content = item["content"]
         sources = [source for source in (item.get("sources") or [])
-                   if source.get("kind") != "document_listing"]
+                   if source.get("kind") not in ("document_listing", "inventory_read", "asset_read",
+                                                 "workorder_read", "workorder_item_read", "workorder_my_read", "booking_availability_read")]
 
         if item["role"] == "assistant" and sources:
             references = []

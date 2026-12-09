@@ -1,6 +1,10 @@
 package com.fixops.member.web;
 
 import jakarta.validation.Valid;
+import com.fixops.member.service.AdminPermissionPolicy;
+import com.fixops.member.service.ServicePermissionPolicy;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +20,10 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.service.HouseholdAuthorizationService households;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.service.AssetUnitClient assetUnits;
     private final Map<String,String> keys;
     public InternalAuthorizationController(JdbcTemplate db,
         @Value("${fixops.internal.asset-authz-key:}") String asset,
@@ -24,45 +32,531 @@ public class InternalAuthorizationController {
         @Value("${fixops.internal.ai-authz-key:}") String ai){
         this.db=db;this.keys=Map.of("asset",asset,"workorder",workorder,"inventory",inventory,"ai",ai);
     }
+    private Map<String,Object> householdDecision(String service,long member,Scope scope,JwtAuthenticationToken token){
+        if(!Set.of("asset","workorder").contains(service))throw denied();
+        Object raw=token.getToken().getClaims().get("occupancy_version");
+        if(!(raw instanceof Integer || raw instanceof Long))throw denied();
+        long version=((Number)raw).longValue();
+        UUID sid;
+        try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}catch(IllegalArgumentException|NullPointerException e){throw denied();}
+        if("ai".equals(service)){
+            if(scope.locationId()!=null)throw denied();
+            var chat=households.requireAiChat(member,sid,version,scope.organizationId(),scope.complexId(),assetUnits);
+            return Api.ok(Map.of("memberId",member,"membershipId",chat.membershipId(),"organizationId",chat.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",chat.occupancyVersion(),"complexId",chat.complexId()));
+        }
+        var h="workorder".equals(service)
+            ? households.requireReportTarget(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId(),assetUnits)
+            : households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
+        return Api.ok(Map.ofEntries(
+            Map.entry("memberId",member),Map.entry("membershipId",h.membershipId()),
+            Map.entry("organizationId",h.organizationId()),Map.entry("organizationKind","BUILDING"),
+            Map.entry("role","USER"),Map.entry("allowed",true),Map.entry("accountType","HOUSEHOLD"),
+            Map.entry("occupancyVersion",h.occupancyVersion()),Map.entry("complexId",h.complexId()),
+            Map.entry("locationId",scope.locationId()),Map.entry("homeLocationId",h.locationId())));
+    }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
+    private void requireServiceKey(String service,String credential){
+        String expected=service==null?"":keys.getOrDefault(service,"");
+        if(expected.length()<43||credential==null||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),credential.getBytes(StandardCharsets.UTF_8)))
+            throw denied();
+    }
+
+    public record PermissionScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotNull @Size(min=1,max=16) List<@NotBlank @Size(max=64) String> permissionCodes){}
+
+    // ADMIN-only operation contract. Non-admin workflows retain their existing scoped checks.
+    // A denial here must never trigger a fallback to the legacy membership-only endpoint.
+    @PostMapping("/permissions/check")
+    public ResponseEntity<Map<String,Object>> checkPermissions(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody PermissionScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||token==null)throw denied();
+        if(!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        ServicePermissionPolicy.require(service,scope.permissionCodes());
+        var permissions=List.copyOf(scope.permissionCodes());
+        var decision=AdminPermissionPolicy.requireBatch(db,scope.organizationId(),member,scope.complexId(),permissions);
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);
+        result.put("memberId",member);
+        result.put("membershipId",decision.membershipId());
+        result.put("organizationId",scope.organizationId());
+        result.put("complexId",scope.complexId());
+        result.put("organizationKind",decision.organizationKind());
+        result.put("role","ADMIN");
+        result.put("adminKind",decision.adminKind());
+        result.put("accountType","PERSONAL");
+        result.put("permissionCodes",permissions);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    public record AiDocumentScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String permissionCode){}
+
+    // Document grants are organization-wide; the actual document data scope is not.
+    @PostMapping("/ai-document/check")
+    public ResponseEntity<Map<String,Object>> checkAiDocument(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AiDocumentScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"ai".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.permissionCode()==null
+            ||!Set.of("AI_DOCUMENT_READ","AI_DOCUMENT_WRITE").contains(scope.permissionCode()))throw denied();
+        var grant=checkPermissions(service,credential,new PermissionScope(scope.organizationId(),null,List.of(scope.permissionCode())),token);
+        if(grant.getBody()==null||!(grant.getBody().get("data") instanceof Map<?,?> data))throw denied();
+        if("BUILDING".equals(data.get("organizationKind"))){
+            if(scope.complexId()==null)throw denied();
+            boolean allowed=Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from member_complex_access a
+                  join organization_members om on om.id=a.organization_member_id and om.status='ACTIVE' and om.role='ADMIN'
+                  join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                  join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                  where a.organization_member_id=? and om.organization_id=? and a.complex_id=?
+                    and a.status='ACTIVE' and a.access_scope='ADMIN')
+                """,Boolean.class,data.get("membershipId"),scope.organizationId(),scope.complexId()));
+            if(!allowed)throw denied();
+        }else if(!"FACTORY".equals(data.get("organizationKind"))||scope.complexId()!=null)throw denied();
+        var result=new LinkedHashMap<String,Object>();
+        data.forEach((k,v)->result.put((String)k,v));
+        result.put("complexId",scope.complexId());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    public record AssetOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** The service chooses an operation, never a role. Role and scope come from live membership. */
+    @PostMapping("/asset-operation/check")
+    public ResponseEntity<Map<String,Object>> checkAssetOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssetOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        boolean aiAssetRead = "ai".equals(service) && scope!=null && "ASSET_READ".equals(scope.operation());
+        if((!"asset".equals(service)&&!aiAssetRead)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
+            ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();
+        Long complex=scope.complexId();
+        String operation=scope.operation();
+        List<String> permissions=switch(operation){
+            case "LOCATION_READ","LOCATION_WRITE","ASSET_READ","ASSET_WRITE" -> List.of(operation);
+            case "LOCATION_STATUS_WRITE" -> List.of("LOCATION_WRITE","ASSET_WRITE");
+            case "CATEGORY_WRITE" -> List.of();
+            default -> throw denied();
+        };
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+        result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
+        if("CATEGORY_WRITE".equals(operation)){
+            if(complex!=null)throw denied();
+            // Organization-wide category changes have no complex-scoped delegation.
+            var rows=db.queryForList("""
+                select om.id,o.kind from organization_members om
+                join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                join organization_admin_owners own on own.organization_id=o.id and own.owner_member_id=om.member_id
+                where om.organization_id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE'
+                  and o.kind in ('BUILDING','FACTORY')
+                """,org,member);
+            if(rows.size()!=1)throw denied();
+            result.put("membershipId",rows.getFirst().get("id"));result.put("organizationKind",rows.getFirst().get("kind"));
+            result.put("role","ADMIN");result.put("adminKind","OWNER");
+        }else{
+            if(!aiAssetRead) ServicePermissionPolicy.require(service,permissions);
+            // Only explicitly read-only operations can be used by technicians.
+            // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
+            List<Map<String,Object>> technicians=List.of();
+            if(Set.of("LOCATION_READ","ASSET_READ").contains(operation)){
+                technicians=db.queryForList("""
+                    select om.id,o.kind from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.role='TECHNICIAN' and om.status='ACTIVE'
+                    and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                      (o.kind='BUILDING' and exists(select 1 from member_complex_access a
+                        join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                        join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                        where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,complex,complex);
+            }
+            if(technicians.size()>1)throw denied();
+            if(technicians.size()==1){
+                result.put("membershipId",technicians.getFirst().get("id"));
+                result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                if("STATISTICS_AUDIT_READ".equals(operation)&&!"OWNER".equals(d.adminKind()))throw denied();
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    public record InventoryOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** The service chooses an operation, never a role. Role and scope come from live membership. */
+    @PostMapping("/inventory-operation/check")
+    public ResponseEntity<Map<String,Object>> checkInventoryOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody InventoryOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        boolean workOrderCheck = "workorder".equals(service) && scope!=null && "STOCK_USAGE_CHECK".equals(scope.operation());
+        boolean aiReadCheck = "ai".equals(service) && scope!=null && "PART_READ".equals(scope.operation());
+        if((!"inventory".equals(service)&&!workOrderCheck&&!aiReadCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
+            ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();
+        Long complex=scope.complexId();
+        String operation=scope.operation();
+        if(!workOrderCheck && "STOCK_USAGE_CHECK".equals(operation))throw denied();
+        List<String> permissions=switch(operation){
+            case "PART_READ","PART_WRITE","STOCK_READ","STOCK_WRITE",
+                 "PART_REQUEST_READ","PART_REQUEST_WRITE","PART_REQUEST_APPROVE" -> List.of(operation);
+            case "PART_REQUEST_APPROVE_CHANGE" -> List.of("PART_REQUEST_APPROVE","PART_WRITE");
+            case "STOCK_USAGE","STOCK_USAGE_CHECK" -> List.of("STOCK_WRITE");
+            case "PART_DEACTIVATE" -> List.of("PART_WRITE");
+            default -> throw denied();
+        };
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+        result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
+            ServicePermissionPolicy.require("inventory",permissions);
+            // Only explicitly permitted operations can be used by technicians.
+            // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
+            List<Map<String,Object>> technicians=List.of();
+            if(Set.of("PART_READ","STOCK_READ","STOCK_USAGE","STOCK_USAGE_CHECK","PART_DEACTIVATE","PART_REQUEST_READ","PART_REQUEST_WRITE").contains(operation)){
+                technicians=db.queryForList("""
+                    select om.id,o.kind from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.role='TECHNICIAN' and om.status='ACTIVE'
+                    and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                      (o.kind='BUILDING' and exists(select 1 from member_complex_access a
+                        join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                        join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                        where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,complex,complex);
+            }
+            if(technicians.size()>1)throw denied();
+            if(technicians.size()==1){
+                result.put("membershipId",technicians.getFirst().get("id"));
+                result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
+            }else{
+                // Inventory grants are organization-scoped. A supplied UI complex is
+                // context only, but must still be a verified active complex of this organization.
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,null,permissions);
+                if(workOrderCheck && "BUILDING".equals(d.organizationKind()) && complex==null)throw denied();
+                if(complex!=null){
+                    if(!"BUILDING".equals(d.organizationKind()) || !Boolean.TRUE.equals(db.queryForObject("""
+                        select exists(select 1 from complex_managements cm
+                          join apartment_complexes c on c.id=cm.complex_id and c.verification_status='VERIFIED'
+                          where cm.organization_id=? and cm.complex_id=? and cm.status='ACTIVE')
+                        """,Boolean.class,org,complex)))throw denied();
+                }
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    public record ReportOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** The service chooses an operation, never a role. Role and scope come from live membership. */
+    @PostMapping("/report-operation/check")
+    public ResponseEntity<Map<String,Object>> checkReportOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody ReportOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"workorder".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
+            ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();
+        Long complex=scope.complexId();
+        String operation=scope.operation();
+        List<String> permissions=switch(operation){
+            case "REPORT_READ","REPORT_MANAGE" -> List.of(operation);
+            default -> throw denied();
+        };
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+        result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
+            ServicePermissionPolicy.require(service,permissions);
+            // Only explicitly read-only operations can be used by technicians.
+            // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
+            List<Map<String,Object>> technicians=List.of();
+            if("REPORT_READ".equals(operation)){
+                technicians=db.queryForList("""
+                    select om.id,o.kind from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.role='TECHNICIAN' and om.status='ACTIVE'
+                    and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                      (o.kind='BUILDING' and exists(select 1 from member_complex_access a
+                        join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                        join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                        where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,complex,complex);
+            }
+            if(technicians.size()>1)throw denied();
+            if(technicians.size()==1){
+                result.put("membershipId",technicians.getFirst().get("id"));
+                result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    public record WorkOrderOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** The service chooses an operation, never a role. Role and scope come from live membership. */
+    @PostMapping("/workorder-operation/check")
+    public ResponseEntity<Map<String,Object>> checkWorkOrderOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody WorkOrderOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        boolean aiReadCheck = "ai".equals(service) && scope!=null
+            && Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ").contains(scope.operation()==null?"":scope.operation());
+        if((!"workorder".equals(service)&&!aiReadCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
+            ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();
+        Long complex=scope.complexId();
+        String operation=scope.operation();
+        List<String> permissions=switch(operation){
+            case "WORKORDER_READ","WORKORDER_ADMIN_READ" -> List.of("WORKORDER_READ");
+            case "STATISTICS_READ", "STATISTICS_AUDIT_READ" -> List.of("STATISTICS_READ");
+            case "WORKORDER_CREATE" -> List.of("WORKORDER_WRITE");
+            case "WORKORDER_CREATE_FROM_REPORT" -> List.of("WORKORDER_WRITE","REPORT_MANAGE");
+            case "WORKORDER_START", "WORKORDER_ADMIN_STATUS" -> List.of("WORKORDER_WRITE");
+            case "WORKORDER_COMPLETE" -> List.of("WORKORDER_APPROVE");
+            default -> throw denied();
+        };
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+        result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
+            // AI may only recheck the two exact read operations admitted above.
+            // WORKORDER_READ for a technician is a scope decision, not an assignment decision.
+            if(!aiReadCheck) ServicePermissionPolicy.require(service,permissions);
+            // Preserve existing technician create/self-assignment and assigned-work reads.
+            // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
+            List<Map<String,Object>> technicians=List.of();
+            if(Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE").contains(operation)){
+                technicians=db.queryForList("""
+                    select om.id,o.kind from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.role='TECHNICIAN' and om.status='ACTIVE'
+                    and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                      (o.kind='BUILDING' and exists(select 1 from member_complex_access a
+                        join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                        join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                        where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,complex,complex);
+            }
+            if(technicians.size()>1)throw denied();
+            if(technicians.size()==1){
+                result.put("membershipId",technicians.getFirst().get("id"));
+                result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                if("STATISTICS_AUDIT_READ".equals(operation)&&!"OWNER".equals(d.adminKind()))throw denied();
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
     @PostMapping("/check")
     public Map<String,Object> check(@RequestHeader(value="X-FixOps-Service",required=false) String service,
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
         @Valid @RequestBody Scope scope,JwtAuthenticationToken token){
-        String expected=service==null?"":keys.getOrDefault(service,"");
-        if(expected.length()<43||credential==null||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),credential.getBytes(StandardCharsets.UTF_8)))
-            throw denied();
+        requireServiceKey(service,credential);
         long member=Long.parseLong(token.getName());
+        Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        if("HOUSEHOLD".equals(accountType)) {
+            // Service-specific household admission remains restricted below.
+            return householdDecision(service,member,scope,token);
+        }
+        if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();
         var rows=db.queryForList("""
             select om.id,om.role,o.kind from organization_members om
             join organizations o on o.id=om.organization_id
             join members m on m.id=om.member_id
-            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true and m.account_type='PERSONAL' and not m.platform_admin
             """,member,scope.organizationId());
         if(rows.size()!=1)throw denied();
         var row=rows.getFirst();long membership=((Number)row.get("id")).longValue();
         String role=(String)row.get("role");
         if(!Set.of("ADMIN","TECHNICIAN","USER").contains(role))throw denied();
+        // Legacy membership-only contract cannot authorize delegated administrators.
+        // Replace this gate only when operation-specific clients are migrated.
+        if("ADMIN".equals(role))com.fixops.member.service.AdminPermissionPolicy.requireOwner(db,scope.organizationId(),member);
         if("BUILDING".equals(row.get("kind"))){
-            if(scope.complexId()==null)throw denied();
+            // A personal account can never acquire residential access from a roster or a legacy link.
+            if(!Set.of("ADMIN","TECHNICIAN").contains(role)||scope.complexId()==null)throw denied();
             boolean allowed=Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from member_complex_access a
                 join complex_managements cm on cm.complex_id=a.complex_id and cm.status='ACTIVE'
                 join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
                 where a.organization_member_id=? and a.complex_id=? and cm.organization_id=? and a.status='ACTIVE' and a.access_scope=?)
-                """,Boolean.class,membership,scope.complexId(),scope.organizationId(),"USER".equals(role)?"RESIDENT":role));
+                """,Boolean.class,membership,scope.complexId(),scope.organizationId(),role));
             if(!allowed)throw denied();
-            if("USER".equals(role)){
-                if(scope.locationId()==null||!Boolean.TRUE.equals(db.queryForObject("""
-                    select exists(select 1 from resident_units u join roster_entries e on e.id=u.roster_entry_id
-                    join resident_rosters r on r.id=e.roster_id
-                    where u.organization_member_id=? and u.complex_id=? and u.location_id=? and u.status='ACTIVE'
-                    and e.status='ACTIVE' and r.status='ACTIVE' and r.organization_id=? and r.complex_id=u.complex_id)
-                    """,Boolean.class,membership,scope.complexId(),scope.locationId(),scope.organizationId())))throw denied();
-            }
         }else if(!"FACTORY".equals(row.get("kind"))||scope.complexId()!=null)throw denied();
         // This proves membership scope only; callers must check operation, assignment and resource ownership.
-        return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"organizationKind",row.get("kind"),"role",role,"allowed",true));
+        return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"organizationKind",row.get("kind"),"role",role,"allowed",true,"accountType","PERSONAL"));
     }
+
+    public record AssignmentScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+                                  @NotNull @Positive Long technicianId){}
+    @PostMapping("/assignment-target")
+    public Map<String,Object> assignmentTarget(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssignmentScope scope,JwtAuthenticationToken token){
+        if(!"workorder".equals(service))throw denied();
+        var actor=check(service,credential,new Scope(scope.organizationId(),scope.complexId(),null),token);
+        if(!(actor.get("data") instanceof Map<?,?> data)||!"ADMIN".equals(data.get("role")))throw denied();
+        requireEligibleAssignmentTarget(scope);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("allowed",true);
+        result.put("technicianId",scope.technicianId());
+        result.put("organizationId",scope.organizationId());
+        result.put("complexId",scope.complexId());
+        return Api.ok(result);
+    }
+
+    // Authorize the actor and eligible target in one service request. Legacy owner-only endpoint stays separate.
+    @PostMapping("/assignment-operation/check")
+    public ResponseEntity<Map<String,Object>> checkAssignmentOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssignmentScope scope,JwtAuthenticationToken token){
+        if(!"workorder".equals(service)||scope==null||scope.technicianId()==null||scope.technicianId()<=0)throw denied();
+        var actor=checkPermissions(service,credential,new PermissionScope(scope.organizationId(),scope.complexId(),List.of("WORKORDER_ASSIGN")),token);
+        if(actor.getBody()==null||!(actor.getBody().get("data") instanceof Map<?,?> data))throw denied();
+        requireEligibleAssignmentTarget(scope);
+        var result=new LinkedHashMap<String,Object>();
+        data.forEach((k,v)->result.put((String)k,v));
+        result.put("technicianId",scope.technicianId());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    private void requireEligibleAssignmentTarget(AssignmentScope scope){
+        boolean eligible=Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from organization_members om
+            join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true and not m.platform_admin
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and om.role='TECHNICIAN'
+            and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+              (o.kind='BUILDING' and exists(
+                select 1 from member_complex_access a
+                join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN'
+              ))))
+            """,Boolean.class,scope.technicianId(),scope.organizationId(),scope.complexId(),scope.complexId()));
+        if(!eligible)throw denied();
+    }
+
+    public record BookingOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @Positive Long locationId,@NotBlank @Size(max=64) String operation){}
+
+    @PostMapping("/booking-operation/check")
+    public ResponseEntity<Map<String,Object>> checkBookingOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody BookingOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"workorder".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||(scope.locationId()!=null&&scope.locationId()<=0)
+            ||scope.operation()==null||token==null)throw denied();
+        String op=scope.operation();
+        String permission=switch(op){
+            case "BOOKING_READ","BOOKING_ADMIN_READ","BOOKING_STAFF_READ","BOOKING_REQUESTED_READ" -> "BOOKING_READ";
+            case "BOOKING_WRITE" -> "BOOKING_WRITE";
+            case "BOOKING_APPROVE" -> "BOOKING_APPROVE";
+            default -> throw denied();
+        };
+        ServicePermissionPolicy.require(service,List.of(permission));
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();Long complex=scope.complexId(),location=scope.locationId();
+        boolean allowTech=!Set.of("BOOKING_ADMIN_READ","BOOKING_REQUESTED_READ").contains(op);
+        boolean allowUser=!Set.of("BOOKING_ADMIN_READ","BOOKING_STAFF_READ").contains(op);
+        Object type=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        var result=new LinkedHashMap<String,Object>();
+        if("HOUSEHOLD".equals(type)){
+            if(!allowUser||complex==null||location==null)throw denied();
+            // Same live session, occupancy and resource policy as existing WorkOrder authorization.
+            var existing=householdDecision(service,member,new Scope(org,complex,location),token);
+            if(!(existing.get("data") instanceof Map<?,?> data))throw denied();
+            data.forEach((k,v)->result.put((String)k,v));
+        }else{
+            if(!"PERSONAL".equals(type)||token.getToken().hasClaim("occupancy_version"))throw denied();
+            result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+            result.put("complexId",complex);result.put("locationId",location);result.put("accountType","PERSONAL");
+            List<Map<String,Object>> nonAdmins=List.of();
+            if(allowTech||allowUser){
+                nonAdmins=db.queryForList("""
+                    select om.id,o.kind,om.role from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.status='ACTIVE'
+                      and ((? and om.role='TECHNICIAN') or (? and om.role='USER'))
+                      and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                        (o.kind='BUILDING' and om.role='TECHNICIAN' and exists(select 1 from member_complex_access a
+                          join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                          join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                          where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,allowTech,allowUser,complex,complex);
+            }
+            if(nonAdmins.size()>1)throw denied();
+            if(nonAdmins.size()==1){
+                var row=nonAdmins.getFirst();
+                result.put("membershipId",row.get("id"));result.put("organizationKind",row.get("kind"));result.put("role",row.get("role"));
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,List.of(permission));
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        }
+        result.put("operation",op);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
 }

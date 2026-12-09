@@ -1,17 +1,16 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
+import { isHousehold, householdScope } from "../features/member/onboardingPolicy";
 import RoleGuard from "../components/guards/RoleGuard";
 import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import InventoryPage from "../features/inventory/InventoryPage";
-import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
-import ResidentRegistrationCodePage from "../features/member/ResidentRegistrationCodePage";
-import ResidentReviewPage from "../features/member/ResidentReviewPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
@@ -22,6 +21,7 @@ import AppLayout from "../components/layout/AppLayout";
 import {
   LoginPage,
   SignupPage,
+  HouseholdActivationPage,
   PasswordResetPage,
   EmailFindPage,
   MemberHome,
@@ -100,7 +100,13 @@ function AuthLifecycleGate({ children }) {
 
 function Protected({ children, platform = false, verified = false }) {
   const { user, loggedIn } = useAuth();
+  const { pathname } = useLocation();
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
+  if (isHousehold(user)) {
+    if (platform || !householdScope(user)) return <div role="alert" className="p-8">세대 계정 권한을 확인할 수 없습니다. 관리사무소에 문의해 주세요.</div>;
+    if (!["/member","/workorder","/booking"].includes(pathname.replace(/\/+$/, "") || "/")) return <Navigate to="/member" replace />;
+    return children;
+  }
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
   if (verified && user.emailVerified !== true)
     return <Navigate to="/email-verification" replace />;
@@ -135,6 +141,7 @@ export default function App() {
             <Route path="/" element={<Navigate to="/member" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
+            <Route path="/household/activate" element={<HouseholdActivationPage />} />
             <Route path="/forgot-password" element={<PasswordResetPage />} />
             <Route path="/forgot-email" element={<EmailFindPage />} />
             <Route
@@ -173,12 +180,6 @@ export default function App() {
                     element={<OrganizationJoinPage />}
                   />
                 </Route>
-                <Route element={<OnboardingGuard feature="resident" />}>
-                  <Route
-                    path="/residents/enroll"
-                    element={<ResidentEnrollmentPage />}
-                  />
-                </Route>
                 <Route element={<OnboardingGuard feature="building" />}>
                   <Route
                     path="/complexes/register"
@@ -198,24 +199,19 @@ export default function App() {
                     path="/complexes/access"
                     element={<ComplexAccessPage />}
                   />
+                  <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
-                  <Route
-                    path="/residents/registration-codes"
-                    element={<ResidentRegistrationCodePage />}
-                  />
-                  <Route
-                    path="/residents/review"
-                    element={<ResidentReviewPage />}
-                  />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route
                     path="/members/manage"
                     element={<MemberManagementPage />}
                   />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} />}>
                   <Route path="/audit" element={<AuditLogPage />} />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex aiPermission />}>
                   <Route
                     path="/ai"
                     element={<AIChatPage name="AI 점검센터" />}
@@ -227,6 +223,8 @@ export default function App() {
                   }
                 >
                   <Route path="/asset" element={<LocationManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex inventoryPermission />}>
                   <Route path="/inventory" element={<InventoryPage />} />
                 </Route>
                 <Route

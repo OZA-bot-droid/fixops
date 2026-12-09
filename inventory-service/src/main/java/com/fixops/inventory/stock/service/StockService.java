@@ -98,7 +98,7 @@ public class StockService {
             }
 
             // 2) 중복 확인
-            StockChangeResult replay = replayReceiptIfExists(organizationId, partId, quantity, operationKey);
+            StockChangeResult replay = replayReceiptIfExists(organizationId, actorId, partId, quantity, operationKey, note, r.partRequestId());
             if (replay != null) {
                 return replay;
             }
@@ -137,8 +137,11 @@ public class StockService {
                 int linked = jdbc.update(
                         "UPDATE part_request SET received_movement_id = ?, received_at = now(), part_id = COALESCE(part_id, ?) "
                                 + "WHERE id = ? AND organization_id = ? AND status = 'APPROVED' AND request_type = 'STOCK' "
-                                + "AND received_movement_id IS NULL AND (part_id IS NULL OR part_id = ?)",
-                        created.movementId(), partId, r.partRequestId(), organizationId, partId);
+                                + "AND quantity > 0 AND received_movement_id IS NULL "
+                                + "AND (part_id = ? OR (part_id IS NULL AND sku IS NOT NULL "
+                                + "AND EXISTS (SELECT 1 FROM part p WHERE p.id = ? AND p.organization_id = part_request.organization_id "
+                                + "AND lower(p.sku) = lower(part_request.sku))))",
+                        created.movementId(), partId, r.partRequestId(), organizationId, partId, partId);
                 if (linked == 0) {
                     throw new PartRequestReceiptConflictException(r.partRequestId());
                 }
@@ -151,16 +154,20 @@ public class StockService {
      * 같은 키의 원장이 있으면 그 결과를 돌려준다. 내용(종류, 부품, 수량)이 다르면 409.
      * remainingQuantity 는 지금 수량이다 (원장에는 그때의 잔액이 저장되어 있지 않다).
      */
-    private StockChangeResult replayReceiptIfExists(long organizationId, long partId, int quantity,
-                                                    String operationKey) {
+    private StockChangeResult replayReceiptIfExists(long organizationId, long actorId, long partId, int quantity,
+                                                    String operationKey, String note, Long requestId) {
         List<StockChangeResult> found = jdbc.query(
-                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.created_at, "
+                "SELECT m.id, m.part_id, m.movement_type, m.quantity_delta, m.created_at, m.created_by, m.note, "
+                        + "(SELECT id FROM part_request WHERE organization_id = m.organization_id AND received_movement_id = m.id) AS request_id, "
                         + "(SELECT quantity FROM stock_balance WHERE part_id = m.part_id) AS remaining "
                         + "FROM stock_movement m WHERE m.organization_id = ? AND m.operation_key = ?",
                 (rs, i) -> {
+                    StockReplayPolicy.requireActor(rs.getObject("created_by", Long.class), actorId);
                     boolean same = "RECEIPT".equals(rs.getString("movement_type"))
                             && rs.getLong("part_id") == partId
-                            && rs.getInt("quantity_delta") == quantity;
+                            && rs.getInt("quantity_delta") == quantity
+                            && java.util.Objects.equals(rs.getString("note"), note)
+                            && java.util.Objects.equals(rs.getObject("request_id", Long.class), requestId);
                     if (!same) {
                         throw new IdempotencyKeyReuseException(
                                 "operationKey already used with different content: " + operationKey);
@@ -212,7 +219,7 @@ public class StockService {
         long organizationId = member.organizationId();
 
         // 2) 이미 처리된 요청인지 (잠그지 않고 먼저 한 번 본다. 진짜 확인은 4)에서 잠근 뒤 다시 한다)
-        UsageResult replay = replayIfExists(organizationId, r);
+        UsageResult replay = replayIfExists(organizationId, member.memberId(), r);
         if (replay != null) {
             return replay;
         }
@@ -231,7 +238,7 @@ public class StockService {
      */
     private void checkWorkOrder(CurrentMember member, long workOrderId, String authorization) {
         long organizationId = member.organizationId();
-        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, workOrderId, new WorkOrderCaller(authorization))
+        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, workOrderId, new WorkOrderCaller(authorization, member.complexId()))
                 .orElseThrow(() -> new WorkOrderNotFoundException(workOrderId));
         if (workOrder.organizationId() != organizationId) {
             throw new WorkOrderNotFoundException(workOrderId);   // 남의 단지 작업도 "없음"
@@ -264,7 +271,7 @@ public class StockService {
                 throw new PartNotFoundException(r.partId());   // 없는 부품이거나 남의 단지 부품 (404)
             }
             // 잠금을 잡은 뒤에 중복 여부를 다시 확인하므로, 같은 키 동시 요청도 한 번만 차감된다.
-            UsageResult replay = replayIfExists(organizationId, r);
+            UsageResult replay = replayIfExists(organizationId, actorId, r);
             if (replay != null) {
                 return replay;
             }
@@ -299,12 +306,13 @@ public class StockService {
      * 같은 키의 사용 기록이 있으면 그 결과를 돌려준다. 부품·수량·작업 중 하나라도 다르면 409.
      * remaining 은 지금 수량이다 (기록에 그때의 잔액이 저장되어 있지 않다).
      */
-    private UsageResult replayIfExists(long organizationId, UsageRequest r) {
+    private UsageResult replayIfExists(long organizationId, long actorId, UsageRequest r) {
         List<UsageResult> found = jdbc.query(
-                "SELECT u.id, u.part_id, u.quantity, u.work_order_id, u.created_at, "
+                "SELECT u.id, u.part_id, u.quantity, u.work_order_id, u.created_at, m.created_by, u.operation_key, "
                         + "(SELECT quantity FROM stock_balance WHERE part_id = u.part_id) AS remaining "
-                        + "FROM part_usage u WHERE u.organization_id = ? AND u.operation_key = ?",
+                        + "FROM part_usage u LEFT JOIN stock_movement m ON m.organization_id = u.organization_id AND m.operation_key = u.operation_key AND m.movement_type = 'USAGE' AND m.part_id = u.part_id AND m.work_order_id = u.work_order_id AND m.quantity_delta = -u.quantity WHERE u.organization_id = ? AND u.operation_key = ?",
                 (rs, i) -> {
+                    StockReplayPolicy.requireActor(rs.getObject("created_by", Long.class), actorId);
                     boolean same = rs.getLong("part_id") == r.partId()
                             && rs.getInt("quantity") == r.quantity()
                             && rs.getLong("work_order_id") == r.workOrderId();
@@ -372,7 +380,7 @@ public class StockService {
         }
 
         // 2) 이미 처리된 묶음인지 (잠그지 않고 먼저. 진짜 확인은 잠근 뒤에 다시)
-        UsageBatchResult replay = replayBatchIfExists(organizationId, r);
+        UsageBatchResult replay = replayBatchIfExists(organizationId, member.memberId(), r);
         if (replay != null) {
             return replay;
         }
@@ -398,7 +406,7 @@ public class StockService {
             }
 
             // 5) 잠근 뒤 다시 재시도 확인 (같은 키 동시 요청도 한 번만 차감)
-            UsageBatchResult again = replayBatchIfExists(organizationId, r);
+            UsageBatchResult again = replayBatchIfExists(organizationId, member.memberId(), r);
             if (again != null) {
                 return again;
             }
@@ -446,24 +454,28 @@ public class StockService {
      * "묶음키:" 로 시작하는 사용 기록을 모두 찾아, 요청한 줄(부품·수량·작업)과 하나라도 다르면 409.
      *   (요청에 없는 부품이 그 키로 기록돼 있어도 "다른 내용"으로 알아챈다)
      */
-    private UsageBatchResult replayBatchIfExists(long organizationId, UsageBatchRequest r) {
+    private UsageBatchResult replayBatchIfExists(long organizationId, long actorId, UsageBatchRequest r) {
         String prefix = r.operationKey().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + ":%";
         List<FoundUsage> found = jdbc.query(
-                "SELECT u.id, u.part_id, u.quantity, u.work_order_id, u.created_at, "
+                "SELECT u.id, u.part_id, u.quantity, u.work_order_id, u.created_at, m.created_by, u.operation_key, "
                         + "(SELECT quantity FROM stock_balance WHERE part_id = u.part_id) AS remaining "
-                        + "FROM part_usage u WHERE u.organization_id = ? AND u.operation_key LIKE ? ESCAPE '\\'",
+                        + "FROM part_usage u LEFT JOIN stock_movement m ON m.organization_id = u.organization_id AND m.operation_key = u.operation_key AND m.movement_type = 'USAGE' AND m.part_id = u.part_id AND m.work_order_id = u.work_order_id AND m.quantity_delta = -u.quantity WHERE u.organization_id = ? AND u.operation_key LIKE ? ESCAPE '\\'",
                 (rs, i) -> new FoundUsage(rs.getLong("id"), rs.getLong("part_id"), rs.getInt("quantity"),
                         rs.getLong("work_order_id"), toInstant(rs.getObject("created_at", OffsetDateTime.class)),
-                        rs.getInt("remaining")),
+                        rs.getInt("remaining"), rs.getObject("created_by", Long.class), rs.getString("operation_key")),
                 organizationId, prefix);
         if (found.isEmpty()) {
             return null;
         }
         Map<Long, FoundUsage> byPart = new HashMap<>();
-        found.forEach(f -> byPart.put(f.partId(), f));
+        found.forEach(f -> {
+            StockReplayPolicy.requireActor(f.actorId(), actorId);
+            byPart.put(f.partId(), f);
+        });
         boolean same = found.size() == r.items().size() && r.items().stream().allMatch(it -> {
             FoundUsage f = byPart.get(it.partId());
-            return f != null && f.quantity() == it.quantity() && f.workOrderId() == r.workOrderId();
+            return f != null && f.quantity() == it.quantity() && f.workOrderId() == r.workOrderId()
+                    && (r.operationKey() + ":" + it.partId()).equals(f.operationKey());
         });
         if (!same) {
             throw new IdempotencyKeyReuseException("operationKey already used with different content: " + r.operationKey());
@@ -475,5 +487,5 @@ public class StockService {
         return new UsageBatchResult(r.workOrderId(), r.operationKey(), usages, true);
     }
 
-    private record FoundUsage(long id, long partId, int quantity, long workOrderId, Instant occurredAt, int remaining) {}
+    private record FoundUsage(long id, long partId, int quantity, long workOrderId, Instant occurredAt, int remaining, Long actorId, String operationKey) {}
 }

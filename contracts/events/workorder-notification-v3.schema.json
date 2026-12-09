@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FixOps household notification v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "reportId",
+    "workOrderId",
+    "organizationId",
+    "complexId",
+    "locationId",
+    "reporterMemberId",
+    "reporterOccupancyVersion",
+    "eventType",
+    "occurredAt",
+    "reporterHomeLocationId"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 3
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reportId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "workOrderId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "organizationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "complexId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "locationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterMemberId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reporterOccupancyVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "eventType": {
+      "enum": [
+        "WORK_ORDER_REPORTED",
+        "WORK_ORDER_ASSIGNED",
+        "WORK_ORDER_COMPLETED"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reporterHomeLocationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "assignmentHistoryId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "assignedTechnicianId": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reportId": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "assignmentHistoryId",
+          "assignedTechnicianId"
+        ],
+        "properties": {
+          "workOrderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "eventType": {
+            "const": "WORK_ORDER_ASSIGNED"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "assignmentHistoryId"
+              ]
+            },
+            {
+              "required": [
+                "assignedTechnicianId"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -24,5 +24,17 @@ public class AuthSessionCache {
         return memberId.toString().equals(redis.opsForValue().get(key(sid)));
     }
 
+    // Future household sessions use a distinct value namespace, never a personal member ID.
+    public void activateHousehold(UUID sid, Long memberId, long version, Instant expiresAt) {
+        if(version<=0||memberId==null||memberId<=0)throw new IllegalArgumentException("Invalid occupancy scope");
+        Duration ttl=Duration.between(Instant.now(),expiresAt);
+        if(ttl.isZero()||ttl.isNegative())throw new IllegalStateException("Expired session");
+        redis.opsForValue().set(key(sid),"HOUSEHOLD:"+memberId+":"+version,ttl);
+    }
+
+    public boolean isHouseholdActive(UUID sid,Long memberId,long version){
+        return version>0&&memberId!=null&&memberId>0&&("HOUSEHOLD:"+memberId+":"+version).equals(redis.opsForValue().get(key(sid)));
+    }
+
     public void revoke(UUID sid) { redis.delete(key(sid)); }
 }

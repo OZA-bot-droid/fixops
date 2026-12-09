@@ -18,12 +18,11 @@ public final class GrpcAuthInterceptor implements ServerInterceptor {
 
     public GrpcAuthInterceptor(String key) {
 
-        serviceKey = key.getBytes(StandardCharsets.UTF_8);
+        if (key == null || key.startsWith("REPLACE_") || !key.matches("[!-~]{43,}")) {
 
-        if (serviceKey.length < 43) {
-
-            throw new IllegalArgumentException("WorkOrder gRPC service key must be at least 43 bytes");
+            throw new IllegalArgumentException("Invalid WorkOrder gRPC service key");
         }
+        serviceKey = key.getBytes(StandardCharsets.UTF_8);
     }
 
 
@@ -45,8 +44,7 @@ public final class GrpcAuthInterceptor implements ServerInterceptor {
 
             // 인증 정보 검증
             if (!"mcp".equals(service) || key == null || !MessageDigest.isEqual(serviceKey, key.getBytes(
-                    StandardCharsets.UTF_8)) || bearer == null || !bearer.startsWith("Bearer ") || bearer.substring(
-                    7).isBlank()) {
+                    StandardCharsets.UTF_8)) || bearer == null || !bearer.matches("Bearer [A-Za-z0-9._~+/=-]+")) {
 
                 return reject(call, Status.UNAUTHENTICATED);
             }
@@ -107,6 +105,9 @@ public final class GrpcAuthInterceptor implements ServerInterceptor {
     // 양수 ID 검증
     private static Long positive(String value) {
 
+        if (value == null || !value.matches("[0-9]{1,19}")) {
+            throw new IllegalArgumentException("Invalid scope");
+        }
         long id = Long.parseLong(value);
 
         if (id <= 0) {

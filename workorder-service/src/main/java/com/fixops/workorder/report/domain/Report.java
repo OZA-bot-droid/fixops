@@ -47,6 +47,20 @@ public class Report extends BaseEntity {
     @Column(name = "reported_by", nullable = false)
     private Long reportedBy;
 
+    @Column(name = "reporter_occupancy_version")
+    private Long reporterOccupancyVersion;
+
+    @Column(name = "reporter_home_location_id")
+    private Long reporterHomeLocationId;
+
+    public void bindOccupancy(Long version,Long homeLocationId) {
+        if((version==null)!=(homeLocationId==null)
+            ||(version!=null&&(version<=0||homeLocationId<=0)))
+            throw new IllegalArgumentException("Invalid reporter occupancy scope");
+        this.reporterOccupancyVersion=version;
+        this.reporterHomeLocationId=homeLocationId;
+    }
+
     // 신고 처리 상태
     @Builder.Default
     @Enumerated(EnumType.STRING)

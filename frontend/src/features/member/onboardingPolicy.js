@@ -1,6 +1,20 @@
 // Account-level access uses all active memberships; unknown claims fail closed.
 const knownRoles = new Set(["ADMIN", "TECHNICIAN", "USER"]);
+export const isHousehold = (user) => user?.accountType === "HOUSEHOLD";
+const positiveId = value => /^[1-9][0-9]*$/.test(String(value ?? ""));
+export function householdScope(user) {
+  if (!isHousehold(user) || user.platformAdmin !== false ||
+      !positiveId(user.occupancyVersion) || user.mustChangePassword !== false ||
+      !Array.isArray(user.memberships) || user.memberships.length !== 1) return null;
+  const m = user.memberships[0], h = user.householdScope;
+  if (!m || m.role !== "USER" || m.organizationKind !== "BUILDING" ||
+      !h || !positiveId(h.organizationId) || !positiveId(h.complexId) ||
+      !positiveId(h.locationId) || String(m.organizationId) !== String(h.organizationId)) return null;
+  return h;
+}
 export function verifiedRoles(user) {
+  if (isHousehold(user)) return householdScope(user) ? ["USER"] : null;
+  if (user?.accountType != null && user.accountType !== "PERSONAL") return null;
   if (
     !user ||
     user.platformAdmin !== false ||
@@ -12,19 +26,16 @@ export function verifiedRoles(user) {
   return user.memberships.map((m) => m.role);
 }
 export function canApplyOrganization(user) {
+  if (isHousehold(user)) return false;
   const roles = verifiedRoles(user);
-  return roles !== null && (roles.length === 0 || roles.includes("ADMIN"));
+  return roles !== null && roles.length === 0;
 }
 export function canJoinOrganization(user) {
-  return verifiedRoles(user) !== null;
-}
-export function canEnrollResident(user) {
-  const roles = verifiedRoles(user);
-  return roles !== null && (roles.length === 0 || roles.includes("USER"));
+  return !isHousehold(user) && verifiedRoles(user)?.length === 0;
 }
 export function eligibleBuildingOrganizations(user, applications = []) {
   const result = new Map();
-  if (verifiedRoles(user) === null) return result;
+  if (isHousehold(user) || verifiedRoles(user) === null) return result;
   for (const m of user.memberships) {
     if (
       m.role === "ADMIN" &&
@@ -58,6 +69,12 @@ export function canUseOrganizationFeature(
 ) {
   if (verifiedRoles(user) === null || scope?.activeOrganizationId == null)
     return false;
+  if (isHousehold(user)) {
+    const h = householdScope(user);
+    return Boolean(h && scope.activeRole === "USER" && scope.activeOrganizationKind === "BUILDING" &&
+      String(scope.activeOrganizationId) === String(h.organizationId) &&
+      String(scope.activeComplexId) === String(h.complexId) && (!roles || roles.includes("USER")));
+  }
   const m = user.memberships.find(
     (m) =>
       String(m.organizationId) === String(scope.activeOrganizationId) &&
@@ -66,25 +83,26 @@ export function canUseOrganizationFeature(
   );
   return Boolean(
     m &&
+    !(m.organizationKind === "BUILDING" && m.role === "USER") &&
     (!roles || roles.includes(m.role)) &&
     (!buildingOnly || m.organizationKind === "BUILDING"),
   );
 }
 export function canSeeNavigation(user, item, scope, applications) {
+  if (isHousehold(user) && !["/member","/workorder","/booking"].includes(item.url)) return false;
   if (item.url === "/member") return Boolean(user);
   if (item.onboarding) return canApplyOrganization(user);
   if (item.join) return canJoinOrganization(user);
-  if (item.resident) return canEnrollResident(user);
+  if (item.resident || item.url?.startsWith("/residents/")) return false;
   if (item.buildingManagement)
     return eligibleBuildingOrganizations(user, applications).size > 0;
   return canUseOrganizationFeature(user, scope, item);
 }
 
 const targets = Object.freeze({
-  resident: "/residents/enroll",
   member: "/organizations/join",
   organization: "/organizations/apply",
-  invitation: "/organizations/join",
+  invitation: "/organizations/apply",
 });
 export function onboardingIntent(search) {
   const value = new URLSearchParams(search).get("onboarding");
@@ -94,13 +112,12 @@ export function onboardingQuery(intent) {
   return Object.hasOwn(targets, intent) ? "?onboarding=" + intent : "";
 }
 export function onboardingDestination(user, intent) {
+  if (isHousehold(user)) return "/member";
   if (!user || !Object.hasOwn(targets, intent)) return "/member";
   if (user.emailVerified !== true)
     return "/email-verification" + onboardingQuery(intent);
   if (!canJoinOrganization(user)) return "/member";
   if (intent === "organization" && !canApplyOrganization(user))
-    return "/organizations/join";
-  if (intent === "resident" && !canEnrollResident(user))
     return "/organizations/join";
   return targets[intent];
 }

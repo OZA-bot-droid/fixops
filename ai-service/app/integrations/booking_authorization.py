@@ -1,0 +1,68 @@
+"""Live booking availability decisions. No grant cache, redirect or fallback."""
+import re
+import httpx
+from fastapi import HTTPException
+from app.core.config import get_settings
+from app.schemas.auth import VerifiedUserContext
+
+MAX_BATCH = 100
+MAX_ID = 2**63 - 1
+
+def _positive(value):
+    return type(value) is int and 0 < value <= MAX_ID
+
+
+async def authorize_booking_availability(*, user: VerifiedUserContext, complex_id: int | None,
+                                    access_token: str, work_order_ids: list[int]) -> None:
+    """Authorize every ID in one batch; return no business data."""
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        raise HTTPException(403, "Booking availability access denied")
+    if not isinstance(access_token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", access_token):
+        raise HTTPException(401, "Authentication required")
+    if (not _positive(user.member_id) or not _positive(user.organization_id)
+        or (complex_id is not None and not _positive(complex_id))
+        or not isinstance(work_order_ids, list) or not 1 <= len(work_order_ids) <= MAX_BATCH
+        or not all(_positive(i) for i in work_order_ids)
+        or len(set(work_order_ids)) != len(work_order_ids)):
+        raise HTTPException(422, "Invalid booking availability scope")
+    ids = list(work_order_ids)
+    settings = get_settings()
+    key = settings.ai_workorder_read_key
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_+/=-]{43,}", key) or key.startswith("REPLACE_"):
+        raise HTTPException(503, "Booking availability authorization unavailable")
+    try:
+        url = httpx.URL(settings.workorder_service_url)
+        if (url.scheme not in ("http", "https") or not url.host or url.userinfo
+                or url.query or url.fragment or url.path not in ("", "/")):
+            raise ValueError("Invalid service origin")
+        async with httpx.AsyncClient(timeout=settings.workorder_auth_timeout_seconds,
+                                     follow_redirects=False, trust_env=False) as client:
+            response = await client.post(str(url).rstrip("/") + "/internal/work-orders/booking-availability-check",
+                headers={"Authorization": "Bearer " + access_token, "X-FixOps-Service": "ai",
+                         "X-FixOps-Service-Key": key},
+                json={"organizationId": user.organization_id, "complexId": complex_id,
+                      "workOrderIds": ids})
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise HTTPException(503, "Booking availability authorization unavailable") from None
+    if response.status_code in (401, 403):
+        raise HTTPException(response.status_code, "Booking availability access denied")
+    if response.status_code == 404:
+        raise HTTPException(403, "Booking availability access denied")
+    if response.status_code != 200:
+        raise HTTPException(503, "Booking availability authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (type(result["success"]) is not bool or type(data["allowed"]) is not bool
+                or not _positive(data["memberId"]) or not _positive(data["organizationId"])
+                or (data["complexId"] is not None and not _positive(data["complexId"]))
+                or not isinstance(data["workOrderIds"], list)
+                or not all(_positive(i) for i in data["workOrderIds"])):
+            raise ValueError("Invalid decision")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(503, "Invalid Booking availability authorization response") from None
+    if not (result["success"] and data["allowed"] and data["memberId"] == user.member_id
+            and data["organizationId"] == user.organization_id and data["complexId"] == complex_id
+            and data.get("role") == user.role and data.get("accountType") == "PERSONAL"
+            and data.get("operation") == "BOOKING_WRITE" and data["workOrderIds"] == ids):
+        raise HTTPException(403, "Booking availability access denied")

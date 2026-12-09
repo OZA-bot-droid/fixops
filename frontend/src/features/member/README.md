@@ -1,2 +1,11 @@
-# member feature
-Owner implements routes, pages, hooks and API after D5 contract freeze.
+# Member feature
+
+Phase 6.6 현재 개인 업무 계정과 공동주택 세대 계정을 분리한다. 조직·단지 관리, 구성원 관리, 선택적 입주자 명부, 세대 계정 발급·활성화 및 알림 UI를 제공한다.
+
+- 세대 발급은 명부 업로드를 필수로 하지 않는다.
+- 개인 입주민 등록·등록 코드·직접 신청 화면은 폐기되었다.
+- 세대 위치 조회의 `resident-units/mine` 경로는 현재 세대 계정 기준의 API로 유지된다.
+- 화면 노출 제한은 서버 인가를 대체하지 않는다.
+- 명부 개인정보 자동 연결은 Phase 6.7 이후 범위다.
+
+최신 계약은 [Phase 6.6g 정책](../../../../docs/phase-66g-fresh-install.md) 및 서버 구현을 확인한다.

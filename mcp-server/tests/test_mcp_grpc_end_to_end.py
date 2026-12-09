@@ -4,6 +4,11 @@ from typing import Any
 import grpc
 import pytest
 import pytest_asyncio
+from app.core.delegation import DelegatedContext
+
+CONTEXT = DelegatedContext("test-token", 12, 34)
+KEY = "g" * 48
+
 
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
@@ -28,6 +33,7 @@ class FakeScheduleService(
 ):
 
     async def GetAvailableSlots(self, request, context):
+<<<<<<< HEAD
 
         metadata = dict(context.invocation_metadata())
 
@@ -65,13 +71,21 @@ class FakeScheduleService(
             )
 
         # 접근 권한 오류 테스트
+=======
+        metadata = dict(context.invocation_metadata())
+        if metadata.get("x-fixops-service-key")!=KEY or metadata.get("authorization")!="Bearer test-token":
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED,"Missing delegation")
+>>>>>>> feature/bigchange
         if request.work_order_id == 101:
             await context.abort(
                 grpc.StatusCode.PERMISSION_DENIED,
                 "Internal permission details",
             )
 
+<<<<<<< HEAD
         # 의존 서비스 오류 테스트
+=======
+>>>>>>> feature/bigchange
         if request.work_order_id == 102:
             await context.abort(
                 grpc.StatusCode.UNAVAILABLE,
@@ -91,7 +105,13 @@ class FakeScheduleService(
                     end_at=f"{request.date}T01:00:00Z",
                 ),
             ],
+<<<<<<< HEAD
             checked_at="2026-12-08T08:00:00Z",
+=======
+            checked_at="2026-11-22T08:00:00Z",
+            work_order_id=request.work_order_id, date=request.date,
+            time_zone="Asia/Seoul", duration_minutes=60, slot_interval_minutes=30,
+>>>>>>> feature/bigchange
         )
 
 
@@ -145,10 +165,16 @@ async def call_test_mcp_tool(
             result = await execute_grpc_tool(
                 grpc_client=grpc_client,
                 work_order_id=work_order_id,
+<<<<<<< HEAD
                 target_date=TEST_DATE,
                 bearer=TEST_BEARER,
                 organization_id=1,
                 complex_id=3,
+=======
+                target_date="2026-12-01",
+                context=CONTEXT,
+                service_key=KEY,
+>>>>>>> feature/bigchange
                 trace_id="test-trace-e2e",
             )
 

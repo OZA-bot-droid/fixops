@@ -53,6 +53,8 @@ export default function RagDocumentPanel({
   complexId,
   organizationKind,
   role,
+  canRead = false,
+  canWrite = false,
 }) {
   const [file, setFile] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -78,13 +80,13 @@ export default function RagDocumentPanel({
     Number(complexId) > 0;
 
   const validScope =
-    validOrganization &&
+    role === "ADMIN" && canRead && validOrganization &&
     (
       (organizationKind === "FACTORY" && complexId == null) ||
       (organizationKind === "BUILDING" && validComplex)
     );
 
-  const canManage = role === "ADMIN";
+  const canManage = validScope && canWrite;
   const busy = uploading || processingId !== null;  // 업로드·삭제·재색인 중 다른 관리 작업 차단
 
   useEffect(() => {
@@ -143,6 +145,7 @@ export default function RagDocumentPanel({
 
   // 서버의 최신 문서 목록 재조회
   async function refreshDocuments() {
+    if (!validScope) return;
     const data = await getRagDocuments({
       organizationId,
       complexId,

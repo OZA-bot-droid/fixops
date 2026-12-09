@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {manualIssueRequest} from './householdRosterSelection.mjs';
+const empty={occupancyStatus:'VACANT',occupancyVersion:'0',matchType:'NONE',candidateCount:0,candidates:[]};
+test('name only',()=>assert.deepEqual(manualIssueRequest(empty,' Fixture ',' '),{expectedOccupancyVersion:'0',expectedOccupancyStatus:'VACANT',profileSource:'MANUAL',manualName:'Fixture',manualContact:null}));
+test('normalize contact',()=>assert.equal(manualIssueRequest(empty,'','+82 10-1234-5678').manualContact,'01012345678'));
+test('reject empty',()=>assert.throws(()=>manualIssueRequest(empty,' ',' ')));
+test('reject invalid contact',()=>assert.throws(()=>manualIssueRequest(empty,'Fixture','12345')));
+test('reject roster match',()=>assert.throws(()=>manualIssueRequest({...empty,matchType:'SINGLE',candidateCount:1,candidates:[{}]},'Fixture','')));
+test('reject nonvacant',()=>assert.throws(()=>manualIssueRequest({...empty,occupancyStatus:'ACTIVE'},'Fixture','')));
+test('reject control characters',()=>assert.throws(()=>manualIssueRequest(empty,'a\u0000b','')));
+test('reject excessive name',()=>assert.throws(()=>manualIssueRequest(empty,'x'.repeat(101),'')));

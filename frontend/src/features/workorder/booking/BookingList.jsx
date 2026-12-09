@@ -104,7 +104,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 {q.loading ? "조회 중…" : "새로고침"}
               </Button>
 
-              {["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
+              {onCreate && ["ADMIN", "TECHNICIAN"].includes(ctx.role) && (
                 <Button onClick={onCreate} className="whitespace-nowrap">
                   + 방문 예약
                 </Button>

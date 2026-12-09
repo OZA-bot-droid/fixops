@@ -15,22 +15,20 @@ public class RosterService {
     private final JdbcTemplate db;
     private final RosterWorkbook workbook;
     private final RosterCrypto crypto;
-    private final AuthService auth;
-    public RosterService(JdbcTemplate db,RosterWorkbook workbook,RosterCrypto crypto,AuthService auth){
-        this.db=db;this.workbook=workbook;this.crypto=crypto;this.auth=auth;
+    public RosterService(JdbcTemplate db,RosterWorkbook workbook,RosterCrypto crypto){
+        this.db=db;this.workbook=workbook;this.crypto=crypto;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"ROSTER_IMPORT_CONFLICT");}
     private ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"ROSTER_VALIDATION_FAILED");}
     private long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
-    private long scope(long actor,long complex){
+    private long scope(long actor,long complex,String... permissions){
         var owners=db.queryForList("select organization_id from complex_managements where complex_id=? and status='ACTIVE'",complex);
-        if(owners.isEmpty())throw denied();
+        if(owners.size()!=1)throw denied();
         long org=number(owners.getFirst(),"organization_id");
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
-        boolean allowed=Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations o join complex_managements m on m.organization_id=o.id and m.status='ACTIVE' join apartment_complexes c on c.id=m.complex_id and c.verification_status='VERIFIED' join organization_members om on om.organization_id=o.id join member_complex_access a on a.organization_member_id=om.id and a.complex_id=c.id where o.id=? and o.status='ACTIVE' and c.id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE')",Boolean.class,org,complex,actor));
-        if(!allowed)throw denied();
+        AdminPermissionPolicy.require(db,org,actor,complex,permissions);
         return org;
     }
     private String sha(byte[] bytes){
@@ -39,7 +37,7 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> upload(long actor,long complex,String mode,MultipartFile file){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_WRITE","ROSTER_READ");
         if(!Set.of("PARTIAL","FULL").contains(mode))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         crypto.requireConfigured();
         var parsed=workbook.parse(file);
@@ -75,12 +73,12 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> preview(long actor,long complex,long job,int page,int size){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_READ");
         return previewInternal(org,complex,job,page,size);
     }
     @Transactional
     public Map<String,Object> errors(long actor,long complex,long job,int page,int size){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_READ");
         var result=previewInternal(org,complex,job,0,1);
         if(!"INVALID".equals(result.get("status")))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
@@ -127,7 +125,7 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> commit(long actor,long complex,long job,boolean acknowledgeMissing){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_WRITE");
         var jobs=db.queryForList("select j.id,j.roster_id,j.base_version,j.status,j.mode from roster_import_jobs j join resident_rosters r on r.id=j.roster_id where j.id=? and j.organization_id=? and r.organization_id=? and r.complex_id=? for update of j",job,org,org,complex);
         if(jobs.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
         var j=jobs.getFirst();
@@ -135,48 +133,16 @@ public class RosterService {
         if(!"PREVIEW".equals(j.get("status")))throw invalid();
         long rid=number(j,"roster_id");
         Long version=db.queryForObject("select version from resident_rosters where id=? and status='ACTIVE' for update",Long.class,rid);
-        if(version!=number(j,"base_version"))throw conflict();
+        if(version==null||version!=number(j,"base_version"))throw conflict();
         if("FULL".equals(j.get("mode")) && !acknowledgeMissing &&
             Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from roster_entries e where e.roster_id=? and e.status='ACTIVE'
                   and not exists(select 1 from roster_staging_rows s where s.import_job_id=? and s.validation_status='VALID'
                   and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac))
                 """,Boolean.class,rid,job)))throw conflict();
-        // Do not silently replace the identity of an actively linked resident.
-        if(Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select 1 from roster_staging_rows s join roster_entries e
-                on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac
-                join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE'
-                where s.import_job_id=? and s.validation_status='VALID' and e.name is distinct from s.resident_name)
-            """,Boolean.class,rid,job)))throw conflict();
-        // Missing rows never imply move-out, including FULL imports.
-        // Explicit MOVED_OUT rows alone revoke existing resident relationships.
-        var affected=db.queryForList("select distinct om.member_id from roster_staging_rows s join roster_entries e on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE' join organization_members om on om.id=u.organization_member_id where s.import_job_id=? and s.occupancy_status='MOVED_OUT' order by om.member_id",rid,job);
+        // Roster information is not an account grant. Missing rows never imply move-out.
+        // Explicit MOVED_OUT rows change roster status only; account reset remains independent.
         db.update("insert into roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status,move_in,move_out) select ?,building_no,unit_no,resident_name,contact_ciphertext,contact_lookup_hmac,occupancy_status,move_in,move_out from roster_staging_rows where import_job_id=? and validation_status='VALID' on conflict(roster_id,building_no,unit_no,contact_lookup_hmac) do update set name=excluded.name,contact_ciphertext=excluded.contact_ciphertext,status=excluded.status,move_in=excluded.move_in,move_out=excluded.move_out",rid,job);
-        // Invalidate pending applications before a later re-entry can reactivate the same roster row.
-        db.update("""
-            with rejected as (
-                update resident_enrollments n set status='REJECTED',reviewed_by=?,reviewed_at=now()
-                from roster_entries e
-                where e.roster_id=? and e.status='MOVED_OUT' and n.roster_id=e.roster_id
-                  and n.building_no=e.building_no and n.unit_no=e.unit_no and n.contact_lookup_hmac=e.contact_lookup_hmac
-                  and n.status in ('PENDING_VERIFICATION','PENDING_REVIEW')
-                returning n.id,n.challenge_id
-            ), invalidated as (
-                update verification_challenges v set consumed_at=now()
-                from rejected r where v.id=r.challenge_id and v.consumed_at is null returning v.id
-            )
-            insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,after_state)
-            select ?,'RESIDENT_MOVE_OUT_REJECT','resident_enrollment',id::text,?,'REJECTED' from rejected
-            """,actor,rid,actor,org);
-        // Revoke unused credentials for explicitly moved-out residents in the same transaction.
-        db.update("update resident_registration_codes c set revoked_at=now() from roster_entries e where e.id=c.roster_entry_id and e.roster_id=? and e.status='MOVED_OUT' and c.consumed_at is null and c.revoked_at is null",rid);
-        db.update("update resident_units u set status='REVOKED',revoked_at=now() from roster_entries e where e.id=u.roster_entry_id and e.roster_id=? and e.status='MOVED_OUT' and u.status='ACTIVE'",rid);
-        for(var row:affected){
-            long member=number(row,"member_id");
-            db.update("update member_complex_access a set status='REVOKED' from organization_members om where om.id=a.organization_member_id and om.organization_id=? and om.member_id=? and a.complex_id=? and a.access_scope='RESIDENT' and not exists(select 1 from resident_units u where u.organization_member_id=om.id and u.complex_id=a.complex_id and u.status='ACTIVE')",org,member,complex);
-            auth.revokeMemberSessions(member);
-        }
         db.update("update resident_rosters set version=version+1 where id=?",rid);
         db.update("update roster_import_jobs set status='COMPLETE',committed_at=now() where id=?",job);
         db.update("delete from roster_staging_rows where import_job_id=?",job);

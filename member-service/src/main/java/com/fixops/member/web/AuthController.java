@@ -1,6 +1,7 @@
 package com.fixops.member.web;
 
 import com.fixops.member.service.AuthService;
+import com.fixops.member.service.LoginIdentifier;
 import com.fixops.member.security.RefreshCookieSupport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -28,7 +29,9 @@ public class AuthController {
 
     public record Signup(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 100) String password,
                          @NotBlank @Size(max = 100) String name) {}
-    public record Login(@Email @NotBlank String email, @NotBlank String password) {}
+    public record Login(@Email @Size(max=255) String email, @Size(max=100) String loginId, @NotBlank @Size(max=100) String password) {
+        public Login(String email,String password){this(email,null,password);}
+    }
     // 최초 복원은 body 없음. 기존 세션 갱신은 예상 SID/memberId를 함께 보낸다.
     public record RefreshExpectation(UUID sessionId, Long memberId) {}
 
@@ -45,8 +48,9 @@ public class AuthController {
     public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req,
             @RequestHeader(value = "User-Agent", required = false) String userAgent) {
         limiter.check("login-global", "all", 300, 60);
-        limiter.check("login-email", req.email().trim().toLowerCase(Locale.ROOT), 10, 60);
-        return tokenResponse(auth.login(req.email(), req.password(), userAgent));
+        var identifier=LoginIdentifier.parse(req.email(),req.loginId());
+        limiter.check(identifier.household()?"login-household":"login-email", identifier.value(), 10, 60);
+        return tokenResponse(identifier.household()?auth.loginHousehold(identifier.value(),req.password(),userAgent):auth.login(identifier.value(),req.password(),userAgent));
     }
 
     @PostMapping("/refresh")
@@ -64,7 +68,8 @@ public class AuthController {
             @CookieValue(name = RefreshCookieSupport.COOKIE_NAME, required = false) String refreshToken,
             JwtAuthenticationToken user) {
         requireCookie(refreshToken);
-        auth.logout(Long.valueOf(user.getName()), sid(user), refreshToken);
+        if(isHousehold(user))auth.logoutHousehold(Long.valueOf(user.getName()),sid(user),occupancy(user),refreshToken);
+        else auth.logout(Long.valueOf(user.getName()), sid(user), refreshToken);
         return cleared(Map.of("loggedOut", true));
     }
 
@@ -79,7 +84,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public Map<String, Object> me(JwtAuthenticationToken user) {
-        return Api.ok(auth.currentMember(Long.parseLong(user.getName())));
+        return Api.ok(isHousehold(user)?auth.currentHousehold(Long.parseLong(user.getName()),sid(user),occupancy(user)):auth.currentMember(Long.parseLong(user.getName())));
     }
 
     public record ProfileUpdate(@NotBlank @Size(max = 100) String name) {}
@@ -110,6 +115,16 @@ public class AuthController {
         // 명시적인 브라우저 쿠키 초기화 API. 서버 세션 종료는 보장하지 않는다.
         // 일반 프론트 재로그인 경로에서는 다른 탭의 쿠키 보호를 위해 호출하지 않는다.
         return cleared(Map.of("cookieCleared", true));
+    }
+
+    private boolean isHousehold(JwtAuthenticationToken user){
+        return "HOUSEHOLD".equals(user.getToken().getClaims().get("account_type"));
+    }
+    private long occupancy(JwtAuthenticationToken user){
+        Object raw=user.getToken().getClaims().get("occupancy_version");
+        if(!(raw instanceof Integer||raw instanceof Long)||((Number)raw).longValue()<=0)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        return ((Number)raw).longValue();
     }
 
     private UUID sid(JwtAuthenticationToken user) {

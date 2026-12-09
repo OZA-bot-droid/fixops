@@ -1,3 +1,4 @@
+import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { orders } from "../api/workOrderApi";
@@ -31,6 +32,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
     q.reload();
   }
   const isAdmin = ctx.role === "ADMIN";
+  const can=code=>staffOperation(ctx,code);
+  const actionAllowed=a=>a==="assign"?can("WORKORDER_ASSIGN"):a==="REJECTED"?can("WORKORDER_APPROVE"):a==="followUp"?can("WORKORDER_WRITE"):can("WORKORDER_WRITE");
   return (
     <div className="grid gap-4">
       <div>
@@ -181,7 +184,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 )}
 
               <div className="flex flex-wrap justify-end gap-2">
-                {isAdmin && ["REPORTED", "ASSIGNED"].includes(w.status) && (
+                {isAdmin && can("WORKORDER_ASSIGN") && ["REPORTED", "ASSIGNED"].includes(w.status) && (
                   <Button
                     onClick={() => {
                       setTech("");
@@ -191,7 +194,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
                   </Button>
                 )}
-                {canBookOrder(ctx, w) && (
+                {can("BOOKING_WRITE") && canBookOrder(ctx, w) && (
                   <Button
                     variant="secondary"
                     onClick={() => goBooking({ workOrderId: w.id })}
@@ -199,7 +202,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     방문 예약
                   </Button>
                 )}
-                {isAdmin &&
+                {isAdmin && can("WORKORDER_WRITE") &&
                   ["REPORTED", "ASSIGNED", "IN_PROGRESS"].includes(
                     w.status,
                   ) && (
@@ -210,7 +213,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       작업 취소
                     </Button>
                   )}
-                {isAdmin && w.status === "REPORTED" && (
+                {isAdmin && can("WORKORDER_APPROVE") && w.status === "REPORTED" && (
                   <Button
                     variant="secondary"
                     onClick={() => setAction("REJECTED")}
@@ -233,7 +236,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 )}
 
                 {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
-                {isAdmin && ["COMPLETED", "CANCELLED"].includes(w.status) && (
+                {isAdmin && can("WORKORDER_WRITE") && ["COMPLETED", "CANCELLED"].includes(w.status) && (
                   <Button onClick={() => setAction("followUp")}>
                     + 후속 작업지시 등록
                   </Button>
@@ -264,7 +267,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     : "최신 정보 조회"}
                 </Button>
               </div>
-              {action && action !== "followUp" && (
+              {action && actionAllowed(action) && action !== "followUp" && (
                 <ActionModal
                   key={action}
                   title={
@@ -318,7 +321,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   )}
                 </ActionModal>
               )}
-              {action === "followUp" && (
+              {action === "followUp" && actionAllowed(action) && (
                 <RecordForm
                   key={`followUp:${w.id}`}
                   mode="followUp"

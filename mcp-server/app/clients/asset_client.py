@@ -46,6 +46,7 @@ class AssetRestClient:
             async with httpx.AsyncClient(
                 timeout=self.timeout_seconds,
                 transport=self.transport,
+                follow_redirects=False,
             ) as client:
                 response = await client.get(
                     f"{self.base_url}/api/assets",
@@ -54,7 +55,8 @@ class AssetRestClient:
                 )
             if response.status_code in (401, 403):
                 raise AssetClientAuthorizationError("ASSET_ACCESS_DENIED")
-            response.raise_for_status()
+            if response.status_code != 200:
+                raise AssetClientError("ASSET_SERVICE_UNAVAILABLE")
             payload = response.json()
         except AssetClientAuthorizationError:
             raise

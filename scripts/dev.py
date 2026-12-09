@@ -4,6 +4,7 @@ Usage: python scripts/dev.py init|doctor|db-up|db-down|db-check|env <service>|ru
 """
 from __future__ import annotations
 import argparse, os, pathlib, re, secrets, shutil, subprocess, sys
+from inventory_credentials import RECIPIENTS, SCOPED_RECIPIENTS, MANAGED, validate, scoped_environment, compose_mapping_errors
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DBS={'member':'member_db','asset':'asset_db','workorder':'workorder_db','inventory':'inventory_db','ai':'ai_db'}
 ROLES={n:f'{n}_app' for n in DBS}
@@ -31,8 +32,10 @@ def init():
         data={
             'POSTGRES_PASSWORD':secrets.token_hex(24),
             'REDIS_PASSWORD':secrets.token_hex(24),
+            'RABBITMQ_PASSWORD':secrets.token_hex(24),
             }
         for n in DBS:data[n.upper()+'_DB_PASSWORD']=secrets.token_hex(24)
+        for key in SCOPED_RECIPIENTS:data[key]=secrets.token_urlsafe(32)
         template=(ROOT/'.env.example').read_text(encoding='utf-8')
         for k,v in data.items(): template=re.sub(rf'(?m)^{k}=.*$',f'{k}={v}',template)
         CRED.write_text(template,encoding='utf-8')
@@ -53,7 +56,11 @@ def env_for(service,integrate=False):
     if integrate and not src.exists():die('팀장 공유 DB에 맞는 별도 .env를 준비하세요')
     vals=load_env(src)
     host=os.environ.get('INTEGRATION_DB_HOST', '192.168.0.84') if integrate else '127.0.0.1'
-    env=dict(os.environ)
+    required={key for key, recipients in RECIPIENTS.items() if service in recipients}
+    if required:
+        errors=validate(vals,required)
+        if errors:die('; '.join(errors))
+    env=scoped_environment(os.environ,service,vals)
     env['SPRING_PROFILES_ACTIVE']='local'
     env['APP_ENV']='integration' if integrate else 'local'
     env['JWT_PRIVATE_KEY_PATH']=str(KEYS/'private_key.pem')
@@ -68,6 +75,18 @@ def env_for(service,integrate=False):
         env.update(REDIS_HOST=redis_host, REDIS_PORT=vals.get('REDIS_PORT','6379'),
             REDIS_PASSWORD=redis_password,
         )
+    if service in ('member','workorder'):
+        env['FIXOPS_MESSAGING_ENABLED']=vals.get('FIXOPS_MESSAGING_ENABLED','false')
+        env['FIXOPS_NOTIFICATION_CONSUMER_ENABLED']=vals.get('FIXOPS_NOTIFICATION_CONSUMER_ENABLED','false')
+        env['RABBITMQ_HOST']=vals.get('RABBITMQ_HOST','127.0.0.1')
+        env['RABBITMQ_PORT']=vals.get('RABBITMQ_PORT','5672')
+        env['RABBITMQ_USER']=vals.get('RABBITMQ_USER','fixops_local')
+        env['RABBITMQ_PASSWORD']=vals.get('RABBITMQ_PASSWORD','')
+        if env['FIXOPS_MESSAGING_ENABLED'].lower()=='true':
+            if len(env['RABBITMQ_PASSWORD'])<32 or env['RABBITMQ_USER']=='guest':
+                die('RabbitMQ 전용 계정 및 32자 이상 비밀번호를 설정하세요')
+        if vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false').lower()=='true':
+            die('기존 HTTP Relay는 제거되었습니다. 환경변수를 삭제하세요')
     if service == 'member':
         env['AUTH_COOKIE_SECURE'] = vals.get(
             'AUTH_COOKIE_SECURE',
@@ -83,8 +102,14 @@ def env_for(service,integrate=False):
         env['DATABASE_URL']=f'postgresql://{ROLES[service]}:{vals[service.upper()+"_DB_PASSWORD"]}@{host}:5432/{name}'
     for name in ('member','asset','workorder','inventory','ai'):
         env[name.upper()+'_SERVICE_URL']=f'http://127.0.0.1:{dict(member=8081,asset=8082,workorder=8083,inventory=8084,ai=8085)[name]}'
-#     env['WORKORDER_GRPC_TARGET']='127.0.0.1:9093'
-    env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
+    for key in ('WORKORDER_GRPC_TARGET','WORKORDER_GRPC_ENABLED','WORKORDER_GRPC_HOST','WORKORDER_GRPC_PORT'):
+        env.pop(key,None)
+    if service == 'mcp':
+        env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
+        env['WORKORDER_GRPC_ENABLED'] = vals.get('WORKORDER_GRPC_ENABLED', 'false')
+        if env['WORKORDER_GRPC_ENABLED'].lower() == 'true':
+            errors = validate(vals, {'WORKORDER_GRPC_SERVICE_KEY'})
+            if errors: die('; '.join(errors))
     env['MCP_SERVER_URL']='http://127.0.0.1:8090/mcp'
     member_keys=(
         'PLATFORM_ADMIN_EMAIL',
@@ -127,6 +152,8 @@ def env_for(service,integrate=False):
         env['BUILDING_REGISTER_SERVICE_KEY'] = (
             vals.get('BUILDING_REGISTER_SERVICE_KEY')
             or vals.get('KAPT_SERVICE_KEY', ''))
+    if service in ('workorder','inventory'):
+        env['INVENTORY_WORKORDER_SERVICE_KEY'] = vals.get('INVENTORY_WORKORDER_SERVICE_KEY','')
     # WorkOrder 환경변수 주입
     if service == 'workorder':
 
@@ -159,8 +186,15 @@ def env_for(service,integrate=False):
             'WORKORDER_GRPC_SERVICE_KEY',
             ''
         )
+    for name in ('MCP_TOOLS_ENABLED', 'BOOKING_TOOLS_ENABLED'):
+        env.pop(name, None)
+    if service in ('ai', 'mcp'):
+        errors = validate(vals, set())
+        if errors: die('; '.join(errors))
     if service == 'ai':
         env.update(
+            MCP_TOOLS_ENABLED=vals.get('MCP_TOOLS_ENABLED', 'false'),
+            BOOKING_TOOLS_ENABLED=vals.get('BOOKING_TOOLS_ENABLED', 'false'),
             DB_HOST=host,
             DB_PORT=vals.get('DB_PORT', '5432'),
             DB_NAME=DBS['ai'],
@@ -178,6 +212,7 @@ def env_for(service,integrate=False):
             ),
         )
     if service == 'mcp':
+        env['BOOKING_TOOLS_ENABLED']=vals.get('BOOKING_TOOLS_ENABLED','false')
 #         env.update(
 #             MCP_PORT='8090',
 #             MCP_BIND_HOST='127.0.0.1',
@@ -223,15 +258,24 @@ def doctor():
     if failed:print('필수 준비 누락:',', '.join(failed));return 1
     return 0
 
+def check_credentials():
+    vals=load_env(CRED)
+    errors=validate(vals)+compose_mapping_errors((ROOT/'compose.yml').read_text(encoding='utf-8'))
+    if errors:die('; '.join(errors))
+    print('OK: Inventory REST credentials and Compose recipient contract')
+
+
 def db_action(action,integrate=False):
     if integrate:die('안전 조치: 통합 DB 기동은 팀장 PC에서 명시적 Compose 명령으로만 수행합니다')
     source=load_env(CRED)
     if any(v.startswith('REPLACE_') for v in source.values()):die('비밀번호를 교체하세요')
     command=['docker','compose','--env-file',str(CRED),'-f',str(ROOT/'compose.yml')]
-    if action=='up':command+=['up','-d']
+    if action=='up':
+        check_credentials()
+        command+=['up','-d']
     elif action=='down':command+=['down']
     else:command+=['ps']
-    run(command,cwd=ROOT)
+    run(command,env={k:v for k,v in os.environ.items() if k.upper() not in MANAGED},cwd=ROOT)
 
 def check_db():
     env=load_env(CRED)
@@ -319,16 +363,17 @@ def launch_python(service, integ):
         )
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['init','doctor','db-up','db-down','db-check','env','run','frontend','python']);p.add_argument('service',nargs='?');p.add_argument('--integration',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['init','doctor','db-up','db-down','db-check','credentials-check','env','run','frontend','python']);p.add_argument('service',nargs='?');p.add_argument('--integration',action='store_true');a=p.parse_args()
     if a.action=='init':init()
     elif a.action=='doctor':sys.exit(doctor())
     elif a.action=='db-up':db_action('up',a.integration)
     elif a.action=='db-down':db_action('down',a.integration)
     elif a.action=='db-check':check_db()
+    elif a.action=='credentials-check':check_credentials()
     elif a.action=='env':print_env(a.service or 'member',a.integration)
     elif a.action=='run':launch_service(a.service or 'member',a.integration)
     elif a.action=='frontend':
         if not (ROOT/'frontend/package-lock.json').is_file():die('frontend/package-lock.json 필요. npm install --package-lock-only 실행 후 커밋')
-        run(['npm','run','dev'],cwd=ROOT/'frontend')
+        run(['npm','run','dev'],env=scoped_environment(os.environ,'frontend',{}),cwd=ROOT/'frontend')
     elif a.action=='python':launch_python(a.service or 'ai',a.integration)
 if __name__=='__main__':main()

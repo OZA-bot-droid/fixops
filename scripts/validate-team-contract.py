@@ -66,3 +66,11 @@ for service in java_services:
         )
 if errors: raise SystemExit('\n'.join(errors))
 print('OK: one Compose, one env template, 4 Java Flyway services')
+
+# Phase 6.6: retain existing checks and add a static fresh-schema regression gate.
+import subprocess
+import sys
+subprocess.run([sys.executable, str(R / 'scripts/check_member_fresh_schema.py'), '--static-only'], check=True)
+
+# Inventory deployment credential regression checks (synthetic keys only).
+subprocess.run([sys.executable, str(R / 'scripts/test_inventory_credentials.py')], check=True)

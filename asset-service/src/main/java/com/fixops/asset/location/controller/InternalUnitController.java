@@ -73,6 +73,36 @@ public class InternalUnitController {
         if(matches.size()>5000)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
         return new DirectUnits(organizationId,complexId,java.util.List.copyOf(matches.values()));
     }
+    public record ReportTarget(Long organizationId,Long complexId,Long locationId,String locationType){}
+    @GetMapping("/report-target")
+    @Transactional(readOnly=true)
+    public ReportTarget reportTarget(@RequestHeader(value="Authorization",required=false) String authorization,
+            @RequestParam long organizationId,@RequestParam long complexId,@RequestParam long locationId){
+        if(secret.length()<43||authorization==null||!MessageDigest.isEqual(("Bearer "+secret).getBytes(StandardCharsets.UTF_8),authorization.getBytes(StandardCharsets.UTF_8)))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
+        if(organizationId<=0||complexId<=0||locationId<=0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        var target=locations.findByIdAndOrganizationIdAndComplexId(locationId,organizationId,complexId)
+            .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND"));
+        if(target.getLocationType()!=LocationType.UNIT&&target.getLocationType()!=LocationType.COMMON_AREA)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        var seen=new java.util.HashSet<Long>();
+        Location node=target;
+        while(node!=null){
+            if(!seen.add(node.getId())||node.getStatus()!=LocationStatus.ACTIVE
+                ||!Long.valueOf(organizationId).equals(node.getOrganizationId())
+                ||!Long.valueOf(complexId).equals(node.getComplexId()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+            var parent=node.getParent();
+            if(parent==null){
+                if(node.getLocationType()!=LocationType.COMPLEX||node.getParentId()!=null)
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+            }else if(!parent.getLocationType().canContain(node.getLocationType()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+            node=parent;
+        }
+        return new ReportTarget(organizationId,complexId,locationId,target.getLocationType().name());
+    }
     private static boolean validDirectCode(String value){
         return value!=null&&!value.isBlank()&&value.length()<=40&&value.equals(value.trim());
     }

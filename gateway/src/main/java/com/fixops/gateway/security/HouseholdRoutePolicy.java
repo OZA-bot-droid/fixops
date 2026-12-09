@@ -1,0 +1,27 @@
+package com.fixops.gateway.security;
+
+import org.springframework.http.HttpMethod;
+
+/** Explicit admission list; no generic staff, inventory, AI or internal routes. */
+final class HouseholdRoutePolicy {
+    private HouseholdRoutePolicy(){}
+    static boolean allows(HttpMethod method,String path){
+        if(path==null||method==null)return false;
+        if(HttpMethod.GET.equals(method))return path.equals("/api/members/me")||
+            path.equals("/api/members/me/notifications")||
+            path.equals("/api/members/me/notifications/unread-count")||
+            path.equals("/api/members/me/notifications/wait")||
+            path.equals("/api/locations/household-unit")||
+            path.equals("/api/assets/household-unit")||
+            path.matches("/api/organizations/[1-9][0-9]{0,18}/complexes/[1-9][0-9]{0,18}/resident-units/mine")||
+            path.equals("/api/work-orders/report/my")||
+            path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}");
+        if(HttpMethod.POST.equals(method))return path.equals("/api/members/logout")||
+            path.equals("/api/work-orders/report/create");
+        if(HttpMethod.PATCH.equals(method))return path.equals("/api/members/me/notifications/read-all")||
+            path.matches("/api/members/me/notifications/[1-9][0-9]{0,18}/read")||
+            path.matches("/api/work-orders/report/[1-9][0-9]{0,18}");
+        if(HttpMethod.DELETE.equals(method))return path.matches("/api/work-orders/report/[1-9][0-9]{0,18}");
+        return false;
+    }
+}

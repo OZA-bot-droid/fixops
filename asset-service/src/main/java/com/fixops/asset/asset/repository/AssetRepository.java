@@ -13,6 +13,7 @@ public interface AssetRepository extends JpaRepository<Asset, Long> {
     List<Asset> findAllByOrganizationIdAndComplexIdAndStatusOrderByIdDesc(
             Long organizationId, Long complexId, AssetStatus status);
     List<Asset> findAllByOrganizationIdAndComplexIdIsNullOrderByIdDesc(Long organizationId);
+    List<Asset> findAllByOrganizationIdAndComplexIdAndLocation_IdAndStatusOrderByIdDesc(Long organizationId, Long complexId, Long locationId, AssetStatus status);
     Optional<Asset> findByIdAndOrganizationIdAndComplexId(Long id, Long organizationId, Long complexId);
     Optional<Asset> findByIdAndOrganizationIdAndComplexIdIsNull(Long id, Long organizationId);
     List<Asset> findAllByOrganizationIdAndComplexIdAndLocation_IdInAndStatus(

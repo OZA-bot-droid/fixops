@@ -1,3 +1,4 @@
+import { memberCapabilities, canEditComplex } from "./memberManagementPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
 import { useAuth } from "./AuthProvider";
@@ -9,6 +10,7 @@ import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
 function AccessList({ orgId, complexId }) {
+  const caps=memberCapabilities(useOrganization());
   const { user, clearAuth } = useAuth();
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -40,7 +42,7 @@ function AccessList({ orgId, complexId }) {
     return () => controller.abort();
   }, [orgId, complexId, page, revision]);
   async function confirm() {
-    if (!selected || pending.current) return;
+    if (!selected || pending.current || !canEditComplex(caps,selected.item)) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -120,7 +122,7 @@ function AccessList({ orgId, complexId }) {
             </div>
             <Button
               variant={granted ? "danger" : "secondary"}
-              disabled={busy}
+              disabled={busy || !canEditComplex(caps,item)}
               onClick={() => {
                 setError("");
                 setNotice("");
@@ -150,7 +152,7 @@ function AccessList({ orgId, complexId }) {
         </Button>
       </div>
       <Modal
-        open={!!selected}
+        open={!!selected && canEditComplex(caps,selected.item)}
         title={selected?.grant ? "단지 권한 부여" : "단지 권한 회수"}
         description={selected?.item.display_name}
         onClose={() => {
@@ -185,6 +187,7 @@ function AccessList({ orgId, complexId }) {
   );
 }
 export default function ComplexAccessPage() {
+  const caps=memberCapabilities(useOrganization());
   const {
     activeOrganizationId,
     activeOrganizationKind,
@@ -201,7 +204,7 @@ export default function ComplexAccessPage() {
         title="단지 접근 권한 관리"
         description={activeOrganizationName || "업무 조직"}
       />
-      {activeOrganizationKind !== "BUILDING" ? (
+      {!caps.read ? <Alert tone="error">구성원 조회 권한이 없습니다.</Alert> : activeOrganizationKind !== "BUILDING" ? (
         <Alert>공동주택 조직에서만 이용할 수 있습니다.</Alert>
       ) : !complex || complex.access_scope !== "ADMIN" ? (
         <Alert>관리 권한이 있는 단지를 선택해 주세요.</Alert>
