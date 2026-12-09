@@ -216,6 +216,19 @@ export const formatDateTime = (iso) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 
+/**
+ * 방문 시작 (2026-12-09): 26.12.09. 오후 02:30 (내 컴퓨터 시각)
+ *   작업지시 선택칸에서 같은 제목의 작업을 방문 일정으로 구분하려고 쓴다
+ */
+export const formatVisitStart = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  const h = d.getHours();
+  return `${p(d.getFullYear() % 100)}.${p(d.getMonth() + 1)}.${p(d.getDate())}. ${h < 12 ? "오전" : "오후"} ${p(h % 12 || 12)}:${p(d.getMinutes())}`;
+};
+
 export const formatTime = (iso) =>
   iso ? new Date(iso).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
