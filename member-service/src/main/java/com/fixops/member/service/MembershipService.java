@@ -200,14 +200,21 @@ public class MembershipService {
     }
     @Transactional
     public List<Map<String,Object>> adminInvitations(long org,long actor,int page,int size) {
+        return adminInvitations(org,actor,page,size,"all");
+    }
+    @Transactional
+    public List<Map<String,Object>> adminInvitations(long org,long actor,int page,int size,String view) {
         lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
-        if(page<0||page>10000||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if(page<0||page>10000||size<1||size>100||!Set.of("all","current","history").contains(view))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return db.queryForList("""
             select v.id,v.email,v.created_at,v.expires_at,v.accepted_by,v.accepted_at,v.revoked_at,v.status,
                    i.scope_version::text as scope_version
             from organization_admin_invitation_states v join invitations i on i.id=v.id
-            where v.organization_id=? order by v.id desc limit ? offset ?
-            """,org,size,(long)page*size);
+            where v.organization_id=? and (?='all'
+                or (?='current' and v.status in ('INVITED','PENDING_ACTIVATION','ACTIVE'))
+                or (?='history' and v.status in ('REVOKED','EXPIRED')))
+            order by v.id desc limit ? offset ?
+            """,org,view,view,view,size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> revokeAdminInvitation(long org,long actor,long invitation) {
