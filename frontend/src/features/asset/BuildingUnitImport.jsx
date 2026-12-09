@@ -112,7 +112,8 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
         <div className="flex items-center gap-3"><Button type="button" variant="secondary" disabled={busy||excludedPage===0} onClick={()=>setExcludedPage(v=>v-1)}>이전</Button><span>{excludedPage+1} 페이지</span><Button type="button" variant="secondary" disabled={busy||(excludedPage+1)*50>=preview.excludedUnits.length} onClick={()=>setExcludedPage(v=>v+1)}>다음</Button></div>
         <p className="text-sm">검토 필요 항목은 자동 등록하지 않습니다. 실제 세대임을 확인한 뒤 기존 위치 등록 기능으로 보완하세요.</p>
       </details>}
-      <Field label="등록할 단지 루트" hint={roots.length===1?"활성 루트가 하나여서 자동 선택되었습니다.":undefined} as="select" value={effectiveRoot} disabled={busy||roots.length===1} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>
+      {/* 선택한 단지의 활성 루트가 하나면 이미 결정된 범위이므로 중복 선택 UI를 숨긴다. */}
+      {roots.length>1&&<Field label="등록할 단지 루트" as="select" value={effectiveRoot} disabled={busy} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>}
       <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected(preview.units.map(u=>u.recordId));setConfirmed(false);}}>전체 후보 선택</Button><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected([]);setConfirmed(false);}}>선택 해제</Button></div>
       <div className="grid gap-3 rounded-xl border border-fixops-border p-3">
         <Field label="위치별 조회" as="select" searchable value={buildingFilter} disabled={busy} onChange={e=>{setBuildingFilter(e.target.value);setPage(0);}}>
