@@ -75,6 +75,7 @@ export const nav = [
     icon: "users",
     roles: ["ADMIN"],
   },
+  { name: "권한 관리", url: "/members/permissions", icon: "shield", roles: ["ADMIN"] },
   { name: "감사 로그", url: "/audit", icon: "file-search", roles: ["ADMIN"] },
 ];
 export const navigationGroups = [
@@ -90,6 +91,7 @@ export const navigationGroups = [
       "/organizations/join",
       "/complexes/manage",
       "/members/manage",
+      "/members/permissions",
       "/complexes/access",
     ],
   },
