@@ -33,6 +33,7 @@ const titles = {
   "/platform/organizations": "조직 승인 관리",
   "/members/manage": "회원·역할 관리",
   "/profile": "내 프로필·계정 설정",
+  "/household/profile": "내 세대 정보",
   "/audit": "권한 변경 감사 로그",
   "/email-verification": "이메일 인증",
   "/complexes/register": "단지 등록·관리권 신청",

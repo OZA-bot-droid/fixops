@@ -17,12 +17,14 @@ export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  function loadDraft(d){const v={};for(const p of d.permissions){const k=p.complexId??"org";(v[k]??=[]).push(p.code)}setDraft(v);setEdit(d)}
  function refresh(){setEdit(null);setToken(null);setRev(v=>v+1)}
  const scopes=edit?[null,...edit.complexIds]:[];
+ async function loadActive(r){const expected=await api.activeAdminState(orgId,String(r.accepted_by));loadDraft({id:String(r.id),target:String(r.accepted_by),expected,complexIds:expected.complexIds.map(String),permissions:expected.grants});}
+ async function activate(r){const proposal=await api.adminInvitationPermissions(orgId,String(r.id));if(!proposal.permissions.length)throw Error("업무 권한을 먼저 설정하세요.");if(!window.confirm("수락한 관리자를 활성화할까요? 저장된 단지 및 업무 권한이 부여됩니다."))return;await api.activateAdmin(orgId,String(r.id),proposal.scopeVersion);refresh();}
  const choices=id=>catalog?.permissions.filter(p=>kind==="FACTORY"?p.factory_allowed===true:p.building_scope===(id===null?"ORG":"COMPLEX"))??[];
  return <Card className="grid gap-4 p-6">
- <h2 className="font-bold">위임 관리자 초대 및 권한 준비</h2>
- <Alert>대표 이전 및 활성 관리자 변경: {lifecycle?.enabled===false?"운영 활성화 보류":"활성화 상태 확인 불가"}</Alert>
- <div className="flex flex-wrap gap-2"><Button disabled>대표 이전</Button><Button disabled>활성 권한 변경</Button><Button disabled>활성 권한 회수</Button></div>
- <Alert>초대 수락 후 활성화 대기 상태가 됩니다. 실제 관리자 업무 권한은 아직 부여되지 않습니다.</Alert>
+ <h2 className="font-bold">위임 관리자 관리</h2>
+ <Alert>{lifecycle?.enabled===true?"로컬 위임 관리자 활성화 가능":"위임 관리자 활성화 보류"} · 대표 이전은 지원하지 않습니다.</Alert>
+ 
+ <Alert>초대 수락 후 OWNER가 업무 권한을 저장하고 관리자 활성화를 실행해야 실제 권한이 부여됩니다.</Alert>
  {error&&<Alert tone="error">{error}</Alert>}
  <form className="grid gap-3" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api.issueAdminInvitation(orgId,email.trim(),ids);if(mounted.current){setToken(r);setEmail("");setIds([]);setRev(v=>v+1)}})}}>
  <Field label="관리자 이메일" type="email" required maxLength={255} value={email} onChange={e=>setEmail(e.target.value)}/>
@@ -31,12 +33,12 @@ export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  {token&&<div><Alert tone="success">{token.emailSubmitted?"메일 제출 완료":"메일 제출 실패 또는 미설정: 초대 코드를 안전하게 전달하세요."}</Alert><Field label="최초 발급 초대 코드" readOnly value={token.token??""}/><Button onClick={()=>setToken(null)}>코드 닫기</Button></div>}
  <div className="flex gap-2"><Button disabled={busy||loading||page===0} onClick={()=>setPage(v=>v-1)}>이전</Button><Button disabled={busy||loading||rows.length<20} onClick={()=>setPage(v=>v+1)}>다음</Button><Button disabled={busy||loading} onClick={refresh}>새로고침</Button></div>
  {loading&&<p role="status">초대 조회 중…</p>}
- {rows.map(r=><div className="flex flex-wrap gap-2 items-center border-t py-2" key={String(r.id)}><span>{r.email} · {r.status}</span>{["INVITED","PENDING_ACTIVATION"].includes(r.status)&&<><Button disabled={busy||!catalog} onClick={()=>run(async()=>loadDraft(await api.adminInvitationPermissions(orgId,String(r.id))))}>범위·권한 설정</Button><Button variant="danger" disabled={busy} onClick={()=>{if(window.confirm("이 관리자 초대를 취소할까요?"))run(async()=>{await api.revokeAdminInvitation(orgId,String(r.id));refresh()})}}>취소</Button></>}</div>)}
- {edit&&catalog&&<div className="grid gap-3 border-t pt-4"><h3 className="font-bold">준비 권한 설정</h3>
- {kind==="BUILDING"&&<fieldset><legend>담당 단지 변경 (저장 시 권한 재조회)</legend>{available.map(c=><label className="block" key={c.id}><input type="checkbox" disabled={busy} checked={edit.complexIds.includes(String(c.id))} onChange={()=>run(async()=>{await api.replaceAdminScope(orgId,edit.id,edit.scopeVersion,toggle(edit.complexIds,String(c.id)));loadDraft(await api.adminInvitationPermissions(orgId,edit.id))})}/> {c.display_name??c.name??c.id}</label>)}</fieldset>}
+ {rows.map(r=><div className="flex flex-wrap gap-2 items-center border-t py-2" key={String(r.id)}><span>{r.email} · {r.status}</span>{r.status==="PENDING_ACTIVATION"&&lifecycle?.enabled===true&&<Button disabled={busy||!catalog} onClick={()=>run(()=>activate(r))}>관리자 활성화</Button>}{r.status==="ACTIVE"&&lifecycle?.enabled===true&&<><Button disabled={busy||!catalog} onClick={()=>run(()=>loadActive(r))}>활성 권한 변경</Button><Button variant="danger" disabled={busy} onClick={()=>run(async()=>{const expected=await api.activeAdminState(orgId,String(r.accepted_by));if(window.confirm("관리자의 모든 권한과 조직 소속을 회수할까요?")){await api.revokeActiveAdmin(orgId,String(r.accepted_by),expected);refresh()}})}>관리자 해제</Button></>}{["INVITED","PENDING_ACTIVATION"].includes(r.status)&&<><Button disabled={busy||!catalog} onClick={()=>run(async()=>loadDraft(await api.adminInvitationPermissions(orgId,String(r.id))))}>범위·권한 설정</Button><Button variant="danger" disabled={busy} onClick={()=>{if(window.confirm("이 관리자 초대를 취소할까요?"))run(async()=>{await api.revokeAdminInvitation(orgId,String(r.id));refresh()})}}>취소</Button></>}</div>)}
+ {edit&&catalog&&<div className="grid gap-3 border-t pt-4"><h3 className="font-bold">{edit.target?"활성 권한 설정":"준비 권한 설정"}</h3>
+ {kind==="BUILDING"&&<fieldset><legend>담당 단지 변경 (저장 시 권한 재조회)</legend>{available.map(c=><label className="block" key={c.id}><input type="checkbox" disabled={busy} checked={edit.complexIds.includes(String(c.id))} onChange={()=>{if(edit.target){setEdit(v=>({...v,complexIds:toggle(v.complexIds,String(c.id))}));return;}run(async()=>{await api.replaceAdminScope(orgId,edit.id,edit.scopeVersion,toggle(edit.complexIds,String(c.id)));loadDraft(await api.adminInvitationPermissions(orgId,edit.id))})}}/> {c.display_name??c.name??c.id}</label>)}</fieldset>}
  {scopes.map(id=>{const k=id??"org",perms=choices(id);return <fieldset key={k}><legend>{id===null?"조직 공통":"단지 "+id}</legend>
  {catalog.bundles.map(b=>{const codes=catalog.bundleItems.filter(i=>i.bundle_code===b.code).map(i=>i.permission_code);return codes.length&&codes.every(code=>perms.some(p=>p.code===code))?<Button key={b.code} disabled={busy} onClick={()=>setDraft(v=>({...v,[k]:[...new Set([...(v[k]??[]),...codes])]}))}>{b.display_name}</Button>:null})}
  {perms.map(p=><label className="block" key={p.code}><input type="checkbox" disabled={busy} checked={(draft[k]??[]).includes(p.code)} onChange={()=>setDraft(v=>({...v,[k]:toggle(v[k]??[],p.code)}))}/> {p.display_name} ({p.code})</label>)}</fieldset>})}
- <Button disabled={busy} onClick={()=>run(async()=>{const d=await api.replaceAdminPermissions(orgId,edit.id,edit.scopeVersion,scopes.map(id=>({complexId:id,permissionCodes:draft[id??"org"]??[],bundleCodes:[]})));loadDraft(d)})}>준비 권한 저장</Button><Button disabled={busy} onClick={()=>setEdit(null)}>닫기</Button></div>}
+ <Button disabled={busy} onClick={()=>run(async()=>{const selections=scopes.map(id=>({complexId:id,permissionCodes:draft[id??"org"]??[],bundleCodes:[]}));if(edit.target){await api.replaceActiveAdmin(orgId,edit.target,edit.expected,edit.complexIds,selections);refresh();}else{const d=await api.replaceAdminPermissions(orgId,edit.id,edit.scopeVersion,selections);loadDraft(d)}})}>{edit.target?"활성 권한 저장":"준비 권한 저장"}</Button><Button disabled={busy} onClick={()=>setEdit(null)}>닫기</Button></div>}
  </Card>
 }

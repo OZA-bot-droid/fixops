@@ -35,5 +35,23 @@ export function adminPermissionScopeKey(active) {
 export function currentAdminPermissionState(state,key,revision) {
   if(key===null)return {snapshot:null,loading:false,error:""};
   if(state?.key!==key||state?.revision!==revision)return {snapshot:null,loading:true,error:""};
-  return {snapshot:state.loading||state.error?null:state.snapshot,loading:state.loading,error:state.error};
+  return {snapshot:state.loading||state.error?null:state.snapshot,loading:state.loading,error:state.error,revalidating:state.revalidating===true};
+}
+
+export const ADMIN_PERMISSION_RECHECK_MS = 30_000;
+export function canRecheckAdminPermissions(last, now, visibility) {
+  return visibility==="visible" && (last===null || now-last>=ADMIN_PERMISSION_RECHECK_MS);
+}
+// Only a validated snapshot of the same scope may survive a background check.
+// Explicit retry and initial load retain the original fail-closed semantics.
+export function beginAdminPermissionCheck(previous,key,revision,background) {
+  const current=currentAdminPermissionState(previous,key,revision);
+  const snapshot=background && !current.loading && !current.error ? current.snapshot : null;
+  return {key,revision,snapshot,loading:!snapshot,error:"",revalidating:!!snapshot};
+}
+export function sameAdminPermissions(a,b) {
+  if(!a||!b||a.organizationId!==b.organizationId||a.membershipId!==b.membershipId||
+     a.organizationKind!==b.organizationKind||a.adminKind!==b.adminKind||
+     a.permissions.length!==b.permissions.length) return false;
+  return a.permissions.every(grant=>hasAdminPermission(b,grant.code,grant.complexId));
 }

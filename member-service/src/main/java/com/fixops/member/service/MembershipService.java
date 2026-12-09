@@ -213,7 +213,7 @@ public class MembershipService {
     public Map<String,Object> revokeAdminInvitation(long org,long actor,long invitation) {
         lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
         if(invitation<=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
-        var rows=db.queryForList("select id,accepted_at from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
+        var rows=db.queryForList("select id,accepted_at from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and activated_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
         if(rows.size()!=1)throw conflict();
         String before=rows.getFirst().get("accepted_at")==null?"INVITED":"PENDING_ACTIVATION";
         if(db.update("update invitations set revoked_at=now() where id=? and organization_id=? and role='ADMIN' and revoked_at is null",invitation,org)!=1)throw conflict();
@@ -232,7 +232,7 @@ public class MembershipService {
     public Map<String,Object> replaceAdminInvitationScope(long org,long actor,long invitation,String expectedVersion,List<Long> complexIds){
         var organization=lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
         long expected=HouseholdOccupancyProfileService.decimal(expectedVersion,true);
-        var rows=db.queryForList("select scope_version,created_by from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
+        var rows=db.queryForList("select scope_version,created_by from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and activated_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
         if(rows.size()!=1)throw conflict();
         var row=rows.getFirst();
         long current=((Number)row.get("scope_version")).longValue();
@@ -255,7 +255,7 @@ public class MembershipService {
         String before=(String)rows.getFirst().get("role");
         if(before.equals(role)) return Map.of("memberId",target,"role",role);
         // Do not activate delegated ADMIN until every service enforces granular authorization.
-        if("ADMIN".equals(role)) throw conflict();
+        if("ADMIN".equals(role)||"ADMIN".equals(before)) throw conflict();
         protectLastAdmin(org,before,target);
         // Never inherit a different role's scope. Reassignment requires explicit approval.
         revokeScopes(org,target);
