@@ -218,7 +218,8 @@ public class ComplexService {
         // ADMIN scope changes are owner-only; delegated activation is still blocked by V28.
         if("ADMIN".equals(role)){
             OrganizationAdminPolicy.requireOwner(db,org,actor);
-            if(!grant&&OrganizationAdminPolicy.isOwner(db,org,target))throw conflict();
+            // Delegated ADMIN scope changes must use the atomic lifecycle endpoint.
+            if(!OrganizationAdminPolicy.isOwner(db,org,target)||!grant)throw conflict();
         }
         // Only personal staff may receive or lose these grants; household lifecycle owns household access.
         if(!Set.of("ADMIN","TECHNICIAN").contains(role))throw denied();

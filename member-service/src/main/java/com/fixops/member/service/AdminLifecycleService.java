@@ -8,9 +8,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Internal lifecycle transaction implementation. No HTTP endpoint or activation switch
- * is exposed here. V28 and V31 still reject effective grant/owner mutations.
- * Activation requires a separately reviewed migration and explicit lifecycle admission.
+ * Delegated lifecycle transactions; activation is opt-in and requires an accepted invitation.
+ * Ownership transfer remains blocked at the HTTP and database layers.
  */
 @Service
 public class AdminLifecycleService {
@@ -21,7 +20,11 @@ public class AdminLifecycleService {
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
     private static ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
     private String lockOwner(long org,long actor,long target){
-        if(org<=0||actor<=0||target<=0||actor==target)throw invalid();
+        if(target<=0||actor==target)throw invalid();
+        return lockOrganizationOwner(org,actor);
+    }
+    private String lockOrganizationOwner(long org,long actor){
+        if(org<=0||actor<=0)throw invalid();
         var rows=db.queryForList("select kind from organizations where id=? and status='ACTIVE' for update",org);
         if(rows.size()!=1)throw denied();
         OrganizationAdminPolicy.requireOwner(db,org,actor);
@@ -32,7 +35,49 @@ public class AdminLifecycleService {
         if(org<=0||actor<=0)throw invalid();
         if(db.queryForList("select id from organizations where id=? and status=\'ACTIVE\' for update",org).size()!=1)throw denied();
         OrganizationAdminPolicy.requireOwner(db,org,actor);
-        return Map.of("enabled",false,"reason","PENDING_ACTIVATION_GATE");
+        return Map.of("enabled",enabled,"reason",enabled?"LOCAL_ACTIVATION_ENABLED":"PENDING_ACTIVATION_GATE");
+    }
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_DELEGATED_ADMIN_ENABLED:false}")
+    private boolean enabled;
+
+    @Transactional
+    public Map<String,Object> activate(long org,long actor,long invitation,String expectedVersion){
+        if(!enabled)throw conflict();
+        if(invitation<=0)throw invalid();
+        long version=HouseholdOccupancyProfileService.decimal(expectedVersion,true);
+        String kind=lockOrganizationOwner(org,actor);
+        var rows=db.queryForList("""
+            select accepted_by,email,scope_version from invitations where id=? and organization_id=? and role='ADMIN'
+              and created_by=? and accepted_at is not null and revoked_at is null and activated_at is null for update
+            """,invitation,org,actor);
+        if(rows.size()!=1)throw conflict();
+        var row=rows.getFirst();
+        if(((Number)row.get("scope_version")).longValue()!=version)throw conflict();
+        long target=((Number)row.get("accepted_by")).longValue();
+        if(target==actor||target<=0)throw conflict();
+        if(db.queryForList("select id from members where id=? and account_type='PERSONAL' and email_verified and not platform_admin and lower(email)=lower(?) for update",target,row.get("email")).size()!=1)throw denied();
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE') or exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",Boolean.class,target,target)))throw conflict();
+        var scopes=AdminInvitationScopePolicy.normalize(kind,AdminInvitationScopePolicy.load(db,invitation));
+        AdminInvitationScopePolicy.validate(db,org,actor,scopes);
+        Map<String,List<String>> byScope=new LinkedHashMap<>();
+        for(var g:db.queryForList("select complex_id::text as complex_id,permission_code from admin_invitation_permissions where invitation_id=? order by complex_id nulls first,permission_code",invitation))
+            byScope.computeIfAbsent((String)g.get("complex_id"),k->new ArrayList<>()).add((String)g.get("permission_code"));
+        var selections=byScope.entrySet().stream().map(e->new AdminInvitationPermissionService.Selection(e.getKey(),e.getValue(),List.of())).toList();
+        var grants=validate(kind,scopes,selections);
+        requireOne(db.update("update invitations set activated_at=now() where id=? and activated_at is null and revoked_at is null",invitation));
+        long membership=db.queryForObject("insert into organization_members(organization_id,member_id,role,status) values (?,?,'ADMIN','ACTIVE') on conflict(organization_id,member_id) do update set role='ADMIN',status='ACTIVE' returning id",Long.class,org,target);
+        db.update("delete from organization_member_permissions where organization_member_id=?",membership);
+        db.update("update member_complex_access set status='REVOKED' where organization_member_id=? and status='ACTIVE'",membership);
+        for(long id:scopes)requireOne(db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) values (?,?,'ADMIN','ACTIVE') on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",membership,id));
+        for(var g:grants)requireOne(db.update("insert into organization_member_permissions(organization_member_id,complex_id,permission_code,granted_by) values (?,?,?,?)",membership,g.complexId(),g.code(),actor));
+        audit(org,actor,target,"ADMIN_DELEGATION_ACTIVATE","PENDING_ACTIVATION",summary(state(membership)));
+        auth.revokeMemberSessions(target);
+        return Map.of("memberId",Long.toString(target),"status","ACTIVE");
+    }
+    @Transactional
+    public State currentState(long org,long actor,long target){
+        lockOwner(org,actor,target);
+        return state(lockAdmittedDelegate(org,target));
     }
     private long lockDelegate(long org,long target){
         var rows=db.queryForList("""
@@ -41,6 +86,18 @@ public class AdminLifecycleService {
               and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
               and not exists(select 1 from organization_admin_owners own where own.organization_id=om.organization_id and own.owner_member_id=om.member_id)
             for update of om,m
+            """,org,target);
+        if(rows.size()!=1)throw conflict();
+        return ((Number)rows.getFirst().get("id")).longValue();
+    }
+    private long lockAdmittedDelegate(long org,long target){
+        var rows=db.queryForList("""
+            select om.id from organization_members om
+            join invitations i on i.organization_id=om.organization_id and i.accepted_by=om.member_id
+              and i.role='ADMIN' and i.activated_at is not null and i.revoked_at is null
+            where om.organization_id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE'
+              and not exists(select 1 from organization_admin_owners own where own.organization_id=om.organization_id and own.owner_member_id=om.member_id)
+            for update of om,i
             """,org,target);
         if(rows.size()!=1)throw conflict();
         return ((Number)rows.getFirst().get("id")).longValue();
@@ -91,13 +148,13 @@ public class AdminLifecycleService {
     @Transactional
     public void revoke(long org,long actor,long target,State expected){
         lockOwner(org,actor,target);
-        long membership=lockDelegate(org,target);
+        long membership=lockAdmittedDelegate(org,target);
         requireExpected(expected,state(membership));
-        // Owner must retain coverage of all currently assigned complexes.
-        AdminInvitationScopePolicy.validate(db,org,actor,state(membership).complexIds());
+        // Removal must remain possible after a complex or email grant becomes invalid.
         db.update("delete from organization_member_permissions where organization_member_id=?",membership);
         db.update("update member_complex_access set status='REVOKED' where organization_member_id=? and status='ACTIVE'",membership);
         requireOne(db.update("update organization_members set status='INACTIVE' where id=? and organization_id=? and role='ADMIN' and status='ACTIVE'",membership,org));
+        requireOne(db.update("update invitations set revoked_at=now() where organization_id=? and role='ADMIN' and accepted_by=? and activated_at is not null and revoked_at is null",org,target));
         audit(org,actor,target,"ADMIN_DELEGATION_REVOKE",summary(expected),"INACTIVE");
         auth.revokeMemberSessions(target);
     }

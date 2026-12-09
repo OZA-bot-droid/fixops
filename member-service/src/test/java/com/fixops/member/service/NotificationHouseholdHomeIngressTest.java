@@ -33,4 +33,25 @@ class NotificationHouseholdHomeIngressTest {
   assertThrows(IllegalArgumentException.class,()->service.receiveBroker(invalid));
   verifyNoInteractions(db,signals);
  }
+ @Test void householdReportNotifiesResidentAndScopedAdmin(){
+  var reported=new NotificationIngressService.Event(UUID.randomUUID(),1L,null,3L,4L,90L,5L,6L,"WORK_ORDER_REPORTED",Instant.now(),null,null,50L);
+  when(db.update(contains("notification_event_receipts"),eq(reported.eventId()))).thenReturn(1);
+  when(db.queryForList(contains("from household_accounts h"),eq(5L),eq(3L),eq(4L),eq(50L),eq(6L))).thenReturn(List.of(Map.of("id",7L)));
+  when(db.queryForList(contains("om.role='ADMIN'"),eq(3L),eq(4L),eq(4L),eq(4L))).thenReturn(List.of(Map.of("id",8L,"member_id",9L)));
+  when(db.update(contains("recipient_home_location_id"),eq(reported.eventId()),eq(7L),eq(4L),eq(90L),eq(reported.eventType()),eq(1L),eq(6L),eq(50L))).thenReturn(1);
+  when(db.update(contains("values (?,?,'ADMIN'"),eq(reported.eventId()),eq(8L),eq(4L),eq(90L),eq(reported.eventType()),eq(1L))).thenReturn(1);
+  assertEquals("ACCEPTED",service.receiveBroker(reported));
+  verify(signals).publishEvent(new com.fixops.member.notification.NotificationSignals.Changed(5L,6L));
+  verify(signals).publishEvent(new com.fixops.member.notification.NotificationSignals.Changed(9L));
+ }
+ @Test void staleHouseholdReportStillNotifiesScopedAdminButNotNewOccupant(){
+  var reported=new NotificationIngressService.Event(UUID.randomUUID(),1L,null,3L,4L,90L,5L,6L,"WORK_ORDER_REPORTED",Instant.now(),null,null,50L);
+  when(db.update(contains("notification_event_receipts"),eq(reported.eventId()))).thenReturn(1);
+  when(db.queryForList(contains("from household_accounts h"),eq(5L),eq(3L),eq(4L),eq(50L),eq(6L))).thenReturn(List.of());
+  when(db.queryForList(contains("om.role='ADMIN'"),eq(3L),eq(4L),eq(4L),eq(4L))).thenReturn(List.of(Map.of("id",8L,"member_id",9L)));
+  when(db.update(contains("values (?,?,'ADMIN'"),eq(reported.eventId()),eq(8L),eq(4L),eq(90L),eq(reported.eventType()),eq(1L))).thenReturn(1);
+  assertEquals("ACCEPTED",service.receiveBroker(reported));
+  verify(signals).publishEvent(new com.fixops.member.notification.NotificationSignals.Changed(9L));
+  verifyNoMoreInteractions(signals);
+ }
 }
