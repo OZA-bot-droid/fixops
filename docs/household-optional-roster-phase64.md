@@ -1,0 +1,3 @@
+# Phase 6.4 — Optional roster
+
+Household generation uses Asset UNIT only. XLSX is optional and remains a legacy personal-resident management record; existing required XLSX columns and retention rules are unchanged. Generation skips units with active legacy resident links, reports legacyBlocked separately, and continues creating eligible units. Cross-organization location conflicts still abort. Existing roster explicit move-out revokes only legacy resident links; it never resets a household credential. Household reset never edits the roster. Admin must separately verify occupancy and deliver the activation code. No migration, deletion, or change to authentication rollout flag.
