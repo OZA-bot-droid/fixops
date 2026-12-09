@@ -70,7 +70,7 @@ function LayoutContent() {
   } = useOrganization();
   const visibleNav = nav.filter((item) => item.buildingManagement ? allowsBuildingOnboarding({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,adminPermissionsLoading,adminPermissionsError},eligible,"manage") :
     allowsBusinessRoute({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
-    memberRouteAllowed({activeRole,activeOrganizationId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
+    memberRouteAllowed({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
     (item.url !== "/ai" || canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) &&
     (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,

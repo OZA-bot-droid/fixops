@@ -16,7 +16,7 @@ import InventoryPage from "../features/inventory/InventoryPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
-import ComplexAccessPage from "../features/member/ComplexAccessPage";
+
 import PlatformComplexReviewPage from "../features/member/PlatformComplexReviewPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout from "../components/layout/AppLayout";
@@ -200,7 +200,7 @@ export default function App() {
                 >
                   <Route
                     path="/complexes/access"
-                    element={<ComplexAccessPage />}
+                    element={<Navigate to="/members/permissions?tab=complex" replace />}
                   />
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />

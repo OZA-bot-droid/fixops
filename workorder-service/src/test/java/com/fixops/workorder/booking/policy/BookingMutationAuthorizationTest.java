@@ -28,6 +28,22 @@ class BookingMutationAuthorizationTest {
     private AuthorizationDecision tech(Long org,Long complex,Long location){
         return new AuthorizationDecision(5L,6L,org,MemberRole.TECHNICIAN,true,"PERSONAL",null,complex,location);
     }
+    @Test void householdCanBookOwnUnitButNotOtherOccupancyOrCommonArea(){
+        var report = com.fixops.workorder.report.domain.Report.builder()
+            .reportedBy(5L).organizationId(20L).complexId(30L).locationId(40L)
+            .reporterOccupancyVersion(2L).reporterHomeLocationId(40L).build();
+        when(reports.findByWorkOrderId(1L)).thenReturn(java.util.Optional.of(report));
+        when(order.getBookingOwnerRole()).thenReturn(com.fixops.workorder.workorder.domain.BookingOwnerRole.USER);
+        var own = new AuthorizationDecision(5L,6L,20L,MemberRole.USER,true,"HOUSEHOLD",2L,30L,40L,40L);
+        var stale = new AuthorizationDecision(5L,6L,20L,MemberRole.USER,true,"HOUSEHOLD",3L,30L,40L,40L);
+        var common = new AuthorizationDecision(5L,6L,20L,MemberRole.USER,true,"HOUSEHOLD",2L,30L,40L,41L);
+        when(client.checkBookingOperation("Bearer test",20L,30L,40L,"BOOKING_WRITE")).thenReturn(own,stale,common,own);
+        assertEquals(5L,policy.requireCreateSchedule("Bearer test",order));
+        assertThrows(BusinessException.class,()->policy.requireCreateSchedule("Bearer test",order));
+        assertThrows(BusinessException.class,()->policy.requireCreateSchedule("Bearer test",order));
+        when(order.getBookingOwnerRole()).thenReturn(com.fixops.workorder.workorder.domain.BookingOwnerRole.TECHNICIAN);
+        assertThrows(BusinessException.class,()->policy.requireCreateSchedule("Bearer test",order));
+    }
     @Test void completionUsesApprovalContractAndNeverLegacyFallback(){
         when(client.checkBookingOperation("Bearer test",20L,30L,40L,"BOOKING_APPROVE"))
             .thenThrow(new BusinessException(ErrorCode.ORG_ACCESS_DENIED));

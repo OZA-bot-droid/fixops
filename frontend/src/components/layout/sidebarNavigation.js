@@ -63,13 +63,6 @@ export const nav = [
     buildingOnly: true,
   },
   {
-    name: "단지 접근 권한",
-    url: "/complexes/access",
-    icon: "shield",
-    roles: ["ADMIN"],
-    buildingOnly: true,
-  },
-  {
     name: "구성원 관리",
     url: "/members/manage",
     icon: "users",
@@ -92,7 +85,6 @@ export const navigationGroups = [
       "/complexes/manage",
       "/members/manage",
       "/members/permissions",
-      "/complexes/access",
     ],
   },
   {
