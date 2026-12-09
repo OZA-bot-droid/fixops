@@ -105,7 +105,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
                 </Button>
               )}
 
-              {ctx.role === "USER" && (
+              {ctx.role === "USER" && !ctx.household && (
                 <LinkButton
                   to="/workorder"
                   variant="primary"

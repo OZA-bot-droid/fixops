@@ -102,7 +102,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Alert tone="error">
                     응답 기한이 지났습니다. 최신 예약 상태를 조회하세요.
                   </Alert>
-                ) : b.canRespond ? (
+                ) : b.canRespond && !ctx.household ? (
                   <Alert>
                     현재 응답할 차례입니다. 수락, 거절 또는 다른 시간 제안이
                     가능합니다.
@@ -127,7 +127,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Button variant="secondary" onClick={q.reload}>
                     최신 정보 조회
                   </Button>
-                  {staffOperation(ctx,"BOOKING_APPROVE") && b.canRespond && !b.responseExpired && (
+                  {!ctx.household && staffOperation(ctx,"BOOKING_APPROVE") && b.canRespond && !b.responseExpired && (
                     <>
                       <Button
                         variant="danger"
@@ -148,7 +148,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       </Button>
                     </>
                   )}
-                  {staffOperation(ctx,"BOOKING_WRITE") && b.canCancel && (
+                  {!ctx.household && staffOperation(ctx,"BOOKING_WRITE") && b.canCancel && (
                     <Button
                       variant="danger"
                       onClick={() => setAction("cancel")}
@@ -156,7 +156,7 @@ export function BookingDetail({ id, ctx, onBack }) {
                       예약 취소
                     </Button>
                   )}
-                  {staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
+                  {!ctx.household && staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
                     <Button onClick={() => setAction("complete")}>
                       방문 완료
                     </Button>

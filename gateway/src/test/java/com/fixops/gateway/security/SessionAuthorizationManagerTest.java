@@ -31,4 +31,22 @@ class SessionAuthorizationManagerTest {
         assertFalse(manager.authorize(Mono.just(authenticated), new AuthorizationContext(outage)).block().isGranted());
         assertEquals("SESSION_STORE_UNAVAILABLE", outage.getAttribute(SessionAuthorizationManager.SESSION_ERROR));
     }
+    @Test
+    void householdRouteDenialIsNotSessionExpiration() {
+        var validator = mock(SessionValidator.class);
+        var manager = new SessionAuthorizationManager(validator);
+        var jwt = Jwt.withTokenValue("test-only").header("alg","RS256")
+            .subject("10").claim("account_type","HOUSEHOLD").build();
+        var auth = new JwtAuthenticationToken(jwt, java.util.List.of(), "10");
+        when(validator.isHouseholdActive(jwt)).thenReturn(Mono.just(true));
+        var forbidden = MockServerWebExchange.from(MockServerHttpRequest.get("/api/inventory"));
+        assertFalse(manager.authorize(Mono.just(auth),new AuthorizationContext(forbidden)).block().isGranted());
+        assertEquals("ORG_ACCESS_DENIED",forbidden.getAttribute(SessionAuthorizationManager.SESSION_ERROR));
+        var allowed = MockServerWebExchange.from(MockServerHttpRequest.get("/api/schedules/requested-by-me"));
+        assertTrue(manager.authorize(Mono.just(auth),new AuthorizationContext(allowed)).block().isGranted());
+        when(validator.isHouseholdActive(jwt)).thenReturn(Mono.just(false));
+        var expired = MockServerWebExchange.from(MockServerHttpRequest.get("/api/schedules/requested-by-me"));
+        assertFalse(manager.authorize(Mono.just(auth),new AuthorizationContext(expired)).block().isGranted());
+        assertEquals("SESSION_NOT_ACTIVE",expired.getAttribute(SessionAuthorizationManager.SESSION_ERROR));
+    }
 }

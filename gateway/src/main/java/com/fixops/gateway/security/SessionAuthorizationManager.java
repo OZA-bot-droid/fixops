@@ -24,13 +24,18 @@ public class SessionAuthorizationManager implements ReactiveAuthorizationManager
                         return Mono.just(denied(context, "UNAUTHENTICATED"));
                     return Mono.defer(() -> {
                         if("HOUSEHOLD".equals(jwt.getClaims().get("account_type"))){
-                            if(!HouseholdRoutePolicy.allows(context.getExchange().getRequest().getMethod(),context.getExchange().getRequest().getURI().getRawPath()))return Mono.just(false);
                             return sessions.isHouseholdActive(jwt);
                         }
                         return sessions.isActive(jwt);
                     })
-                            .map(active -> active ? (AuthorizationResult) new AuthorizationDecision(true)
-                                    : denied(context, "SESSION_NOT_ACTIVE"))
+                            .map(active -> {
+                                if (!active) return denied(context, "SESSION_NOT_ACTIVE");
+                                if ("HOUSEHOLD".equals(jwt.getClaims().get("account_type")) &&
+                                    !HouseholdRoutePolicy.allows(context.getExchange().getRequest().getMethod(),
+                                        context.getExchange().getRequest().getURI().getRawPath()))
+                                    return denied(context, "ORG_ACCESS_DENIED");
+                                return (AuthorizationResult) new AuthorizationDecision(true);
+                            })
                             // Redis 장애와 정상적인 Key 부재를 구분한다. 어떤 경우에도 업무 서비스로 전달하지 않는다.
                             .onErrorResume(DataAccessException.class,
                                     ex -> Mono.just(denied(context, "SESSION_STORE_UNAVAILABLE")));

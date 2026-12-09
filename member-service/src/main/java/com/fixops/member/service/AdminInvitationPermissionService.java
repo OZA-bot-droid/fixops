@@ -30,7 +30,7 @@ public class AdminInvitationPermissionService {
         if(invitation<=0)throw invalid();
         var rows=db.queryForList("""
             select scope_version,created_by from invitations where id=? and organization_id=? and role='ADMIN'
-              and revoked_at is null and (accepted_at is not null or expires_at>now()) for update
+              and revoked_at is null and activated_at is null and (accepted_at is not null or expires_at>now()) for update
             """,invitation,org);
         if(rows.size()!=1||((Number)rows.getFirst().get("created_by")).longValue()!=actor)throw conflict();
         return rows.getFirst();
