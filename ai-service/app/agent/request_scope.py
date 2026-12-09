@@ -30,6 +30,8 @@ EvidenceType = Literal[
     "INVENTORY_QUANTITY",
     "INVENTORY_DETAIL",
     "INVENTORY_LOW_STOCK",
+    "ASSET_SEARCH",
+    "ASSET_DETAIL",
     "DOCUMENT_LIST",
     "DOCUMENT_SEARCH",
     "DOCUMENT_SUMMARY",
@@ -127,6 +129,13 @@ SCOPE_SYSTEM_MESSAGE = (
     "현재 재고 수량만 필요한 요청은 포함하지 않습니다. "
 
     "INVENTORY_LOW_STOCK: 안전재고 미만 부품 목록 조회. "
+    
+    "ASSET_SEARCH: 설비명, 설비 코드, 카테고리 또는 "
+    "설명을 기준으로 등록된 설비를 검색하거나 "
+    "검색 결과에 포함된 설비 정보를 조회하는 요청. "
+    
+    "ASSET_DETAIL: 설비 ID를 기준으로 특정 설비의 "
+    "등록 정보, 위치, 분류 및 활성 상태를 조회하는 요청. "
 
     "DOCUMENT_LIST: 접근 가능한 등록 PDF 목록. "
 
@@ -143,6 +152,22 @@ SCOPE_SYSTEM_MESSAGE = (
 
     "재고 확인과 차감이 함께 요청되면 LOOKUP입니다. "
     "조회 요청과 데이터 변경 요청을 구분하세요. "
+    
+    "특정 설비의 ID가 명시되어 있고 해당 설비의 "
+    "현재 등록 정보를 묻는 경우 ASSET_DETAIL로 분류하세요. "
+    
+    "설비 ID 없이 이름, 코드 또는 카테고리를 기준으로 "
+    "설비를 찾는 경우 ASSET_SEARCH로 분류하세요. "
+    
+    "설비 검색 결과에 필요한 정보가 모두 포함된다면 "
+    "ASSET_DETAIL을 중복으로 요구하지 마세요. "
+    
+    "설비 정보와 부품 재고 정보가 모두 필요한 요청은 "
+    "각각 필요한 ASSET 및 INVENTORY 조회 근거를 지정하세요. "
+    
+    "설비의 등록 상태와 실제 가동 상태를 구분하세요. "
+    "센서 측정값, 실제 고장 여부 또는 실시간 가동 상태는 "
+    "현재 Asset 조회 기능으로 확인할 수 없습니다. "
 
     "예약 생성 요청은 현재 예약 가능 시간 조회 기능이 "
     "아직 연동되지 않았으므로 MUTATION_ONLY로 분류하세요. "

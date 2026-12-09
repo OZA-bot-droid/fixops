@@ -2,8 +2,11 @@
 import json
 
 from app.agent.request_scope import RequestDecision
+from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
 
-INVENTORY = frozenset({"search_parts", "get_part_stock", "get_low_stock_parts"})
+# | : 두 집합의 합집합을 만드는 연산자
+MCP_TOOLS = (ALLOWED_INVENTORY_TOOLS | ALLOWED_ASSET_TOOLS)
 
 EVIDENCE_TOOL_GROUPS = {
     "INVENTORY_QUANTITY": frozenset({
@@ -17,6 +20,14 @@ EVIDENCE_TOOL_GROUPS = {
 
     "INVENTORY_LOW_STOCK": frozenset({
         "get_low_stock_parts",
+    }),
+
+    "ASSET_SEARCH": frozenset({
+        "search_assets",
+    }),
+
+    "ASSET_DETAIL": frozenset({
+        "get_asset_info",
     }),
 
     "DOCUMENT_LIST": frozenset({
@@ -44,7 +55,7 @@ def required_tool_groups(
 
 
 def successful_tools(messages) -> set[str]:
-    """Tool Message의 상태와 응답 형식을 검증하여 정상 실행된 Tool의 이름을 반환한다."""
+    """Tool Message의 상태와 응답 형식을 검증하여 정상 실행된 Tool의 이름을 반환"""
     names = set()
 
     for item in messages:
@@ -55,14 +66,18 @@ def successful_tools(messages) -> set[str]:
         name = getattr(item, "name", None)
         content = getattr(item, "content", None)
 
-        # Inventory Tool의 JSON 응답이 정상적인 성공 형식인지 검증
-        if name in INVENTORY:
+        # MCP Tool의 JSON 응답이 정상적인 성공 형식인지 검증
+        if name in MCP_TOOLS:
             try:
                 payload = json.loads(content)
             except (TypeError, ValueError):
                 continue
 
-            if isinstance(payload, dict) and payload.get("ok") is True and payload.get("toolName") == name:
+            if (
+                isinstance(payload, dict)
+                and payload.get("ok") is True
+                and payload.get("toolName") == name
+            ):
                 names.add(name)
 
         elif name == "search_facility_manuals" and isinstance(content, str):

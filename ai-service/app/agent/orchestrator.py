@@ -1,3 +1,5 @@
+"""사용자 요청 분류, Agent 실행 경로 결정, Tool 실행 및 최종 답변 생성을 관리"""
+
 import asyncio
 import logging
 
@@ -29,9 +31,10 @@ async def run_agent(
     user: VerifiedUserContext,
     history: list[ChatTurn] | None = None,
     *,
-    extra_tools: list | None = None,
+    tools: list | None = None,
     on_event=None,
 ) -> str:
+    """사용자 요청과 접근 범위를 기반으로 Agent를 실행하고 조회 근거를 검증하여 최종 답변을 반환"""
     settings = get_settings()
 
     # MCP(Model Context Protocol) : AI 애플리케이션이 외부 데이터와 기능을 표준화된 방법으로 사용할 수 있도록 하는 프로토콜
@@ -51,6 +54,7 @@ async def run_agent(
 
     # AsyncExitStack : Python 표준 라이브러리의 비동기 Context Manager 관리 도구
     try:
+        # Agent 전체 실행 시간 제한
         async with asyncio.timeout(settings.agent_timeout_seconds):
 
             # 2. LangChain Agent 생성
@@ -58,12 +62,15 @@ async def run_agent(
             # LangChain : LLM과 도구를 연결하는 기술
             # model : Agent가 사용할 LLM
             # tools : Agent가 호출할 수 있는 도구 목록
+
+            # Agent에서 사용할 LLM 초기화
             model = get_llm()
 
+            # Model 호출 횟수 및 입력 Token Budget 설정
             model_limit = settings.agent_model_call_limit
             input_budget = settings.agent_input_token_budget
 
-            # 사용자 요청의 업무 범위 판별
+            # Model 호출 횟수 및 입력 Token Budget 설정
             decision = await classify_request_scope(
                 model=model,
                 message=message,
@@ -72,6 +79,7 @@ async def run_agent(
                 input_budget=input_budget,
             )
 
+            # 요청 분류에 사용한 Model 호출 횟수 차감
             model_limit -= 1
 
             logger.info(
@@ -80,7 +88,7 @@ async def run_agent(
                 decision.required_evidence,
             )
 
-            # Agent 실행이 필요 없는 요청
+            # Agent 실행이 필요 없는 요청에 대해 고정 답변 반환
             if decision.route == "OUT_OF_SCOPE":
                 return OUT_OF_SCOPE_MESSAGE
 
@@ -90,36 +98,37 @@ async def run_agent(
             if decision.route == "MUTATION_ONLY":
                 return READ_ONLY_MESSAGE
 
-            # 역할별 Tool 구성
+            # 사용자 Role에 따라 호출 가능한 Tool 구성
             if user.role in ("ADMIN", "TECHNICIAN"):
-                agent_tools = list(extra_tools or [])
+                agent_tools = list(tools or [])
             else:
                 agent_tools = []
 
+            # 중복 등록된 Tool 이름 검증
             names = [tool.name for tool in agent_tools]
 
             if len(names) != len(set(names)):
-                raise RuntimeError(
-                    "Duplicate Agent Tool names"
-                )
+                raise RuntimeError("Duplicate Agent Tool names")
 
-            # 실제 제공된 기능만 고정 답변으로 안내
+            # 실제 사용 가능한 Tool을 기반으로 AI 지원 기능 안내
             if decision.route == "IDENTITY":
                 return build_identity_answer(set(names))
 
+            # 남은 Model 호출 횟수 검증
             if model_limit < 1:
                 raise HTTPException(
                     status_code=503,
                     detail="AI 모델 호출 제한을 초과했습니다.",
                 )
 
-            # 조회가 필요 없는 업무 질문에는 Tool을 제공하지 않음
+            # 업무 데이터 조회가 필요 없는 요청에는 Tool 제공 제한
             if decision.route == "DIRECT_ANSWER":
                 agent_tools = []
 
+            # 분류된 조회 근거를 필수 Tool Group으로 변환
             required = required_tool_groups(decision)
 
-            # 필요한 조회 기능을 사용할 수 없는 경우
+            # 분류된 조회 근거를 필수 Tool Group으로 변환
             available_names = {
                 tool.name
                 for tool in agent_tools
@@ -131,7 +140,7 @@ async def run_agent(
             ):
                 return "현재 계정 또는 서비스에서는 요청하신 업무 정보를 조회할 수 없습니다."
 
-            # Collection summaries use one deterministic, bounded read, not LLM fan-out.
+            # 전체 문서 요약은 LLM의 반복적인 Tool 호출 대신 제한된 범위의 문서 조회 Tool을 직접 실행하여 처리
             summary_data = None
             if frozenset({"summarize_facility_documents"}) in required:
 
@@ -142,17 +151,25 @@ async def run_agent(
                 if on_event is not None:
                     await on_event("status", {"stage": "tool_running", "tool": summary_tool.name})
 
+                # 문서 요약에 필요한 발췌 데이터 조회
                 summary_data = await summary_tool.ainvoke({})
                 logger.info("[AI AGENT] Tool executed: summarize_facility_documents")
+
                 if on_event is not None:
                     await on_event("status", {"stage": "generating_answer"})
 
-                agent_tools = [t for t in agent_tools if t.name not in {
-                    "summarize_facility_documents",
-                    "list_facility_documents",
-                    "search_facility_manuals",
-                }]
+                # 이미 처리한 문서 요약과 관련된 중복 Tool 호출 방지
+                agent_tools = [
+                    t
+                    for t in agent_tools
+                    if t.name not in {
+                        "summarize_facility_documents",
+                        "list_facility_documents",
+                        "search_facility_manuals",
+                    }
+                ]
 
+                # 실행이 완료된 문서 요약 Tool Group 제외
                 required = [g for g in required if g != frozenset({"summarize_facility_documents"})]
 
             else:
@@ -198,8 +215,8 @@ async def run_agent(
                     + "; ".join(", ".join(sorted(group)) for group in required)
                 )
 
-            # A tool-capable model can still decide to call more tools. Reserve
-            # one model call for a separate, tool-free final answer.
+            # Tool 조회 단계와 최종 답변 생성 단계를 분리하는 경우
+            # 최종 답변 생성에 필요한 Model 호출 횟수 1회 확보
             separate_final = on_event is not None and bool(agent_tools) and model_limit >= 2
             answer_system = messages[0]["content"]
             if separate_final:
@@ -209,11 +226,13 @@ async def run_agent(
                     "Tool이 필요하지 않으면 바로 READY를 출력하세요."
                 )
 
+            # Model 및 Tool 호출 횟수를 제한하는 Middleware 생성
             execution = build_execution_middleware(
                 model_limit=model_limit - int(separate_final),
                 tool_limit=getattr(settings, 'agent_tool_call_limit', 10) - int(summary_data is not None),
             )
 
+            # 개인정보 보호, Token Budget 및 실행 제한이 적용된 Agent 생성
             agent = create_agent(
                 model=model,
                 tools=agent_tools,
@@ -226,34 +245,45 @@ async def run_agent(
             # 3. Agent 실행
             # ainvoke : Agent를 비동기적으로 실행하는 메서드
             # Agent는 모델 응답에 따라 필요한 Tool을 호출하고 다시 모델을 실행할 수 있음
+
+            # Agent의 최대 실행 단계 설정
             agent_config: RunnableConfig = {
                 "recursion_limit": settings.agent_recursion_limit,
             }
 
             try:
+                # Streaming을 사용하지 않는 일반 비동기 Agent 실행
                 if on_event is None:
                     result = await agent.ainvoke(
-                        {"messages": messages}, config=agent_config,
+                        {"messages": messages},
+                        config=agent_config,
                     )
 
                 else:
                     result = None
+
+                    # Agent 실행 상태와 메시지를 Streaming 방식으로 수신
                     async for mode, chunk in agent.astream(
                         {"messages": messages},
                         config=agent_config,
                         stream_mode=["messages", "values", "updates"],
                     ):
+                        # Agent의 최신 실행 상태 저장
                         if mode == "values":
                             result = chunk
 
+                        # Tool 조회가 필요 없는 답변의 Token을 실시간 전달
                         elif mode == "messages" and not agent_tools and not required:
                             token, metadata = chunk
+
                             if metadata.get("langgraph_node") == "model" and getattr(token, "type", None) == "AIMessageChunk":
                                 if token.text:
                                     await on_event("delta", {"text": token.text})
 
+                        # Tool 실행 과정 및 답변 생성 상태 전달
                         elif mode == "updates":
                             for update in chunk.values():
+
                                 if not isinstance(update, dict):
                                     continue
 
@@ -269,6 +299,7 @@ async def run_agent(
                     if result is None:
                         raise RuntimeError("Agent returned no state")
 
+            # Agent 실행 단계 제한 초과 처리
             except GraphRecursionError as exc:
                 logger.warning("[AI AGENT] step limit reached")
 
@@ -278,7 +309,7 @@ async def run_agent(
                 ) from exc
 
             # 실패한 Tool이 하나라도 있으면 전체 응답을 실패 처리하는 보수적인 정책
-            # Tool 실행 결과에서 오류 상태 검사
+            # Tool 실행 결과 메시지의 오류 상태 검증
             failed_tools = []
 
             for item in result["messages"]:
@@ -303,6 +334,7 @@ async def run_agent(
 
             # Agent 실행 과정에서 발생한 Tool 호출 기록
             for item in result["messages"]:
+
                 # AI가 Tool 호출을 요청한 기록
                 for call in getattr(item, "tool_calls", None) or []:
                     logger.info(
@@ -317,6 +349,7 @@ async def run_agent(
                         getattr(item, "name", "unknown"),
                     )
 
+            # 정상적으로 실행된 Tool을 수집하고 필수 조회 근거 충족 여부 검증
             completed = successful_tools(result["messages"]) if required else set()
             if required and any(not (group & completed) for group in required):
                 logger.warning(
@@ -328,6 +361,7 @@ async def run_agent(
 
                 return "이번 요청에서 필요한 최신 업무 정보를 확인하지 못했습니다. 조회 대상이나 조건을 확인해 다시 요청해 주세요. 이전 조회 결과를 현재 정보로 제공하지 않습니다."
 
+            # 검증된 Tool 실행 결과를 기반으로 별도의 최종 답변 Streaming 수행
             if separate_final and not execution.batch_skipped:
                 await on_event("status", {"stage": "generating_answer"})
                 return await stream_final_answer(
@@ -341,8 +375,10 @@ async def run_agent(
 
             return result["messages"][-1].text
 
+    # Agent 전체 실행 시간 초과 처리
     except TimeoutError as exc:
         logger.warning("[AI AGENT] Request timed out")
+
         raise HTTPException(
             status_code=504,
             detail="AI 응답 시간이 초과되었습니다.",
@@ -355,7 +391,9 @@ def build_agent_messages(
     # | : Union을 표현하는 문법
     history: list[ChatTurn] | None = None,
 ) -> list[dict[str, str]]:
+    """이전 대화 이력과 현재 사용자 질문을 Agent의 Message 형식으로 변환"""
 
+    # 이전 대화 이력을 Agent의 Message 목록으로 변환
     messages = [
         # 리스트 컴프리헨션 : 반복문을 이용해 새 리스트를 만드는 간결한 문법
         {
@@ -369,6 +407,7 @@ def build_agent_messages(
         for turn in (history or [])
     ]
 
+    # 현재 사용자 질문을 Message 목록에 추가
     messages.append(
         {
             "role": "user",
@@ -382,10 +421,12 @@ def build_agent_messages(
 def build_identity_answer(
     available_tool_names: set[str],
 ) -> str:
-    """현재 제공된 Tool을 기준으로 AI 지원 기능을 안내"""
+    """현재 사용 가능한 Tool을 기반으로 AI의 정체성 및 지원 기능에 대한 고정 답변 생성"""
 
+    # 현재 사용자에게 제공할 업무 지원 기능 목록
     capabilities = []
 
+    # RAG 문서 검색 및 요약 기능 확인
     if "search_facility_manuals" in available_tool_names:
         capabilities.append(
             "설비 매뉴얼 및 PDF 내용 검색"
@@ -401,6 +442,7 @@ def build_identity_answer(
             "등록 문서별 발췌 내용 요약"
         )
 
+    # Inventory 조회 기능 확인
     if "search_parts" in available_tool_names:
         capabilities.append(
             "부품 정보 및 현재 재고 조회"
@@ -416,11 +458,24 @@ def build_identity_answer(
             "안전재고 미만 부품 조회"
         )
 
+    # Asset 조회 기능 확인
+    if "search_assets" in available_tool_names:
+        capabilities.append(
+            "설비명, 설비 코드 및 카테고리 검색"
+        )
+
+    if "get_asset_info" in available_tool_names:
+        capabilities.append(
+            "개별 설비의 등록 정보 및 활성 상태 조회"
+        )
+
+    # AI 정체성 및 조회 전용 역할 안내
     answer = (
         "저는 FixOps AI Assistant예요! "
         "시설 관리 업무를 지원하는 조회 전용 도우미입니다."
     )
 
+    # 실제 제공되는 업무 지원 기능을 답변에 추가
     if capabilities:
         answer += "\n\n현재 지원 가능한 기능은 다음과 같아요.\n\n"
 
@@ -448,7 +503,7 @@ def build_system_message(
     user: VerifiedUserContext,
     available_tool_names: set[str],
 ) -> dict[str, str]:
-    """역할과 실제 제공된 Tool을 기준으로 시스템 지침 생성"""
+    """사용자의 Role과 실제 제공된 Tool을 기반으로 Agent의 System Message를 구성"""
 
     instructions = [
         # AI 정체성 및 업무 범위
@@ -513,6 +568,7 @@ def build_system_message(
         "단순한 질문에는 불필요하게 표를 사용하지 마세요.",
     ]
 
+    # Inventory 조회 결과의 신뢰성 및 출처 처리 정책
     instructions.extend([
         "PDF 본문에서 확인한 점검 지침과 Inventory에서 조회한 실제 재고를 별도 항목으로 구분하세요.",
         "Inventory 조회의 출처는 Inventory 서비스이며 PDF 페이지를 재고 출처로 표시하지 마세요.",
@@ -524,11 +580,21 @@ def build_system_message(
     ])
     instructions.append("현재 재고는 이번 요청의 성공한 Inventory Tool 결과로만 답하세요. 조회할 수 없거나 오류가 반환되면 그 사실을 알리고 수량을 추측하지 마세요.")
 
+    # 현재 Asset 정보는 이번 요청에서 성공한 Tool 조회 결과만 사용
+    instructions.append(
+        "현재 설비 정보는 이번 요청에서 성공한 "
+        "Asset Tool의 조회 결과로만 답하세요. "
+        "과거 대화의 설비 정보를 현재 정보로 단정하지 마세요. "
+        "조회하지 못한 설비 정보는 추측하지 마세요."
+    )
+
+    # 사용자 Role 및 제공된 Tool에 따른 업무별 실행 지침 구성
     if user.role in ("ADMIN", "TECHNICIAN"):
 
         if "search_facility_manuals" in available_tool_names:
             instructions.append("PDF 내용 검색에는 search_facility_manuals를 사용하세요.")
 
+        # Asset 검색 Tool 사용 조건 및 결과 해석 정책
         if "search_parts" in available_tool_names:
             instructions.append(
                 "부품명이나 SKU 검색에는 search_parts를 사용하세요. "
@@ -544,10 +610,56 @@ def build_system_message(
                 "안전재고 등 추가 정보가 필요한 경우에만 get_part_stock을 사용하세요."
             )
 
+        # 개별 Asset 상세 정보 조회 정책
         if "get_part_stock" in available_tool_names:
             instructions.append("부품 ID가 있으면 get_part_stock으로 실제 재고를 확인하세요.")
         if "get_low_stock_parts" in available_tool_names:
             instructions.append("안전재고 미만 품목은 get_low_stock_parts로 확인하세요.")
+
+        if "search_assets" in available_tool_names:
+            instructions.append(
+                "설비명, 설비 코드 또는 카테고리를 기준으로 "
+                "등록된 설비를 찾을 때는 search_assets를 사용하세요. "
+                "검색어는 사용자의 요청에 근거하여 지정하세요. "
+                "검색어 없이 전체 설비 목록을 조회할 수 있다고 "
+                "설명하지 마세요. "
+                "검색 결과가 여러 개라면 임의로 하나를 선택하지 마세요. "
+                "truncated가 true이면 일부 결과 또는 "
+                "일부 문자열이 제한되었음을 안내하세요. "
+                "count를 전체 등록 설비 수로 표현하지 마세요."
+            )
+
+        if "get_asset_info" in available_tool_names:
+            instructions.append(
+                "설비 ID가 확인된 경우 get_asset_info를 사용하세요. "
+                "설비 ID와 설비 코드를 구분하고 "
+                "확인되지 않은 설비 ID를 임의로 생성하지 마세요."
+            )
+
+        # Asset 상태, 식별자, 조회 시각 및 접근 범위 해석 정책
+        if (
+            "search_assets" in available_tool_names
+            or "get_asset_info" in available_tool_names
+        ):
+            instructions.extend([
+                "Asset의 ACTIVE 및 INACTIVE는 "
+                "설비의 관리상 활성 및 비활성 상태입니다.",
+
+                "ACTIVE를 정상 가동 중이라는 의미로 해석하거나 "
+                "INACTIVE를 설비 고장이라는 의미로 해석하지 마세요.",
+
+                "locationId와 categoryId는 식별자입니다. "
+                "반환되지 않은 위치 이름을 추측하지 마세요.",
+
+                "Asset 조회의 출처는 Asset 서비스입니다. "
+                "조회 시각은 checkedAt을 기준으로 안내하세요.",
+
+                "설비 등록 정보와 Inventory 재고 정보, "
+                "PDF에서 확인한 점검 지침을 구분해서 답변하세요.",
+
+                "현재 선택된 조직·단지 이외의 범위를 "
+                "Tool 인자로 변경하려고 하지 마세요.",
+            ])
 
         # 역할별 접근 가능한 문서 목록 조회
         if (

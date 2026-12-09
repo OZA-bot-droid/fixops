@@ -25,7 +25,7 @@ class McpSource(BaseModel):
 
     # 조회 대상 Resource ID
     # part:list 또는 part:양의 정수 형식만 허용
-    resource_id: str = Field(pattern=r"^part:(list|[1-9][0-9]*)$", max_length=100)
+    resource_id: str = Field(pattern=r"^(part|asset):(list|[1-9][0-9]*)$", max_length=100)
 
     # Timezone 정보가 포함된 업무 데이터 조회 시각
     checked_at: AwareDatetime
@@ -45,8 +45,9 @@ class McpSource(BaseModel):
     # @model_validator : 여러 필드 사이의 관계를 검증
     @model_validator(mode="after")
     def validate_source(self) -> "McpSource":
-        """Service, Resource, Tool 및 공개 범위의 정합성을 검증"""
+        """필드 검증 이후 Service, Resource ID, Tool 및 공개 범위의 정합성을 검증"""
 
+        # Inventory Source는 부품 관련 Tool과 조직 단위 공개 범위만 허용
         if self.source_service == "inventory":
             if (
                 self.tool_name not in (
@@ -59,6 +60,7 @@ class McpSource(BaseModel):
             ):
                 raise ValueError("Invalid inventory source")
 
+        # Asset Source는 설비 관련 Tool과 Resource ID만 허용
         elif self.source_service == "asset":
             if (
                 self.tool_name not in (
@@ -68,5 +70,18 @@ class McpSource(BaseModel):
                 or not self.resource_id.startswith("asset:")
             ):
                 raise ValueError("Invalid asset source")
+
+        # 목록 조회 Tool은 목록 Resource ID만 허용
+        if self.tool_name in (
+            "search_parts",
+            "get_low_stock_parts",
+            "search_assets",
+        ):
+            if not self.resource_id.endswith(":list"):
+                raise ValueError("Invalid list resource")
+
+        # 단건 조회 Tool은 개별 Resource ID만 허용
+        elif self.resource_id.endswith(":list"):
+            raise ValueError("Invalid detail resource")
 
         return self

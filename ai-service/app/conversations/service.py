@@ -1,4 +1,4 @@
-"""대화 조회, Agent 실행, 메시지 저장을 조율한다."""
+"""대화 이력 조회, 접근 권한 및 멱등성 검증, Agent 실행과 메시지 저장을 관리"""
 
 import asyncio
 import logging
@@ -9,9 +9,10 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
-from app.api.dependencies.authorization import authorize_document_access
+from app.agent.tools.asset_tools import create_asset_tools
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
+from app.api.dependencies.authorization import authorize_document_access
 from app.conversations.access import (
     filter_history_messages,
     inherited_access_dependencies,
@@ -49,18 +50,25 @@ logger = logging.getLogger(__name__)
 
 
 async def _claim_request_safely(**kwargs):
+    """멱등성 요청을 선점하고 실행 취소 시 선점된 요청을 안전하게 해제"""
+
+    # 동기 DB 작업을 Thread Pool에서 실행
     claim_task = asyncio.create_task(
         run_in_threadpool(claim_request, **kwargs)
     )
 
     try:
+        # 호출한 Coroutine이 취소되더라도 요청 선점 작업은 유지
         return await asyncio.shield(claim_task)
 
     except asyncio.CancelledError:
+        # 실행 취소 이후에도 요청 선점 해제 작업을 수행
         with anyio.CancelScope(shield=True):
+
             try:
                 owner_token, _ = await asyncio.shield(claim_task)
 
+                # 요청 선점에 성공한 경우 해당 실행이 소유한 요청만 해제
                 if owner_token is not None:
                     await run_in_threadpool(
                         release_request,
@@ -72,25 +80,40 @@ async def _claim_request_safely(**kwargs):
                     )
 
             except Exception as log_error:
-                logger.error("Failed to clean up cancelled idempotency claim: error_type=%s", type(log_error).__name__)
+                logger.error(
+                    "Failed to clean up cancelled idempotency claim: error_type=%s",
+                    type(log_error).__name__
+                )
 
         raise
 
 
 async def _maintain_request_lease(**identity) -> None:
-    """Refresh a processing lease without holding a database connection."""
+    """DB 연결을 지속적으로 점유하지 않고 처리 중인 멱등성 요청의 Lease를 갱신"""
+
     while True:
+        # 60초 간격으로 Lease 갱신
         await asyncio.sleep(60)
+
         try:
+            # 요청 소유권을 잃은 경우 Lease 갱신 종료
             if not await run_in_threadpool(renew_request, **identity):
                 return
+
         except Exception as log_error:
-            logger.error("Failed to renew idempotency lease: error_type=%s", type(log_error).__name__)
-            # Retry on the next interval; final persistence still checks ownership.
+            logger.error(
+                "Failed to renew idempotency lease: error_type=%s",
+                type(log_error).__name__
+            )
+
+            # 다음 주기에 다시 갱신을 시도하며 최종 저장 시에도 요청 소유권을 검증
 
 
 async def _stop_lease_task(task: asyncio.Task) -> None:
+    """Lease 갱신 Task를 취소하고 종료가 완료될 때까지 대기"""
     task.cancel()
+
+    # 외부 실행 취소의 영향을 받지 않도록 Task 종료 처리
     with anyio.CancelScope(shield=True):
         await asyncio.gather(task, return_exceptions=True)
 
@@ -103,9 +126,11 @@ def _load_conversation_context(
     organization_id: int,
     role: str,
 ) -> tuple[dict | None, list[dict]]:
-    """대화방 소유권과 이전 메시지를 조회한다."""
+    """대화방의 소유권을 확인하고 현재 ACL을 적용한 최근 대화 이력을 반환"""
 
     with connect_database() as connection:
+
+        # 사용자 및 조직 범위에 해당하는 대화방 조회
         conversation = repo.get_conversation(
             connection,
             conversation_id=conversation_id,
@@ -116,6 +141,7 @@ def _load_conversation_context(
         if conversation is None:
             return None, []
 
+        # 최근 메시지 최대 20개 조회
         messages = repo.get_recent_chat_messages(
             connection,
             conversation_id=conversation_id,
@@ -123,10 +149,10 @@ def _load_conversation_context(
             limit=20,
         )
 
-        # 과거 답변이 참조한 문서 ID 확인
+        # 이전 대화가 참조한 문서 및 접근 권한 의존성 ID 추출
         document_ids = referenced_document_ids(messages)
 
-        # 현재 회원의 문서 접근권한을 DB에서 확인
+        # 현재 사용자의 문서 접근 가능 범위 조회
         allowed_ids = get_allowed_document_ids(
             connection,
             document_ids=document_ids,
@@ -136,7 +162,7 @@ def _load_conversation_context(
             role=role,
         )
 
-        # 권한이 회수된 문서의 과거 대화 쌍 제거
+        # 현재 접근 권한을 충족하지 않는 대화 쌍 제외
         safe_messages = filter_history_messages(
             messages,
             allowed_ids,
@@ -146,33 +172,54 @@ def _load_conversation_context(
 
 
 def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
-    """Recheck source access immediately before releasing the first answer token."""
+    """첫 번째 답변 Token을 전달하기 전에 Source 접근 권한을 재검증하는 Callback 생성"""
+
     if on_event is None:
         return None
+
+    # 첫 번째 답변 Token의 접근 권한 검증 여부
     checked = False
 
     async def forward(name, data):
+        """첫 번째 delta Event의 Source 접근 권한을 검증하고 원본 Callback으로 전달"""
+
         nonlocal checked
+
         if name == "delta" and not checked:
             if sources:
+
+                # 현재 사용자의 업무 접근 권한 재검증
                 await authorize_document_access(
-                    user=user, complex_id=complex_id, access_token=access_token,
+                    user=user,
+                    complex_id=complex_id,
+                    access_token=access_token,
                 )
 
                 def verify_sources():
+                    """현재 ACL을 기준으로 답변 Source의 접근 가능 여부를 검증"""
+
                     candidate = {"role": "assistant", "sources": sources}
                     ids = referenced_document_ids([candidate])
+
                     with connect_database() as connection:
                         allowed = get_allowed_document_ids(
-                            connection, document_ids=ids, member_id=user.member_id,
-                            organization_id=user.organization_id, complex_id=complex_id,
+                            connection,
+                            document_ids=ids,
+                            member_id=user.member_id,
+                            organization_id=user.organization_id,
+                            complex_id=complex_id,
                             role=user.role,
                         )
+
                     return message_is_accessible(candidate, allowed)
 
+                # 접근 권한이 변경된 경우 답변 Streaming 중단
                 if not await run_in_threadpool(verify_sources):
                     raise HTTPException(403, "Answer source access changed")
+
             checked = True
+
+        # 검증된 Event를 기존 Streaming Callback으로 전달
         await on_event(name, data)
 
     return forward
@@ -191,7 +238,7 @@ def _save_conversation_messages(
     request_key: UUID,
     owner_token: UUID,
 ) -> tuple[dict, dict]:
-    """Agent 실행 결과를 하나의 트랜잭션으로 저장한다."""
+    """사용자 메시지, Agent 답변 및 멱등성 처리 결과를 하나의 Transaction에서 저장"""
 
     with connect_database() as connection:
         return repo.save_message_pair(
@@ -218,9 +265,9 @@ async def send_conversation_message(
     request_key: UUID,
     on_event=None,
 ) -> dict:
-    """멱등성 검증 후 AI를 실행하고 결과를 저장한다."""
+    """기존 대화의 접근 권한과 멱등성을 검증하고 Agent 실행 결과를 저장 및 반환"""
 
-    # 1. 대화방 소유권과 기존 대화 조회
+    # 1. 대화방 소유권 확인 및 ACL이 적용된 대화 이력 조회
     conversation, previous_messages = await run_in_threadpool(
         _load_conversation_context,
         conversation_id=conversation_id,
@@ -235,7 +282,7 @@ async def send_conversation_message(
             detail="Conversation not found",
         )
 
-    # 2. 요청 내용의 해시 계산
+    # 2. 멱등성 검증에 사용할 요청 Payload Hash 생성
     payload_hash = request_hash(
         operation="MESSAGE",
         conversation_id=conversation_id,
@@ -244,7 +291,7 @@ async def send_conversation_message(
         top_k=body.top_k,
     )
 
-    # 3. DB에서 멱등성 요청 선점
+    # 3. 동일 요청의 중복 실행을 방지하기 위한 요청 선점
     try:
         owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
@@ -267,9 +314,10 @@ async def send_conversation_message(
             detail="Request already processing",
         ) from exc
 
-    # 동일 요청이 이미 완료되었다면 LLM을 실행하지 않음
+    # 이미 완료된 요청은 Agent를 실행하지 않고 저장된 결과 재사용
     if previous_result is not None:
         def sanitize_cached():
+            """저장된 멱등성 응답에 현재 ACL을 적용하여 반환"""
             with connect_database() as connection:
                 return mask_cached_response(
                     previous_result,
@@ -288,28 +336,36 @@ async def send_conversation_message(
             detail="Invalid idempotency state",
         )
 
+    # Agent 실행 중 멱등성 요청의 Lease를 유지하는 Task 생성
     lease_task = asyncio.create_task(_maintain_request_lease(
-        member_id=user.member_id, organization_id=user.organization_id,
-        operation="MESSAGE", request_key=request_key, owner_token=owner_token,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        operation="MESSAGE",
+        request_key=request_key,
+        owner_token=owner_token,
     ))
+
     # 요청 선점 이후에는 실행 실패를 정리
     try:
-        # 4. 기존 대화 이력 구성
-        raw_history = build_conversation_history(
-            previous_messages
-        )
+        # 4. 기존 DB 메시지를 Agent 대화 이력으로 변환
+        raw_history = build_conversation_history(previous_messages)
 
         settings = get_settings()
 
+        # 최근 대화, 과거 대화 검색 및 요약을 위한 Token Budget 분배
         _, search_budget, reserved_summary = allocate_history_budget(
-            settings.agent_history_token_budget, conversation['next_message_seq'] > 21,
+            settings.agent_history_token_budget,
+            conversation['next_message_seq'] > 21,
         )
+
         summary_history = []
         summary_sources = []
         summarized_until = 0
         older_messages = []
         older_history = []
         before_sequence = conversation["next_message_seq"] - 20
+
+        # 과거 대화 조회 및 ACL 검증에 사용할 접근 범위 구성
         scope = dict(
             conversation_id=conversation_id,
             member_id=user.member_id,
@@ -318,6 +374,8 @@ async def send_conversation_message(
             role=user.role,
             before_sequence=before_sequence,
         )
+
+        # 저장된 증분 요약 조회 또는 갱신
         if reserved_summary > 0:
             try:
                 summary_history, summary_sources, summarized_until = await run_in_threadpool(
@@ -326,11 +384,14 @@ async def send_conversation_message(
                     token_budget=reserved_summary,
                     model_name=settings.openai_model,
                 )
+
             except Exception as exc:
                 logger.warning(
                     "Incremental summary unavailable: error_type=%s",
                     type(exc).__name__,
                 )
+
+        # 현재 질문과 관련된 과거 대화 검색
         if search_budget > 0:
             try:
                 older_messages = await run_in_threadpool(
@@ -339,11 +400,13 @@ async def send_conversation_message(
                     query=body.message,
                     after_sequence=0,
                 )
+
                 older_history = trim_history_by_tokens(
                     build_conversation_history(older_messages),
                     token_budget=search_budget,
                     model_name=settings.openai_model,
                 )
+
             except Exception as exc:
                 logger.warning(
                     "Older history unavailable: error_type=%s",
@@ -353,23 +416,30 @@ async def send_conversation_message(
                 older_history = []
 
         summary_messages = []
+
+        # 증분 요약을 사용할 수 없는 경우 발췌 요약으로 대체
         if reserved_summary > 0 and not summary_history:
             try:
                 candidates = await run_in_threadpool(_load_summary_history, **scope)
+
+                # 검색 이력과 요약 대상 메시지의 중복 방지를 위한 Sequence 수집
                 selected_sequences = {
                     item["sequence_number"]
                     for item in (older_messages[-len(older_history):] if older_history else [])
                 }
 
                 summary_messages = [
-                    item for item in candidates
+                    item
+                    for item in candidates
                     if item["sequence_number"] not in selected_sequences
                 ]
+
                 summary_history, summary_messages = build_older_summary_with_messages(
                     summary_messages,
                     token_budget=reserved_summary,
                     model_name=settings.openai_model,
                 )
+
             except Exception as exc:
                 logger.warning(
                     "Extractive summary unavailable: error_type=%s",
@@ -378,43 +448,62 @@ async def send_conversation_message(
                 summary_messages = []
                 summary_history = []
 
+        # 요약 및 검색 이력을 제외한 최근 대화의 Token Budget 계산
         recent_budget = settings.agent_history_token_budget - count_history_tokens(
             summary_history + older_history,
             model_name=settings.openai_model,
         )
+
         recent_history = trim_history_by_tokens(
             raw_history,
             token_budget=recent_budget,
             model_name=settings.openai_model,
         )
 
+        # 요약, 과거 검색 이력 및 최근 대화를 통합
         history = summary_history + older_history + recent_history
         logger.info(
             "[AI HISTORY] messages=%d recent_messages=%d/%d "
             "summary_tokens=%d search_tokens=%d recent_tokens=%d "
             "estimated_tokens=%d budget=%d summarized_until=%d",
-            len(history), len(recent_history), len(raw_history),
+
+            len(history),
+            len(recent_history),
+            len(raw_history),
+
             count_history_tokens(summary_history, model_name=settings.openai_model),
             count_history_tokens(older_history, model_name=settings.openai_model),
             count_history_tokens(recent_history, model_name=settings.openai_model),
             count_history_tokens(history, model_name=settings.openai_model),
+
             settings.agent_history_token_budget, summarized_until,
         )
 
-        # 5. RAG 도구 생성
-        # Conservatively inherit all ACL-validated history sources when
-        # generating a new answer, so later revocation remains enforceable.
+        # 5. 이전 대화의 Source 상속 및 Agent Tool 구성
+        # ACL 검증이 완료된 대화 이력의 접근 권한 의존성을 상속하여
+        # 이후 접근 권한이 회수되는 경우에도 재검증할 수 있도록 유지
         sources: list[dict] = list(summary_sources)
         for source in (
             selected_history_sources(previous_messages, recent_history)
             + selected_history_sources(older_messages, older_history)
-            + [source for item in (summary_messages if summary_history else [])
-               if item["role"] == "assistant" for source in item.get("sources", [])]
+            + [
+                source
+                for item in (
+                    summary_messages
+                    if summary_history
+                    else []
+                )
+                if item["role"] == "assistant"
+                for source in item.get("sources", [])
+            ]
         ):
             if source not in sources:
                 sources.append(source)
 
+        # 이전 대화 및 요약의 Source를 내부 접근 권한 의존성으로 변환
         sources = inherited_access_dependencies(sources)
+
+        # 사용자 접근 범위에 해당하는 RAG 문서 Tool 생성
         document_tools = create_document_tools(
             user=user,
             complex_id=conversation["complex_id"],
@@ -423,23 +512,42 @@ async def send_conversation_message(
             sources=sources,
         )
 
+        # 동시 메시지 저장 충돌을 검증하기 위한 다음 Sequence 보관
         expected_next_message_seq = (
             conversation["next_message_seq"]
         )
 
         # 6. Agent 실행
-        # 이 구간에서는 DB 연결을 점유하지 않는다.
+        # LLM 및 외부 Tool 호출 중에는 DB 연결을 점유하지 않음
         answer = await run_chat(
             body.message,
             user,
             history,
-            **({"on_event": _guard_stream_events(
-                on_event, sources=sources, user=user,
-                complex_id=conversation["complex_id"], access_token=access_token,
-            )} if on_event is not None else {}),
-            extra_tools=[
+            **(
+                {"on_event": _guard_stream_events(
+                    on_event,
+                    sources=sources,
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                )}
+                if on_event is not None
+                else {}
+            ),
+            tools=[
+                # RAG 문서 검색 및 조회 Tool
                 *document_tools,
+
+                # Inventory 부품 및 재고 조회 Tool
                 *create_inventory_tools(
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                    sources=sources,
+                ),
+
+                # Asset 설비 검색 및 상세 정보 조회 Tool
+                *create_asset_tools(
                     user=user,
                     complex_id=conversation["complex_id"],
                     access_token=access_token,
@@ -448,7 +556,7 @@ async def send_conversation_message(
             ],
         )
 
-        # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
+        # 7. 메시지 저장 및 멱등성 완료 처리를 하나의 Transaction에서 수행
         user_message, assistant_message = await run_in_threadpool(
             _save_conversation_messages,
             conversation_id=conversation_id,
@@ -462,11 +570,13 @@ async def send_conversation_message(
             owner_token=owner_token,
         )
 
-        response =  {
+        # 사용자 메시지 및 Agent 답변으로 응답 구성
+        response = {
             "user_message": user_message,
             "assistant_message": assistant_message,
         }
 
+        # 최종 응답 반환 직전 Source 접근 권한 재검증
         return await run_in_threadpool(
             _sanitize_response,
             response,
@@ -476,10 +586,13 @@ async def send_conversation_message(
             role=user.role,
         )
 
+    # Agent 실행 실패 또는 취소에 따른 요청 정리
     except (Exception, asyncio.CancelledError) as exc:
         # 실패한 실행이 소유한 미완료 요청만 정리
         try:
             with anyio.CancelScope(shield=True):
+
+                # 현재 실행이 소유한 미완료 멱등성 요청만 해제
                 await run_in_threadpool(
                     release_request,
                     member_id=user.member_id,
@@ -488,15 +601,21 @@ async def send_conversation_message(
                     request_key=request_key,
                     owner_token=owner_token,
                 )
-        except Exception as log_error:
-            logger.error("Failed to release idempotency request: error_type=%s", type(log_error).__name__)
 
+        except Exception as log_error:
+            logger.error(
+                "Failed to release idempotency request: error_type=%s",
+                type(log_error).__name__
+            )
+
+        # 실행 중 대화방이 삭제된 경우 처리
         if isinstance(exc, LookupError):
             raise HTTPException(
                 status_code=404,
                 detail="Conversation not found",
             ) from exc
 
+        # 실행 중 대화 상태가 변경된 경우 충돌 처리
         if isinstance(exc, ConversationConflictError):
             raise HTTPException(
                 status_code=409,
@@ -505,6 +624,8 @@ async def send_conversation_message(
 
         # 기타 예외는 기존 전역 오류 처리기로 전달
         raise
+
+    # 요청 처리 완료 여부와 관계없이 Lease 갱신 Task 종료
     finally:
         await _stop_lease_task(lease_task)
 
@@ -517,8 +638,9 @@ async def start_conversation_message(
     request_key: UUID,
     on_event=None,
 ) -> dict:
-    """최초 메시지 실행 후 대화방과 결과를 함께 저장."""
+    """최초 메시지에 대한 멱등성을 검증하고 Agent 실행 후 신규 대화방과 메시지를 저장"""
 
+    # 신규 대화 생성 요청의 Payload Hash 계산
     payload_hash = request_hash(
         operation="START",
         conversation_id=None,
@@ -527,8 +649,8 @@ async def start_conversation_message(
         top_k=body.top_k,
     )
 
-    # 1. 최초 요청 선점
     try:
+        # 1. 신규 대화의 중복 생성을 방지하기 위한 요청 선점
         owner_token, previous_result = await _claim_request_safely(
             member_id=user.member_id,
             organization_id=user.organization_id,
@@ -537,19 +659,24 @@ async def start_conversation_message(
             payload_hash=payload_hash,
             conversation_id=None,
         )
+
     except IdempotencyKeyReuse as exc:
         raise HTTPException(
             status_code=409,
             detail="IDEMPOTENCY_KEY_REUSE",
         ) from exc
+
     except IdempotencyConflict as exc:
         raise HTTPException(
             status_code=409,
             detail="Request already processing",
         ) from exc
 
+    # 이미 완료된 신규 대화 생성 요청의 결과 재사용
     if previous_result is not None:
+
         def sanitize_cached():
+            """기존에 저장된 신규 대화 응답에 현재 ACL을 적용하여 반환"""
             with connect_database() as connection:
                 return mask_cached_response(
                     previous_result,
@@ -568,14 +695,20 @@ async def start_conversation_message(
             detail="Invalid idempotency state",
         )
 
+    # 신규 대화 생성 요청의 Lease 갱신 Task 생성
     lease_task = asyncio.create_task(_maintain_request_lease(
-        member_id=user.member_id, organization_id=user.organization_id,
-        operation="START", request_key=request_key, owner_token=owner_token,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        operation="START",
+        request_key=request_key,
+        owner_token=owner_token,
     ))
+
     try:
-        # 2. 신규 대화이므로 이전 이력 없음
+        # 2. 신규 대화이므로 빈 Source 목록으로 초기화
         sources: list[dict] = []
 
+        # 현재 사용자 및 단지 범위에 해당하는 RAG Tool 생성
         document_tools = create_document_tools(
             user=user,
             complex_id=body.complex_id,
@@ -584,18 +717,31 @@ async def start_conversation_message(
             sources=sources,
         )
 
-        # 3. Agent 실행
+        # 3. 이전 대화 이력 없이 Agent 실행
         answer = await run_chat(
             body.message,
             user,
             [],
-            **({"on_event": _guard_stream_events(
-                on_event, sources=sources, user=user,
-                complex_id=body.complex_id, access_token=access_token,
-            )} if on_event is not None else {}),
-            extra_tools=[
+            **(
+                {"on_event": _guard_stream_events(
+                    on_event,
+                    sources=sources,
+                    user=user,
+                    complex_id=body.complex_id,
+                    access_token=access_token,
+                )}
+                if on_event is not None
+                else {}
+            ),
+            tools=[
                 *document_tools,
                 *create_inventory_tools(
+                    user=user,
+                    complex_id=body.complex_id,
+                    access_token=access_token,
+                    sources=sources,
+                ),
+                *create_asset_tools(
                     user=user,
                     complex_id=body.complex_id,
                     access_token=access_token,
@@ -604,8 +750,9 @@ async def start_conversation_message(
             ],
         )
 
-        # 4. 짧은 DB 트랜잭션에서 최종 저장
+        # 4. 신규 대화방, 메시지 및 멱등성 처리 결과 저장
         def persist():
+            """신규 대화방과 메시지 및 멱등성 처리 결과를 하나의 Transaction에서 저장"""
             with connect_database() as connection:
                 return repo.save_started_conversation(
                     connection,
@@ -620,6 +767,8 @@ async def start_conversation_message(
                 )
 
         response =  await run_in_threadpool(persist)
+
+        # 응답 반환 직전 Source 접근 권한 재검증
         return await run_in_threadpool(
             _sanitize_response,
             response,
@@ -641,8 +790,12 @@ async def start_conversation_message(
                     request_key=request_key,
                     owner_token=owner_token,
                 )
+
         except Exception as log_error:
-            logger.error("Failed to release START request: error_type=%s", type(log_error).__name__)
+            logger.error(
+                "Failed to release START request: error_type=%s",
+                type(log_error).__name__
+            )
 
         if isinstance(exc, ConversationConflictError):
             raise HTTPException(
@@ -651,6 +804,8 @@ async def start_conversation_message(
             ) from exc
 
         raise
+
+    # Lease 갱신 Task 종료 및 자원 정리
     finally:
         await _stop_lease_task(lease_task)
 
@@ -663,7 +818,7 @@ def _sanitize_response(
     complex_id: int | None,
     role: str,
 ) -> dict:
-    """응답 반환 직전 현재 문서 ACL을 다시 적용한다."""
+    """최종 응답에 현재 ACL을 적용하고 접근할 수 없는 Source 관련 응답을 마스킹"""
     with connect_database() as connection:
         return mask_cached_response(
             response,
@@ -686,10 +841,16 @@ def _load_older_history(
     query: str,
     after_sequence: int = 0,
 ) -> list[dict]:
+    """현재 질문과 관련된 과거 대화 이력을 검색하고 ACL을 적용하여 반환"""
+
+    # 과거 대화 검색에 사용할 Keyword 추출
     terms = history_search_terms(query)
     if before_sequence <= 1 or not terms:
         return []
+
     with connect_database() as connection:
+
+        # 지정된 Sequence 범위에서 Keyword와 관련된 대화 검색
         messages = repo.search_older_chat_messages(
             connection,
             conversation_id=conversation_id,
@@ -699,6 +860,8 @@ def _load_older_history(
             terms=terms,
             after_sequence=after_sequence,
         )
+
+        # 검색된 대화가 참조한 문서의 현재 접근 권한 조회
         allowed = get_allowed_document_ids(
             connection,
             document_ids=referenced_document_ids(messages),
@@ -707,22 +870,42 @@ def _load_older_history(
             complex_id=complex_id,
             role=role,
         )
+
+        # 현재 ACL을 충족하는 대화 이력만 반환
         return filter_history_messages(messages, allowed)
 
 
 def _load_summary_history(
-    *, conversation_id: UUID, member_id: int, organization_id: int,
-    complex_id: int | None, role: str, before_sequence: int,
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    complex_id: int | None,
+    role: str,
+    before_sequence: int,
 ) -> list[dict]:
+    """발췌 요약에 사용할 과거 대화 이력을 조회하고 현재 ACL을 적용하여 반환"""
+
     with connect_database() as connection:
+
+        # 지정된 Sequence 이전의 요약 대상 메시지 조회
         messages = repo.get_older_summary_messages(
-            connection, conversation_id=conversation_id,
-            member_id=member_id, organization_id=organization_id,
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
             before_sequence=before_sequence,
         )
+
+        # 요약 대상 메시지가 참조한 문서의 현재 접근 권한 조회
         allowed = get_allowed_document_ids(
-            connection, document_ids=referenced_document_ids(messages),
-            member_id=member_id, organization_id=organization_id,
-            complex_id=complex_id, role=role,
+            connection,
+            document_ids=referenced_document_ids(messages),
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            role=role,
         )
+
+        # 접근 권한을 충족하는 메시지만 요약 대상으로 반환
         return filter_history_messages(messages, allowed)
