@@ -22,64 +22,6 @@ def mock_stub():
     return stub
 
 
-<<<<<<< HEAD
-@pytest.fixture
-def grpc_client(mock_stub):
-
-    return ScheduleGrpcClient(
-        mock_stub,
-        service_key=TEST_KEY,
-        timeout=2.0,
-    )
-
-
-@pytest.mark.asyncio
-async def test_get_available_slots_success(grpc_client, mock_stub,):
-    mock_stub.GetAvailableSlots.return_value = (
-        schedule_pb2.AvailabilityResponse(
-            work_order_id=3,
-            date="2026-12-08",
-            time_zone="Asia/Seoul",
-            duration_minutes=60,
-            slot_interval_minutes=30,
-
-            slots=[
-                schedule_pb2.AvailableSlot(
-                    slot_id="slot-001",
-                    start_at="2026-12-08T00:00:00Z",
-                    end_at="2026-12-08T01:00:00Z",
-                ),
-            ],
-
-            checked_at="2026-12-07T09:00:00Z",
-        )
-    )
-
-#     client = ScheduleGrpcClient(mock_stub)
-
-    result = await grpc_client.get_available_slots(
-        work_order_id=3,
-        target_date="2026-12-08",
-        bearer="Bearer test-token",
-        organization_id=1,
-        complex_id=3,
-    )
-
-
-    assert result.work_order_id == 3
-    assert len(result.slots) == 1
-    assert result.slots[0].slot_id == "slot-001"
-
-    mock_stub.GetAvailableSlots.assert_awaited_once()
-
-    args, kwargs = mock_stub.GetAvailableSlots.await_args
-
-    request = args[0]
-
-    assert request.work_order_id == 3
-    assert request.date == "2026-12-08"
-    assert kwargs["timeout"] == 2.0
-=======
 def test_generated_descriptor_matches_shared_contract():
     descriptor = descriptor_pb2.FileDescriptorProto.FromString(schedule_pb2.DESCRIPTOR.serialized_pb)
     request = next(m for m in descriptor.message_type if m.name == "AvailabilityRequest")
@@ -92,7 +34,6 @@ def test_generated_descriptor_matches_shared_contract():
         "duration_minutes":7,"slot_interval_minutes":8,"unavailable_reason":9}
     assert "technician_id" in response.reserved_name
     assert descriptor.options.java_package=="com.fixops.workorder.grpc.v1"
->>>>>>> feature/bigchange
 
     metadata = dict(kwargs["metadata"])
     assert metadata["authorization"] == "Bearer test-token"
@@ -103,9 +44,6 @@ def test_generated_descriptor_matches_shared_contract():
 
 
 @pytest.mark.asyncio
-<<<<<<< HEAD
-async def test_invalid_work_order_id(grpc_client, mock_stub, ):
-=======
 @pytest.mark.parametrize("complex_id",[34,None])
 async def test_get_available_slots_success(mock_stub,complex_id):
     context=DelegatedContext("test-token",12,complex_id)
@@ -120,7 +58,6 @@ async def test_get_available_slots_success(mock_stub,complex_id):
     if complex_id is not None:
         expected["x-complex-id"]="34"
     assert dict(kwargs["metadata"])==expected
->>>>>>> feature/bigchange
 
 
 @pytest.mark.asyncio
@@ -136,18 +73,7 @@ async def test_get_available_slots_success(mock_stub,complex_id):
 async def test_invalid_request_never_calls_rpc(mock_stub,changes):
     args=dict(work_order_id=100,target_date="2026-12-01",context=CONTEXT,service_key=KEY)|changes
     with pytest.raises(ValueError):
-<<<<<<< HEAD
-        await grpc_client.get_available_slots(
-            work_order_id=0,
-            target_date="2026-12-08",
-            bearer="Bearer test-token",
-            organization_id=1,
-            complex_id=3,
-        )
-
-=======
         await ScheduleGrpcClient(mock_stub).get_available_slots(**args)
->>>>>>> feature/bigchange
     mock_stub.GetAvailableSlots.assert_not_awaited()
 
 
@@ -166,79 +92,6 @@ async def test_invalid_request_never_calls_rpc(mock_stub,changes):
 
 
 @pytest.mark.asyncio
-<<<<<<< HEAD
-async def test_invalid_date(grpc_client, mock_stub):
-#     client = ScheduleGrpcClient(mock_stub)
-
-    with pytest.raises(ValueError):
-        await grpc_client.get_available_slots(
-            work_order_id=3,
-            target_date="2026-02-30",
-            bearer="Bearer test-token",
-            organization_id=1,
-            complex_id=3,
-        )
-
-
-    mock_stub.GetAvailableSlots.assert_not_awaited()
-
-
-# @pytest.mark.asyncio
-# async def test_invalid_duration(mock_stub):
-#     client = ScheduleGrpcClient(mock_stub)
-#
-#     with pytest.raises(ValueError):
-#         await client.get_available_slots(
-#             asset_id=100,
-#             target_date="2026-12-01",
-#             duration_minutes=0,
-#         )
-#
-#     mock_stub.GetAvailableSlots.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_invalid_bearer(grpc_client,mock_stub, ):
-
-    with pytest.raises(ValueError):
-
-        await grpc_client.get_available_slots(
-            work_order_id=3,
-            target_date="2026-12-08",
-            bearer="",
-            organization_id=1,
-            complex_id=3,
-        )
-
-    mock_stub.GetAvailableSlots.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_without_complex_id(grpc_client, mock_stub,):
-
-    await grpc_client.get_available_slots(
-        work_order_id=3,
-        target_date="2026-12-08",
-        bearer="Bearer test-token",
-        organization_id=2,
-        complex_id=None,
-    )
-
-    _, kwargs = mock_stub.GetAvailableSlots.await_args
-
-    metadata = dict(kwargs["metadata"])
-
-    assert "x-complex-id" not in metadata
-
-
-def test_invalid_service_key(mock_stub):
-
-    with pytest.raises(ValueError):
-        ScheduleGrpcClient(
-            mock_stub,
-            service_key="short",
-        )
-=======
 @pytest.mark.parametrize("changes",[{"work_order_id":101},{"date":"2026-12-02"}])
 async def test_response_scope_mismatch(mock_stub,changes):
     mock_stub.GetAvailableSlots.return_value=schedule_pb2.AvailabilityResponse(
@@ -287,4 +140,3 @@ def test_slots_independently_validated(variant):
     else:
         with pytest.raises(ValueError,match="Invalid schedule response"):
             validate_response(response,100,"2026-12-01")
->>>>>>> feature/bigchange

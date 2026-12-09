@@ -11,16 +11,12 @@ from app.core.mcp_result_adapter import to_mcp_result
 from app.services.schedule_grpc_executor import execute_grpc_tool
 
 from fixops.schedule.v1 import schedule_pb2
-<<<<<<< HEAD
-from app.clients.schedule_grpc_client import ScheduleGrpcClient
-=======
 from app.core.delegation import DelegatedContext
 
 CONTEXT = DelegatedContext("test-token", 12, 34)
 KEY = "g" * 48
 
 
->>>>>>> feature/bigchange
 
 @pytest.mark.asyncio
 async def test_mcp_grpc_success():
@@ -43,13 +39,9 @@ async def test_mcp_grpc_success():
                 end_at="2026-12-09T02:00:00Z",
             ),
         ],
-<<<<<<< HEAD
-        checked_at="2026-12-08T08:00:00Z",
-=======
         checked_at="2026-11-22T08:00:00Z",
         work_order_id=100, date="2026-12-01", time_zone="Asia/Seoul",
         duration_minutes=60, slot_interval_minutes=30,
->>>>>>> feature/bigchange
     )
 
     mock_grpc_client = AsyncMock(spec=ScheduleGrpcClient,)
@@ -61,18 +53,10 @@ async def test_mcp_grpc_success():
     async def get_test_slots() -> dict[str, Any]:
         result = await execute_grpc_tool(
             grpc_client=mock_grpc_client,
-<<<<<<< HEAD
-            work_order_id=3,
-            target_date="2026-12-09",
-            bearer="Bearer test-token",
-            organization_id=1,
-            complex_id=3,
-=======
             work_order_id=100,
             target_date="2026-12-01",
             context=CONTEXT,
             service_key=KEY,
->>>>>>> feature/bigchange
             trace_id="test-trace-001",
         )
 
@@ -102,18 +86,10 @@ async def test_mcp_grpc_success():
     assert data["data"]["slotIntervalMinutes"] == 30
 
     mock_grpc_client.get_available_slots.assert_awaited_once_with(
-<<<<<<< HEAD
-        work_order_id=3,
-        target_date="2026-12-09",
-        bearer="Bearer test-token",
-        organization_id=1,
-        complex_id=3,
-=======
         work_order_id=100,
         target_date="2026-12-01",
         context=CONTEXT,
         service_key=KEY,
->>>>>>> feature/bigchange
     )
 
 
@@ -135,20 +111,11 @@ async def test_mcp_grpc_empty_slots():
     async def get_test_slots() -> dict[str, Any]:
         result = await execute_grpc_tool(
             grpc_client=mock_grpc_client,
-<<<<<<< HEAD
-            work_order_id=3,
-            target_date="2026-12-09",
-            bearer="Bearer test-token",
-            organization_id=1,
-            complex_id=3,
-            trace_id="test-trace-003",
-=======
             work_order_id=100,
             target_date="2026-12-01",
             context=CONTEXT,
             service_key=KEY,
             trace_id="test-trace-002",
->>>>>>> feature/bigchange
         )
 
         return to_mcp_result(result)
@@ -217,18 +184,10 @@ async def test_mcp_grpc_failure(
     async def get_test_slots() -> dict[str, Any]:
         result = await execute_grpc_tool(
             grpc_client=mock_grpc_client,
-<<<<<<< HEAD
-            work_order_id=3,
-            target_date="2026-12-09",
-            bearer="Bearer test-token",
-            organization_id=1,
-            complex_id=3,
-=======
             work_order_id=100,
             target_date="2026-12-01",
             context=CONTEXT,
             service_key=KEY,
->>>>>>> feature/bigchange
             trace_id="test-trace-003",
         )
 
