@@ -65,7 +65,7 @@ export const listMembers = async (
     }),
   );
 
-export const listAdminInvitations=async(org,page,signal)=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20},signal}));
+export const listAdminInvitations=async(org,page,signal,view="current")=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20,view},signal}));
 export const issueAdminInvitation=async(org,email,complexIds)=>unwrap(await api.post(`/organizations/${org}/invitations`,{email,role:"ADMIN",complexIds}));
 export const revokeAdminInvitation=async(org,id)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/revoke`));
 export const adminCatalog=async(org,signal)=>unwrap(await api.get(`/organizations/${org}/admin-permission-catalog`,{signal}));

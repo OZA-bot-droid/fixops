@@ -77,9 +77,9 @@ public class MembershipController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.accept(caller,req.token())));
     }
     @GetMapping("/organizations/{id}/admin-invitations")
-    public ResponseEntity<Map<String,Object>> adminInvitations(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+    public ResponseEntity<Map<String,Object>> adminInvitations(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="all") String view,JwtAuthenticationToken token){
         page(page,size);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.adminInvitations(id,actor(token),page,size)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok("all".equals(view)?service.adminInvitations(id,actor(token),page,size):service.adminInvitations(id,actor(token),page,size,view)));
     }
     @PatchMapping("/organizations/{id}/admin-invitations/{invitation}/revoke")
     public ResponseEntity<Map<String,Object>> revokeAdminInvitation(@PathVariable long id,@PathVariable long invitation,JwtAuthenticationToken token){
