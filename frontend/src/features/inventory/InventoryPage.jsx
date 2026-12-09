@@ -30,7 +30,7 @@ const TABS = {
     { key: "usage", label: "작업별 부품 사용", element: UsageByWorkOrderTab },
     { key: "history", label: "재고 변동 이력", element: StockHistoryTab },
     { key: "requests", label: "부품 요청 관리", element: PartRequestAdminTab },
-    { key: "request", label: "부품 요청 등록", element: PartRequestTab },
+    // "부품 요청 등록" 탭은 뺐다 (2026-12-09): 관리자는 요청을 받아 처리하고, 필요한 부품은 바로 입고한다
   ],
   TECHNICIAN: [
     { key: "use", label: "부품 사용", element: PartUseTab },
