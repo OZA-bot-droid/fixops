@@ -50,12 +50,23 @@ def build_conversation_history(
                     f"페이지: {source['page_number']}"
                 )
 
-            # 최근 Inventory 조회 Source를 최대 5개까지 추가
+            # 최근 MCP 업무 조회 Source를 최대 5개까지 추가
             for source in mcp_sources[-5:]:
-                references.append(f"Inventory 과거 조회: {source['resource_id']}, {source['tool_name']}, {source['checked_at']}")
+                service_name = (
+                    "Asset"
+                    if source["source_service"] == "asset"
+                    else "Inventory"
+                )
+
+                references.append(
+                    f"{service_name} 과거 조회: "
+                    f"{source['resource_id']}, "
+                    f"{source['tool_name']}, "
+                    f"{source['checked_at']}"
+                )
 
             reference_text = (
-                "\n\n[이전 응답에서 검색된 문서 출처]\n"
+                "\n\n[이전 응답의 참고 출처]\n"
                 + "\n".join(references)
             )
 
