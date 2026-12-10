@@ -22,6 +22,7 @@ import { OrderBookingState } from "../components/OrderBookingState";
 import { OrderPartUsageModal } from "../components/OrderPartUsageModal";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { usageCapabilities } from "../../inventory/inventoryPermissionPolicy.mjs";
+import { OrderCompleteModal } from "../components/OrderCompleteModal";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -129,7 +130,15 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       [
                         "방문 예약 상태",
-                        <OrderBookingState summary={w.bookingSummary} />,
+
+                        w.status === "IN_PROGRESS" &&
+                        w.bookingSummary?.state === "CONFIRMED" ? (
+                          <span className="font-medium text-emerald-600">
+                            작업 진행 중
+                          </span>
+                        ) : (
+                          <OrderBookingState summary={w.bookingSummary} />
+                        ),
                       ],
 
                       [
@@ -210,6 +219,17 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </Alert>
                 )}
 
+              {/* 작업 완료 시 방문 예약 자동 완료 안내 */}
+              {ctx.role === "TECHNICIAN" &&
+                sameId(w.assignedTo, ctx.actor) &&
+                w.status === "IN_PROGRESS" &&
+                w.bookingSummary?.state === "CONFIRMED" && (
+                  <Alert>
+                    작업 완료 시 현재 방문 예약도 자동으로 완료 처리됩니다. 예약
+                    목록에서 별도로 방문 완료를 처리할 필요가 없습니다.
+                  </Alert>
+                )}
+
               <div className="flex flex-wrap justify-end gap-2">
                 {isAdmin &&
                   can("WORKORDER_ASSIGN") &&
@@ -276,11 +296,18 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </Button>
                 )}
 
-                {!isAdmin && w.status === "IN_PROGRESS" && (
-                  <Button onClick={() => setAction("COMPLETED")}>
-                    작업 완료
-                  </Button>
-                )}
+                {ctx.role === "TECHNICIAN" &&
+                  sameId(w.assignedTo, ctx.actor) &&
+                  inScope(w, ctx.scope) &&
+                  w.status === "IN_PROGRESS" && (
+                    <Button
+                      type="button"
+                      disabled={q.loading || action != null}
+                      onClick={() => setAction("COMPLETED")}
+                    >
+                      작업 완료
+                    </Button>
+                  )}
 
                 {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
                 {isAdmin &&
@@ -317,9 +344,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 </Button>
               </div>
               {action &&
-                actionAllowed(action) &&
                 action !== "followUp" &&
-                action !== "partUsage" && (
+                action !== "partUsage" &&
+                action !== "COMPLETED" &&
+                actionAllowed(action) && (
                   <ActionModal
                     key={action}
                     title={
@@ -428,6 +456,47 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   }}
                 />
               )}
+
+              {/* 기술자 작업 완료 및 부품 반환 */}
+              {action === "COMPLETED" &&
+                actionAllowed(action) &&
+                ctx.role === "TECHNICIAN" &&
+                sameId(w.assignedTo, ctx.actor) &&
+                inScope(w, ctx.scope) &&
+                w.status === "IN_PROGRESS" && (
+                  <OrderCompleteModal
+                    key={
+                      `${w.organizationId}:` +
+                      `${w.complexId}:` +
+                      `${ctx.actor}:` +
+                      `${w.id}:complete`
+                    }
+                    workOrder={w}
+                    actor={ctx.actor}
+                    inventoryCaps={inventoryCaps}
+                    scope={{
+                      organizationId: inventoryScope.activeOrganizationId,
+
+                      complexId:
+                        inventoryScope.activeOrganizationKind === "BUILDING"
+                          ? inventoryScope.activeComplexId
+                          : null,
+                    }}
+                    onClose={() => {
+                      setAction(null);
+                      q.reload();
+                    }}
+                    onSuccess={() => {
+                      setAction(null);
+
+                      setNotice(
+                        "부품 사용 내역 확인 및 작업 완료 처리가 완료되었습니다.",
+                      );
+
+                      q.reload();
+                    }}
+                  />
+                )}
             </Card>
           )
         }

@@ -81,3 +81,103 @@ export async function registerWorkOrderPartUsage(scope, body, idempotencyKey) {
     ),
   );
 }
+
+/**
+ * 현재 작업지시의 부품 사용 내역 전체 조회.
+ *
+ * Inventory의 기존 사용 내역 API 사용.
+ * 반환 합계를 포함하여 반환 가능 수량을 계산한다.
+ */
+export async function listWorkOrderPartUsages(scope, workOrderId, signal) {
+  const id = Number(workOrderId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error("유효하지 않은 작업지시입니다.");
+  }
+
+  const items = [];
+  const size = 100;
+
+  let page = 0;
+  let totalPages = 1;
+
+  do {
+    const result = unwrap(
+      await api.get("/inventory/usages", {
+        params: {
+          ...scopeParams(scope),
+          workOrderId: id,
+          page,
+          size,
+        },
+        signal,
+      }),
+    );
+
+    const content = result.content ?? [];
+
+    items.push(...content);
+
+    totalPages = result.totalPages ?? 1;
+
+    page += 1;
+  } while (page < totalPages);
+
+  return items.map((usage) => {
+    const returned = usage.returnedQuantity ?? 0;
+
+    return {
+      usageId: usage.usageId,
+      workOrderId: usage.workOrderId,
+      partId: usage.partId,
+      sku: usage.sku,
+      partName: usage.partName,
+      quantity: Number(usage.quantity),
+      returnedQuantity: Number(usage.returnedQuantity ?? 0),
+      usedById: usage.usedBy,
+      occurredAt: usage.occurredAt,
+      returnable: Number(usage.quantity) - Number(usage.returnedQuantity ?? 0),
+    };
+  });
+}
+
+/**
+ * 미사용 부품 반환.
+ *
+ * 기존 Inventory 반환 처리 API를 사용한다.
+ */
+export async function returnWorkOrderPartUsage(scope, body, operationKey) {
+  if (!operationKey) {
+    throw new Error("멱등성 키가 필요합니다.");
+  }
+
+  const usageId = Number(body.usageId);
+  const quantity = Number(body.quantity);
+
+  if (!Number.isSafeInteger(usageId) || usageId <= 0) {
+    throw new Error("유효하지 않은 사용 기록입니다.");
+  }
+
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    throw new Error("반환 수량을 확인해 주세요.");
+  }
+
+  return unwrap(
+    await api.post(
+      "/inventory/returns",
+      {
+        usageId,
+        quantity,
+        reason: body.reason?.trim() || "작업 완료 전 미사용 부품 반환",
+        operationKey,
+      },
+      {
+        params: scopeParams(scope),
+
+        headers: {
+          "Idempotency-Key": operationKey,
+        },
+      },
+    ),
+  );
+}
