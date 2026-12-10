@@ -114,8 +114,9 @@ export default function PartRequestTab({ prefill }) {
             {error && <Alert tone="error">{error}</Alert>}
             <Field label="부품" as="select" searchable value={form.partId} onChange={pickPart} disabled={!caps.partRead}>
               <option value="">부품을 선택하세요</option>
-              {list.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
+              {/* 직접 입력은 맨 위 (2026-12-10): 부품이 많아도 스크롤 없이 바로 고를 수 있게 */}
               <option value={NEW_PART}>+ 목록에 없는 부품 (직접 입력)</option>
+              {list.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name} (재고 {p.quantity})</option>)}
             </Field>
             {form.partId === NEW_PART && <Field label="부품명" placeholder="예: 소방 펌프 씰 키트" value={form.newPartName} onChange={set("newPartName")} />}
             {selected && (
