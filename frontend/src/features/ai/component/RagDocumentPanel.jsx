@@ -193,11 +193,9 @@ export default function RagDocumentPanel({
     setUploading(true);
     setActionError("");
 
-    let result;
-
     // 1. PDF 업로드
     try {
-      result = await uploadRagDocument({
+      await uploadRagDocument({
         file,
         organizationId,
         complexId,
@@ -259,10 +257,6 @@ export default function RagDocumentPanel({
             : item,
         ),
       );
-
-      const visibilityLabel =
-        VISIBILITY_OPTIONS.find((option) => option.value === result.visibility)
-          ?.label ?? result.visibility;
 
     } catch (error) {
       setActionError(
