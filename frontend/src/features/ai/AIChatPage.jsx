@@ -624,6 +624,8 @@ function ScopedAIChatPage() {
         search_parts: "부품을 검색하고 있습니다...",
         get_part_stock: "재고 수량을 확인하고 있습니다...",
         get_low_stock_parts: "부족한 재고를 확인하고 있습니다...",
+        search_assets: "설비를 검색하고 있습니다...",
+        get_asset_info: "설비 상세 정보를 확인하고 있습니다...",
         search_facility_manuals: "관련 문서를 검색하고 있습니다...",
         list_facility_documents: "등록된 문서를 확인하고 있습니다...",
         get_available_slots: "방문 가능 시간 후보를 확인하고 있습니다...",
