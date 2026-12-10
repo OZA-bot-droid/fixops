@@ -1,6 +1,6 @@
 import { useToast } from "../../components/ui/ToastProvider";
 import { aiCapabilities } from "./aiPermissionPolicy.mjs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PageHeader } from "../../components/layout/AppLayout.jsx";
 import Icon from "../../components/ui/Icon.jsx";
@@ -52,6 +52,15 @@ function ScopedAIChatPage() {
     }
   }, [capabilities.documentRead]);
   const [conversations, setConversations] = useState([]);
+  const [conversationQuery, setConversationQuery] = useState("");
+  const normalizedQuery = conversationQuery.trim().normalize("NFC").toLocaleLowerCase("ko-KR");
+  // 서버에서 권한 검증을 마친 현재 조직·단지의 목록만 제목으로 검색한다.
+  const filteredConversations = useMemo(() => {
+    if (!normalizedQuery) return conversations;
+    return conversations.filter((conversation) =>
+      String(conversation.title ?? "").normalize("NFC").toLocaleLowerCase("ko-KR").includes(normalizedQuery),
+    );
+  }, [conversations, normalizedQuery]);
   const [activeId, setActiveId] = useState(null);
   const [historyMessages, setMessages] = useState([]);
   const [requests, setRequests] = useState({});
@@ -323,7 +332,13 @@ function ScopedAIChatPage() {
     updateListScroll();
 
     return () => observer.disconnect();
-  }, [conversations.length, chatAreaHeight, loadingHistory, mobileHistoryOpen]);
+  }, [filteredConversations.length, normalizedQuery, chatAreaHeight, loadingHistory, mobileHistoryOpen]);
+
+  function handleConversationQuery(value) {
+    setConversationQuery(value);
+    setConversationMenu(null);
+    if (conversationListRef.current) conversationListRef.current.scrollTop = 0;
+  }
 
   // 채팅방이 변경되면 새 채팅방의 끝을 보여준다.
   useEffect(() => {
@@ -448,6 +463,7 @@ function ScopedAIChatPage() {
     // 아직 DB에 저장된 대화방을 생성하지 않는다.
     // activeId === null 은 신규 대화 작성 상태를 뜻한다.
     if (!sendingRef.current) clearRequest("draft");
+    handleConversationQuery("");
     selectConversation(null);
     setMessages([]);
     setMessage("");
@@ -854,6 +870,43 @@ function ScopedAIChatPage() {
             id="ai-conversation-list"
             className={`${mobileHistoryOpen ? "flex" : "hidden"} h-[400px] min-h-0 flex-col lg:flex lg:h-auto lg:flex-1`}
           >
+            <div className="shrink-0 px-2 pt-3">
+              <div className="flex items-center gap-2 rounded-lg border border-fixops-border bg-white px-3 focus-within:border-fixops-primary forced-colors:focus-within:outline-2">
+                <Icon name="search" size={16} className="text-fixops-muted" />
+                <input
+                  type="text"
+                  aria-label="대화 제목 검색"
+                  data-fixops-input="custom"
+                  placeholder="대화 제목 검색"
+                  value={conversationQuery}
+                  maxLength={200}
+                  disabled={loadingHistory}
+                  onChange={(event) => handleConversationQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                      handleConversationQuery("");
+                    }
+                  }}
+                  className="h-10 min-w-0 flex-1 border-0 bg-transparent text-sm text-fixops-text !outline-none !ring-0 shadow-none placeholder:text-fixops-muted disabled:opacity-50"
+                />
+                {conversationQuery && (
+                  <button
+                    type="button"
+                    aria-label="대화 검색어 지우기"
+                    onClick={() => handleConversationQuery("")}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fixops-muted hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-fixops-primary"
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                )}
+              </div>
+              {!loadingHistory && normalizedQuery && (
+                <p role="status" className="mt-2 text-xs text-fixops-muted">
+                  검색 결과 {filteredConversations.length}건
+                </p>
+              )}
+            </div>
+
             <button
               type="button"
               aria-label="대화 목록 위로 이동"
@@ -883,8 +936,14 @@ function ScopedAIChatPage() {
                   </p>
                 )}
 
+                {!loadingHistory && conversations.length > 0 && filteredConversations.length === 0 && (
+                  <p className="text-sm text-fixops-muted">
+                    검색어와 일치하는 대화가 없습니다.
+                  </p>
+                )}
+
                 {!loadingHistory &&
-                  conversations.map((conversation) => (
+                  filteredConversations.map((conversation) => (
                     <div
                       key={conversation.id}
                       className={`flex items-center rounded-lg ${
