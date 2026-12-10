@@ -63,7 +63,7 @@ def require_verified_user(
     # the live occupancy period through all routes, streaming and repositories.
     if payload.get("account_type", "PERSONAL") != "PERSONAL" or payload.get("occupancy_version") is not None:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=403,
             detail="Household AI access is not enabled",
         )
 

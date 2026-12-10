@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from copy import deepcopy
 from fastapi.responses import StreamingResponse
 from app.conversations.streaming import stream_agent_response
 
@@ -625,9 +626,24 @@ async def start_conversation_stream(
     )
 
     dependencies = []
+    sources_confirmed = False
 
     def remember_sources(sources):
-        dependencies.extend(sources)
+        """답변에 사용된 접근 권한 의존성을 확정"""
+
+        nonlocal sources_confirmed
+
+        snapshot = deepcopy(sources)
+
+        # 최종 답변 생성 이후 새로운 Source가 추가되는 것을 방지
+        if sources_confirmed and dependencies != snapshot:
+            raise HTTPException(
+                status_code=403,
+                detail="Answer sources changed",
+            )
+
+        dependencies[:] = snapshot
+        sources_confirmed = True
 
     async def execute(on_event):
         return await start_conversation_message(
@@ -641,9 +657,20 @@ async def start_conversation_stream(
         await require_stream_document_access(user, body.complex_id, access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
+        stream_agent_response(
+            execute,
+            before_delivery=before_delivery,
+            buffer_events=True,
+            allow_verified_deltas=(
+                user.account_type == "PERSONAL"
+                and user.role in ("ADMIN", "TECHNICIAN")
+            ),
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -672,9 +699,24 @@ async def send_message_stream(
     )
 
     dependencies = []
+    sources_confirmed = False
 
     def remember_sources(sources):
-        dependencies.extend(sources)
+        """답변에 사용된 접근 권한 의존성을 확정"""
+
+        nonlocal sources_confirmed
+
+        snapshot = deepcopy(sources)
+
+        # 최종 답변 생성 이후 새로운 Source가 추가되는 것을 방지
+        if sources_confirmed and dependencies != snapshot:
+            raise HTTPException(
+                status_code=403,
+                detail="Answer sources changed",
+            )
+
+        dependencies[:] = snapshot
+        sources_confirmed = True
 
     async def execute(on_event):
         return await send_conversation_message(
@@ -689,7 +731,18 @@ async def send_message_stream(
         await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
+        stream_agent_response(
+            execute,
+            before_delivery=before_delivery,
+            buffer_events=True,
+            allow_verified_deltas=(
+                user.account_type == "PERSONAL"
+                and user.role in ("ADMIN", "TECHNICIAN")
+            ),
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )

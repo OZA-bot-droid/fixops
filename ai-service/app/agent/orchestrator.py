@@ -262,6 +262,10 @@ async def run_agent(
                 else:
                     result = None
 
+                    # 추가 업무 조회가 없는 경우 최종 답변 생성 단계 진입
+                    if not agent_tools and not required:
+                        await on_event("final_ready", {})
+
                     # Agent 실행 상태와 메시지를 Streaming 방식으로 수신
                     async for mode, chunk in agent.astream(
                         {"messages": messages},
@@ -363,7 +367,11 @@ async def run_agent(
 
             # 검증된 Tool 실행 결과를 기반으로 별도의 최종 답변 Streaming 수행
             if separate_final and not execution.batch_skipped:
-                await on_event("status", {"stage": "generating_answer"})
+
+                # 업무 조회 완료 후 Source 확정 및 접근 권한 검증
+                await on_event("final_ready", {})
+                await on_event("status", {"stage": "generating_answer",})
+
                 return await stream_final_answer(
                     model=model,
                     messages=result["messages"],

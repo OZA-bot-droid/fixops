@@ -5,6 +5,9 @@ import logging
 import anyio
 from uuid import UUID
 
+# 최종 답변에 사용된느 Source 목록을 별도로 복사하기 위해 사용
+# Tool에서 관리하던 원본 Source 목록이 변경되더라도 확정된 권한 의존성에 영향을 주지 않도록 하는 목적
+from copy import deepcopy
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -229,33 +232,79 @@ def _load_conversation_context(
         return conversation, safe_messages
 
 
-def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
-    """현재 채팅 및 Source 접근 권한을 검증하는 Streaming Callback 생성"""
+def _guard_stream_events(
+    on_event,
+    *,
+    sources,
+    user,
+    complex_id,
+    access_token,
+    on_document_sources=None,
+):
+    """최종 답변 생성 단계의 Source를 확정하고 접근 권한을 검증"""
 
     if on_event is None:
         return None
 
-    # 첫 번째 답변 Token의 접근 권한 검증 여부
-    checked = False
+    # 최종 답변 생성 시점에 확정된 접근 권한 의존성
+    confirmed_sources = None
 
     async def forward(name, data):
-        """첫 번째 delta Event의 접근 권한을 검증하고 원본 Callback으로 전달"""
+        nonlocal confirmed_sources
 
-        nonlocal checked
+        # 최종 답변 생성 단계에 진입하는 경우
+        if name == "final_ready":
 
-        if name == "delta" and not checked:
+            # 기존 직원 계정의 조회 범위에서만 실시간 답변 전달 허용
+            if (
+                user.account_type != "PERSONAL"
+                or user.role not in ("ADMIN", "TECHNICIAN")
+                or on_document_sources is None
+                or has_workorder_dependency(sources)
+            ):
+                return
+
+            # 최종 답변 생성 이후 Source 변경 방지
+            snapshot = deepcopy(sources)
+
+            # 현재 AI 채팅 접근 권한 검증
             await _recheck_chat_permission(
                 user,
                 complex_id,
                 access_token,
             )
 
-            if sources:
+            if snapshot:
+
+                # 문서 조회 권한 검증
                 await require_document_sources(
                     user,
                     complex_id,
                     access_token,
-                    sources,
+                    snapshot,
+                )
+
+                # Inventory 조회 권한 검증
+                await require_inventory_sources(
+                    user,
+                    complex_id,
+                    access_token,
+                    snapshot,
+                )
+
+                # Asset 조회 권한 검증
+                await require_asset_sources(
+                    user,
+                    complex_id,
+                    access_token,
+                    snapshot,
+                )
+
+                # 현재 문서 및 업무별 접근 권한 조회
+                document_role = await effective_document_role(
+                    user,
+                    complex_id,
+                    access_token,
                 )
 
                 inventory_allowed = await effective_inventory_access(
@@ -270,28 +319,17 @@ def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
                     access_token,
                 )
 
-                decision = await resolve_workorder_access(
-                    user,
-                    complex_id,
-                    access_token,
-                    sources,
-                )
-
-                document_role = await effective_document_role(
-                    user,
-                    complex_id,
-                    access_token,
-                )
-
                 def verify_sources():
-                    """현재 ACL을 기준으로 답변 Source의 접근 가능 여부를 검증"""
+                    """현재 ACL을 기준으로 Source 접근 가능 여부 검증"""
 
                     candidate = {
                         "role": "assistant",
-                        "sources": sources,
+                        "sources": snapshot,
                     }
 
-                    ids = referenced_document_ids([candidate])
+                    ids = referenced_document_ids(
+                        [candidate]
+                    )
 
                     with connect_database() as connection:
                         allowed = get_allowed_document_ids(
@@ -308,20 +346,50 @@ def _guard_stream_events(on_event, *, sources, user, complex_id, access_token):
                     return message_is_accessible(
                         candidate,
                         allowed,
-                        workorder_access=decision,
                     )
 
-                # 접근 권한이 변경된 경우 답변 Streaming 중단
                 if not await run_in_threadpool(verify_sources):
                     raise HTTPException(
-                        403,
-                        "Answer source access changed",
+                        status_code=403,
+                        detail="Answer source access changed",
                     )
 
-            checked = True
+            if sources != snapshot:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Answer sources changed",
+                )
 
-        # 검증된 Event를 기존 Streaming Callback으로 전달
-        await on_event(name, data)
+            confirmed_sources = snapshot
+
+            # API 계층에서 Chunk별 권한을 재검증할 수 있도록 전달
+            on_document_sources(
+                deepcopy(confirmed_sources)
+            )
+
+            await on_event("final_ready", {})
+            return
+
+        if name == "delta":
+
+            # 최종 답변 생성 이전의 원본 Token은 전달하지 않음
+            if confirmed_sources is None:
+                return
+
+            # 확정된 Source가 변경되었는지 검증
+            if sources != confirmed_sources:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Answer sources changed",
+                )
+
+            # API 계층의 권한 재검증 대상 Token으로 전달
+            await on_event("verified_delta", data)
+            return
+
+        # 업무 조회 및 답변 생성 상태 전달
+        if name == "status":
+            await on_event(name, data)
 
     return forward
 
@@ -835,6 +903,7 @@ async def send_conversation_message(
                     user=user,
                     complex_id=conversation["complex_id"],
                     access_token=access_token,
+                    on_document_sources=on_document_sources,
                 )}
                 if on_event is not None
                 else {}
@@ -1195,6 +1264,7 @@ async def start_conversation_message(
                     user=user,
                     complex_id=body.complex_id,
                     access_token=access_token,
+                    on_document_sources=on_document_sources,
                 )}
                 if on_event is not None
                 else {}
