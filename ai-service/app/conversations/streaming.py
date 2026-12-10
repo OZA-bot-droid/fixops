@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from time import monotonic
 from fastapi.encoders import jsonable_encoder
 from fastapi import HTTPException
+from psycopg_pool import PoolTimeout
 
 from app.schemas.success import build_success_response
 from app.core.exceptions import AIProviderUnavailableError
@@ -19,6 +20,13 @@ STREAM_CHUNK_INTERVAL = 0.15
 
 
 def classify_stream_error(exc: Exception) -> dict:
+
+    if isinstance(exc, PoolTimeout):
+        return {
+            "code": "DEPENDENCY_UNAVAILABLE",
+            "retryable": True,
+        }
+
     if isinstance(exc, AIProviderUnavailableError):
         return {
             "code": "AI_PROVIDER_UNAVAILABLE",
