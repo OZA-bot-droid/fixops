@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useToast } from "../../components/ui/ToastProvider";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, CustomSelect } from "../../components/ui";
 
 import {
@@ -63,7 +64,10 @@ export default function RagDocumentPanel({
   const [processingId, setProcessingId] = useState(null);       // 현재 처리 중인 문서 ID
   const [processingType, setProcessingType] = useState(null);   // 삭제와 재색인 작업 구분
 
-  const [message, setMessage] = useState("");
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+  useEffect(() => { toastMounted.current = true; return () => { toastMounted.current = false; }; }, []);
+  const success = text => { if (toastMounted.current) notify(text, { tone: "success" }); };
   const [listError, setListError] = useState("");
   const [actionError, setActionError] = useState("");
   const [visibility, setVisibility] = useState("RESTRICTED"); // PDF 공개 범위. 기본값은 제한 문서
@@ -93,7 +97,7 @@ export default function RagDocumentPanel({
     let cancelled = false;
 
     setDocuments([]);
-    setMessage("");
+
     setListError("");
     setActionError("");
 
@@ -167,7 +171,7 @@ export default function RagDocumentPanel({
 
       setUploading(true);
       setActionError("");
-      setMessage("");
+
 
       let result;
 
@@ -194,7 +198,7 @@ export default function RagDocumentPanel({
       }
 
       // 2. 업로드 성공 처리
-      setMessage(
+      success(
         `${result.filename} 등록 완료 ` +
         `(${result.page_count}페이지, ` +
         `${result.chunk_count}청크)`
@@ -230,7 +234,7 @@ export default function RagDocumentPanel({
   setProcessingId(document.document_id);
   setProcessingType("visibility");
   setActionError("");
-  setMessage("");
+
 
   try {
     const result = await updateRagDocumentVisibility({
@@ -248,7 +252,7 @@ export default function RagDocumentPanel({
       )
     );
 
-    setMessage(
+    success(
       `${document.filename}의 공개 범위를 ` +
       `${result.visibility}로 변경했습니다.`
     );
@@ -279,7 +283,7 @@ export default function RagDocumentPanel({
     setProcessingId(document.document_id);
     setProcessingType("delete");
     setActionError("");
-    setMessage("");
+
 
     try {
       await deleteRagDocument({
@@ -295,7 +299,7 @@ export default function RagDocumentPanel({
         )
       );
 
-      setMessage(
+      success(
         `${document.filename} 문서를 삭제했습니다.`
       );
     } catch (error) {
@@ -318,7 +322,7 @@ export default function RagDocumentPanel({
     setProcessingId(document.document_id);
     setProcessingType("reindex");
     setActionError("");
-    setMessage("");
+
 
     try {
       const result = await reindexRagDocument({
@@ -327,18 +331,20 @@ export default function RagDocumentPanel({
         complexId,
       });
 
-      setMessage(
+      success(
         `${document.filename} 재색인 완료 ` +
         `(${result.chunk_count}청크, ` +
         `${result.embedding_dimension}차원)`
       );
 
-      await refreshDocuments();
+      try { await refreshDocuments(); } catch (error) {
+        setListError("문서는 재색인되었지만 문서 목록 갱신에 실패했습니다.");
+      }
     } catch (error) {
       setActionError(
         getErrorMessage(
           error,
-          "문서 재색인 또는 목록 갱신에 실패했습니다.",
+          "문서 재색인에 실패했습니다.",
         )
       );
     } finally {
@@ -412,11 +418,6 @@ export default function RagDocumentPanel({
         </form>
       )}
 
-      {message && (
-        <p role="status" className="text-sm text-green-700">
-          {message}
-        </p>
-      )}
 
       {actionError && (
         <p role="alert" className="text-sm text-red-600">

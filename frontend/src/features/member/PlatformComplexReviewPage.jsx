@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
 import {
   pendingComplexes,
@@ -202,7 +203,7 @@ export default function PlatformComplexReviewPage() {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
   const [selected, setSelected] = useState(null);
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   useEffect(() => {
     const controller = new AbortController();
     setResult({ items: [], loading: true, error: "" });
@@ -223,11 +224,6 @@ export default function PlatformComplexReviewPage() {
         title="플랫폼 단지 관리권 심사"
         description="단지 정보, 관리권 및 동일 주소 후보를 검토합니다."
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
       <Card className="grid gap-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="font-bold">심사 대기 단지</h2>
@@ -258,7 +254,6 @@ export default function PlatformComplexReviewPage() {
             </div>
             <Button
               onClick={() => {
-                setNotice("");
                 setSelected(item);
               }}
             >
@@ -291,7 +286,7 @@ export default function PlatformComplexReviewPage() {
           onClose={() => setSelected(null)}
           onDone={() => {
             setSelected(null);
-            setNotice("심사 결과를 반영했습니다.");
+            notify("심사 결과를 반영했습니다.", { tone: "success" });
             setRevision((v) => v + 1);
           }}
         />

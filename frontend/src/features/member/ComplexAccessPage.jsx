@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { memberCapabilities, canEditComplex } from "./memberManagementPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -18,7 +19,7 @@ function AccessList({ orgId, complexId }) {
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const {notify}=useToast();
   const pending = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -61,7 +62,7 @@ function AccessList({ orgId, complexId }) {
       }
       if (!mounted.current) return;
       setSelected(null);
-      setNotice("단지 접근 권한을 변경했습니다.");
+      notify("단지 접근 권한을 변경했습니다.",{tone:"success"});
       setRevision((v) => v + 1);
     } catch (e) {
       if (mounted.current && getGeneration() === generation)
@@ -91,7 +92,6 @@ function AccessList({ orgId, complexId }) {
         주민의 세대 접근 권한은 주민 등록 절차에서 관리합니다. 권한 변경 대상
         회원은 다시 로그인해야 합니다.
       </Alert>
-      {notice && <Alert tone="success">{notice}</Alert>}
       {result.loading && <p role="status">권한 조회 중…</p>}
       {result.error && <Alert tone="error">{result.error}</Alert>}
       {!result.loading && !result.error && !result.items.length && (
@@ -125,7 +125,7 @@ function AccessList({ orgId, complexId }) {
               disabled={busy || !canEditComplex(caps,item)}
               onClick={() => {
                 setError("");
-                setNotice("");
+                
                 setSelected({ item, grant: !granted });
               }}
             >

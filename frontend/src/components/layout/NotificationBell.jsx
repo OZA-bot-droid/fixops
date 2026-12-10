@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Alert, Button, EmptyState, Modal } from "../ui";
+import { useToast } from "../ui/ToastProvider";
+import { reportCreatedToastKey } from "../ui/toastCorrelation.mjs";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
 import { waitForNotificationChange } from "../../api/notificationSignal";
-import { canShowNotifications, eventTitle, runNotificationLoop } from "../../api/notificationPolicy.mjs";
+import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts } from "../../api/notificationPolicy.mjs";
+import { claimNotificationToast, notificationToastScope, browserToastStorage } from "../../api/notificationToastTabs.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
 export default function NotificationBell(props){
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
-  return <ScopedBell key={JSON.stringify([user.id,user.accountType ?? "PERSONAL",user.occupancyVersion ?? null,user.householdScope?.locationId ?? null,organizationId,membershipId,role,kind,complexId])} organizationId={organizationId} complexId={complexId} role={role}/>;
+  const scope=notificationToastScope(props);
+  return <ScopedBell key={scope} toastScope={scope} organizationId={organizationId} complexId={complexId} role={role}/>;
 }
 function displayDate(value){
   if(value==null)return "—";
@@ -19,8 +23,11 @@ function displayDate(value){
   return Number.isNaN(date.getTime())?"—":date.toLocaleString("ko-KR");
 }
 const empty=()=>({items:[],nextCursor:null,loading:true,error:""});
-function ScopedBell({organizationId,complexId,role}){
+function ScopedBell({organizationId,complexId,role,toastScope}){
   const navigate=useNavigate();
+  const {notify}=useToast();
+  const notificationBaseline=useRef(null);
+  const lastCount=useRef(null), lastRenderedCount=useRef(null);
   const [open,setOpen]=useState(false), [count,setCount]=useState(null);
   const [connectionError,setConnectionError]=useState("");
   const [revision,setRevision]=useState(0),[retry,setRetry]=useState(0),[restart,setRestart]=useState(0);
@@ -33,12 +40,27 @@ function ScopedBell({organizationId,complexId,role}){
   useEffect(()=>{
     const controller=new AbortController(), generation=getGeneration();loopRequest.current=controller;
     runNotificationLoop({signal:controller.signal,current:()=>generation===getGeneration()&&getSnapshot().status==="authenticated",
-      readCount:signal=>notificationCount(organizationId,complexId,signal),wait:waitForNotificationChange,
-      onCount:value=>{setCount(value);setConnectionError("");setRevision(v=>v+1);},
+      readCount:async (signal,{reconcile})=>{
+        const count=await notificationCount(organizationId,complexId,signal);
+        // Reconcile on signals, count changes, and periodic fallback even if count stays unchanged.
+        if(!reconcile && notificationBaseline.current!==null && lastCount.current===count)return count;
+        const page=await notificationList(organizationId,complexId,signal);
+        if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
+        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
+        notificationBaseline.current=cursor;
+        lastCount.current=count;
+        const current=()=>!signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
+        for(const row of fresh){
+          const claimed=await claimNotificationToast({scope:toastScope,id:row.id,current,locks:globalThis.navigator?.locks,storage:browserToastStorage()});
+          if(claimed&&current())notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info",correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)});
+        }
+        return count;
+      },wait:waitForNotificationChange,
+      onCount:(value,{reconcile})=>{setCount(value);setConnectionError("");if(reconcile||lastRenderedCount.current!==value)setRevision(v=>v+1);lastRenderedCount.current=value;},
       onError:error=>{setCount(null);setConnectionError(explainError(error));}
     });
     return ()=>controller.abort();
-  },[organizationId,complexId,restart]);
+  },[organizationId,complexId,restart,notify,toastScope]);
   useEffect(()=>{
     if(!open||busy)return;
     const controller=new AbortController(), generation=getGeneration();listRequest.current=controller;

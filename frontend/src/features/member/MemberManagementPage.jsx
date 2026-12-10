@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { memberCapabilities, canEditStaff } from "./memberManagementPolicy.mjs";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -73,6 +74,7 @@ export default function MemberManagementPage() {
   const inviteRoles = [...(!building&&caps.owner?["USER"]:[]), ...(caps.invite?["TECHNICIAN"]:[])];
   const personalRoles = building ? ["TECHNICIAN"] : ["TECHNICIAN", "USER"];
   const [revision, setRevision] = useState(0);
+  const [showLegacy, setShowLegacy] = useState(false);
   const [draftQuery, setDraftQuery] = useState("");
   const [filters, setFilters] = useState({ q: "", role: "", status: "ACTIVE" });
   const loadMembers = useCallback(
@@ -81,14 +83,14 @@ export default function MemberManagementPage() {
     [filters],
   );
   const members = usePage(loadMembers, orgId, revision, caps.read);
-  const requests = usePage(api.pendingJoinRequests, orgId, revision, caps.owner);
+  const requests = usePage(api.pendingJoinRequests, orgId, revision, caps.owner && showLegacy);
   const [action, setAction] = useState(null);
   const [detailMember, setDetailMember] = useState(null);
   const [role, setRole] = useState("USER");
   const [email, setEmail] = useState("");
   const [invitation, setInvitation] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const {notify}=useToast();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -107,7 +109,6 @@ export default function MemberManagementPage() {
     if(!allowedAction(next))return;
     if (next.item?.account_type === "HOUSEHOLD" && (next.type === "role" || next.type === "remove")) return;
     setError("");
-    setNotice("");
     setInvitation(null);
     setEmail("");
     const allowed = next.type === "invite" ? inviteRoles : personalRoles;
@@ -134,7 +135,6 @@ export default function MemberManagementPage() {
     pending.current = true;
     setBusy(true);
     setError("");
-    setNotice("");
     const current = action;
     try {
       if (current.type === "invite") {
@@ -143,7 +143,7 @@ export default function MemberManagementPage() {
         return;
       }
       if (current.type === "decision")
-        await api.decideJoinRequest(orgId, current.item.id, current.approve);
+        await api.rejectLegacyJoinRequest(orgId, current.item.id);
       if (current.type === "role")
         await api.changeMemberRole(orgId, current.item.member_id, role);
       if (current.type === "remove")
@@ -158,7 +158,7 @@ export default function MemberManagementPage() {
         return;
       }
       setAction(null);
-      setNotice("변경사항을 반영했습니다.");
+      notify("변경사항을 반영했습니다.",{tone:"success"});
       setRevision((v) => v + 1);
     } catch (e) {
       if (mounted.current)
@@ -179,9 +179,7 @@ export default function MemberManagementPage() {
         ? "역할 변경"
         : action?.type === "remove"
           ? "구성원 비활성화"
-          : action?.approve
-            ? "가입 승인"
-            : "가입 거절";
+          : "과거 가입 신청 거절";
   return (
     <>
       <PageHeader
@@ -193,13 +191,15 @@ export default function MemberManagementPage() {
           </Button>
         }
       />
-      {notice && <Alert tone="success">{notice}</Alert>}
+      
       {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
 
         {caps.owner && <Card className="grid gap-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-fixops-muted">직접 가입은 종료되었습니다. 기존 신청은 거절 처리만 가능합니다.</p><Button type="button" variant="secondary" aria-expanded={showLegacy} onClick={() => setShowLegacy(v => !v)}>{showLegacy ? "이력 접기" : "과거 신청 보기"}</Button></div>
+          {showLegacy && <>
           <div className="flex items-center justify-between">
-            <h2 className="font-bold">가입 승인 대기</h2>
+            <h2 className="font-bold">과거 가입 신청 관리</h2>
             <Button
               variant="secondary"
               disabled={busy}
@@ -211,7 +211,7 @@ export default function MemberManagementPage() {
           {requests.loading && <p role="status">조회 중…</p>}
           {requests.error && <Alert tone="error">{requests.error}</Alert>}
           {!requests.loading && !requests.error && !requests.items.length && (
-            <EmptyState title="승인 대기 신청이 없습니다." />
+            <EmptyState title="정리할 과거 가입 신청이 없습니다." />
           )}
           {requests.items.map((item) => (
             <div
@@ -228,14 +228,6 @@ export default function MemberManagementPage() {
               </div>
               <div className="flex gap-2">
                 <Button
-                  disabled={true}
-                  onClick={() =>
-                    open({ type: "decision", item, approve: true })
-                  }
-                >
-                  승인
-                </Button>
-                <Button
                   variant="secondary"
                   disabled={busy}
                   onClick={() =>
@@ -248,6 +240,7 @@ export default function MemberManagementPage() {
             </div>
           ))}
           <Pager data={requests} busy={busy} />
+          </>}
         </Card>}
         {caps.read && <Card className="grid gap-4 p-6">
           <h2 className="font-bold">구성원 조회</h2>
@@ -397,13 +390,13 @@ export default function MemberManagementPage() {
                     onClick={() => {
                       navigator.clipboard
                         ?.writeText(invitation.token)
-                        .then(() => setNotice("초대 코드를 복사했습니다."))
+                        .then(() => notify("초대 코드를 복사했습니다.",{tone:"success"}))
                         .catch(() => setError("직접 선택하여 복사해 주세요."));
                     }}
                   >
                     복사
                   </Button>
-                  {notice && <Alert tone="success">{notice}</Alert>}
+                  
                 </>
               ) : (
                 <>
@@ -453,9 +446,7 @@ export default function MemberManagementPage() {
             )}
             {action.type === "decision" && (
               <Alert>
-                {action.approve
-                  ? "승인 시 USER 역할을 부여합니다. 단지 권한은 별도 절차로 설정합니다."
-                  : "가입 신청을 거절합니다."}
+                과거 가입 신청을 거절합니다. 신규 구성원은 초대 기능을 이용해 주세요.
               </Alert>
             )}
             {error && <Alert tone="error">{error}</Alert>}

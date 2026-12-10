@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { addToast, removeToast, TOAST_DURATION } from "./toastPolicy.mjs";
 
+import { createToastCorrelation } from "./toastCorrelation.mjs";
+
 const ToastContext = createContext(null);
 const styles = {
   success: ["border-emerald-200 bg-emerald-50 text-emerald-900", "완료", "✓"],
@@ -34,8 +36,13 @@ function ToastItem({ item, dismiss }) {
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   const sequence = useRef(0);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const correlation = useRef(null);
+  if (!correlation.current) correlation.current = createToastCorrelation();
   const dismiss = useCallback(id => setItems(old => removeToast(old, id)), []);
   const notify = useCallback((message, options = {}) => {
+    if (!mounted.current || typeof message !== "string" || !message.trim() || !correlation.current(options.correlationKey)) return;
     const candidate = { id: ++sequence.current, message, tone: options.tone, announce: options.announce };
     setItems(old => addToast(old, candidate));
   }, []);
@@ -43,7 +50,7 @@ export function ToastProvider({ children }) {
   return <ToastContext.Provider value={value}>
     {children}
     {items.length > 0 && createPortal(
-      <div aria-label="업무 처리 알림" className="pointer-events-none fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-h-[45dvh] max-w-md gap-2 overflow-y-auto overscroll-contain sm:inset-x-6">
+      <div aria-label="업무 처리 알림" className="pointer-events-none fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] mx-auto grid max-h-[45dvh] max-w-md gap-2 overflow-y-auto overscroll-contain sm:inset-x-6">
         {items.map(item => <ToastItem key={item.id} item={item} dismiss={dismiss} />)}
       </div>, document.body)}
   </ToastContext.Provider>;

@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useRef, useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
 import { currentMemberId, listMyWorkOrders, listParts, listUsages } from "../inventoryApi";
@@ -38,10 +39,11 @@ export default function PartUseTab({ onNavigate }) {
   const [cart, setCart] = useState([]);               // 장바구니 [{ partId, quantity }] (2026-12-07)
   const [useOpen, setUseOpen] = useState(false);      // 부품 사용 등록 창
   const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
+  const [revision, setRevision] = useState(0);
   // 사용 중 + 사용 중지 부품을 함께 받는다. "전체"는 둘 다(사용 중 먼저, 중지는 뒤에), "비활성"은 중지만 (2026-12-02)
-  const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, notice]);
-  const usages = useLoad(() => listUsages(), [notice]);   // 최근 100건: "오늘 사용" 카드에만 씀
+  const parts = useLoad((signal) => listParts({ q, status: "ALL", size: 100 }, signal), [q, revision]);
+  const usages = useLoad(() => listUsages(), [revision]);   // 최근 100건: "오늘 사용" 카드에만 씀
   const everything = parts.data?.content || [];
   const all = everything.filter((p) => p.status !== "INACTIVE");          // 사용 중인 부품 (요약 카드·사용 등록은 이것만)
   const inactiveParts = everything.filter((p) => p.status === "INACTIVE"); // 사용 중지된 부품
@@ -56,7 +58,7 @@ export default function PartUseTab({ onNavigate }) {
   const isToday = (u) => new Date(u.occurredAt).toDateString() === today;
   // "오늘 사용 작업" = 내 배정 작업 중 오늘 내가 부품을 등록한 작업지시 수 (2026-12-07)
   //   사용 내역 탭 [오늘 사용] 과 같은 기준 (사용 기록은 조직 전체가 오므로 내 기록 · 내 배정 작업만 센다)
-  const myOrders = useLoad((signal) => listMyWorkOrders(signal), [notice]);
+  const myOrders = useLoad((signal) => listMyWorkOrders(signal), [revision]);
   const myOrderIds = new Set((myOrders.data?.items || []).map((w) => w.id));
   const me = String(currentMemberId());
   const todayWorkOrders = new Set((usages.data || [])
@@ -98,7 +100,6 @@ export default function PartUseTab({ onNavigate }) {
 
   return (
     <>
-      {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       {/* 화면 순서: 요약 카드 → [부품 사용 등록] → 작업별 부품 및 재고 (사용 내역은 2026-12-07 에 "사용 내역" 탭으로)
           부품별 변동 이력을 볼 때는 요약 카드·등록 카드를 숨기고 이력만 페이지 본문(main)에 보인다 (관리자 화면과 같은 모양) */}
       {!selected && (<>
@@ -169,7 +170,7 @@ export default function PartUseTab({ onNavigate }) {
       </>)}
       {useOpen && (
         <UsePartModal open onClose={() => setUseOpen(false)} parts={all} items={cartItems} onItemsChange={setCart}
-          onDone={(r) => { setCart([]); setNotice(usageDoneMessage(r, all)); }} />
+          onDone={(r) => { setCart([]); notify(usageDoneMessage(r, all), { tone: "success" }); setRevision(v => v + 1); }} />
       )}
     </>
   );

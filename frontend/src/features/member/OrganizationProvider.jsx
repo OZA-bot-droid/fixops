@@ -4,7 +4,7 @@ import { isHousehold, householdScope } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
-import { validId, readPreference, writePreference, resolveSelection } from "./scopePreference.mjs";
+import { validId, readPreference, writePreference, resolveSelection, resolveRefreshingComplex } from "./scopePreference.mjs";
 
 const Context = createContext(null);
 const roles = new Set(["ADMIN", "TECHNICIAN", "USER"]);
@@ -35,7 +35,7 @@ function ComplexScope({ active, userId, children, ...organization }) {
   }, [building, orgId, revision]);
   const ready = building && !result.loading && !result.error;
   const complexes = building ? result.items : [];
-  const complex = ready ? resolveSelection(selected, complexes) : null;
+  const complex = building ? resolveRefreshingComplex(selected, result) : null;
   useEffect(() => {
     if (!ready) return;
     if (selected && !complex) {
