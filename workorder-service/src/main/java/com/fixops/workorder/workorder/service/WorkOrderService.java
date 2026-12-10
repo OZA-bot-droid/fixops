@@ -379,7 +379,7 @@ public class WorkOrderService {
 
 
             // 작업지시 완료 - 활성 예약이 없어야 함
-            case COMPLETED -> bookingLifecycleService.validateNoActiveScheduleForCompletion(workOrder);
+            case COMPLETED -> bookingLifecycleService.completeScheduleForWorkCompletion(workOrder, userId);
 
 
             // 나머지 상태 변경
