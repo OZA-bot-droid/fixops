@@ -6,11 +6,13 @@ import com.fixops.workorder.report.dto.ReportResponseDTO;
 import com.fixops.workorder.report.dto.ReportSaveDTO;
 import com.fixops.workorder.report.dto.ReportUpdateDTO;
 import com.fixops.workorder.report.service.ReportService;
+
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
 
 @RestController
 @RequestMapping("/work-orders")
@@ -19,7 +21,7 @@ public class ReportController {
     private final ReportService reportService;
 
     // 유저 신고 등록
-    @PostMapping("/report/create")
+    @PostMapping(value = "/report/create", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> createReport(@Valid @RequestBody ReportSaveDTO dto, @RequestHeader(value = "Authorization", required = false) String bearer) {
 
         return new ResponseEntity<>(ApiResponse.success(reportService.createReport(dto, bearer)), HttpStatus.CREATED);
@@ -47,7 +49,7 @@ public class ReportController {
 
 
     // 신고 수정
-    @PatchMapping("/report/{reportId}")
+    @PatchMapping(value = "/report/{reportId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> updateReport(@PathVariable Long reportId, @Valid @RequestBody ReportUpdateDTO dto,@RequestHeader(value = "Authorization", required = false) String bearer) {
         return ResponseEntity.ok(ApiResponse.success(reportService.updateReport(reportId, dto, bearer)));
     }
