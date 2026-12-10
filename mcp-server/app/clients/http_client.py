@@ -58,6 +58,7 @@ def create_http_client(
             else timeout
         ),
         follow_redirects=False,
+        trust_env=False,
         cookies=CookieJar(policy=RejectCookies()),
         transport=transport,
     )
@@ -112,9 +113,13 @@ async def inventory_client_lifespan(transport=None):
         base_url=settings.inventory_service_url,
         timeout=settings.inventory_timeout_seconds,
         follow_redirects=False,
+        trust_env=False,
         cookies=CookieJar(policy=RejectCookies()),
         transport=transport,
-        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        limits=httpx.Limits(
+            max_connections=20,
+            max_keepalive_connections=10,
+        ),
     ) as client:
         yield client
 
@@ -130,6 +135,9 @@ async def inventory_client_for_context(ctx):
 
     else:
         settings = get_settings()
-        async with create_http_client(settings.inventory_service_url,
-                                      timeout=settings.inventory_timeout_seconds) as client:
+
+        async with create_http_client(
+            settings.inventory_service_url,
+            timeout=settings.inventory_timeout_seconds
+        ) as client:
             yield client
