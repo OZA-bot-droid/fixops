@@ -72,6 +72,13 @@ services:
   member:
     build: { context: ./member-service }
     environment:
+      ASSET_NOTIFICATION_INTERNAL_KEY: ${ASSET_NOTIFICATION_INTERNAL_KEY:-}
+      INVENTORY_NOTIFICATION_INTERNAL_KEY: ${INVENTORY_NOTIFICATION_INTERNAL_KEY:-}
+      WORKORDER_NOTIFICATION_INTERNAL_KEY: ${WORKORDER_NOTIFICATION_INTERNAL_KEY:-}
+      AI_NOTIFICATION_INTERNAL_KEY: ${AI_NOTIFICATION_INTERNAL_KEY:-}
+      INVENTORY_SERVICE_URL: http://inventory:8084
+      WORKORDER_SERVICE_URL: http://workorder:8083
+      AI_SERVICE_URL: http://ai:8085
       PORT: 8081
       ASSET_AUTHZ_KEY: ${ASSET_AUTHZ_KEY:-}
       ASSET_PROVISION_KEY: ${ASSET_PROVISION_KEY:-}
@@ -132,6 +139,7 @@ services:
   asset:
     build: { context: ./asset-service }
     environment:
+      ASSET_NOTIFICATION_INTERNAL_KEY: ${ASSET_NOTIFICATION_INTERNAL_KEY:-}
       PORT: 8082
       MEMBER_SERVICE_URL: http://member:8081
       BUILDING_REGISTER_SERVICE_KEY: ${BUILDING_REGISTER_SERVICE_KEY:-${KAPT_SERVICE_KEY:-}}
@@ -150,6 +158,7 @@ services:
       context: .
       dockerfile: workorder-service/Dockerfile
     environment:
+      WORKORDER_NOTIFICATION_INTERNAL_KEY: ${WORKORDER_NOTIFICATION_INTERNAL_KEY:-}
       PORT: 8083
       DB_URL: jdbc:postgresql://postgres:5432/workorder_db
       DB_USER: workorder_app
@@ -176,6 +185,7 @@ services:
   inventory:
     build: { context: ./inventory-service }
     environment:
+      INVENTORY_NOTIFICATION_INTERNAL_KEY: ${INVENTORY_NOTIFICATION_INTERNAL_KEY:-}
       PORT: 8084
       DB_URL: jdbc:postgresql://postgres:5432/inventory_db
       DB_USER: inventory_app
@@ -204,6 +214,7 @@ services:
   ai:
     build: { context: ./ai-service }
     environment:
+      AI_NOTIFICATION_INTERNAL_KEY: ${AI_NOTIFICATION_INTERNAL_KEY:-}
       <<: *ai_db_env
       PORT: 8085
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}

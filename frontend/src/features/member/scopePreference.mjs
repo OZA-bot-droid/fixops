@@ -28,3 +28,11 @@ export function resolveSelection(preference, items, idField = 'id') {
   if (preference != null) return items.find(x => validId(x?.[idField]) && String(x[idField]) === String(preference)) ?? null;
   return items.length === 1 && validId(items[0]?.[idField]) ? items[0] : null;
 }
+
+// Keep only a previously validated selection during a same-scope list refresh.
+// Initial loading and failed authorization reads cannot grant a scope.
+export function resolveRefreshingComplex(preference, result) {
+  if (!result || result.error) return null;
+  if (result.loading && !validId(preference)) return null;
+  return resolveSelection(preference, result.items);
+}

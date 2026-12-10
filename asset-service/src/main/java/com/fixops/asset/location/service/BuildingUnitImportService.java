@@ -47,13 +47,52 @@ public class BuildingUnitImportService {
         String code=value==null?"":value.trim();
         return code.endsWith(suffix)?code.substring(0,code.length()-suffix.length()).trim():code;
     }
-    public record Result(int createdBuildings,int createdVirtualBuildings,int createdUnits,int existingUnits){}
+    public enum ReviewAction { UNIT, COMMON_AREA, EXCLUDE }
+    public record ReviewDecision(String recordId, ReviewAction action){}
+    public record Result(int createdBuildings,int createdVirtualBuildings,int createdUnits,int existingUnits,int createdCommonAreas,int existingCommonAreas,int excludedReviews){
+        public Result(int buildings,int virtualBuildings,int units,int existing){this(buildings,virtualBuildings,units,existing,0,0,0);}
+    }
     public Result commit(long org,long complex,long rootId,BuildingRegisterClient.Parcel parcel,List<String> selectedIds){
-        if(selectedIds==null||selectedIds.isEmpty()||selectedIds.size()>10000||new HashSet<>(selectedIds).size()!=selectedIds.size())
-            throw bad();
+        return commit(org,complex,rootId,parcel,selectedIds,List.of());
+    }
+    public Result commit(long org,long complex,long rootId,BuildingRegisterClient.Parcel parcel,List<String> selectedIds,List<ReviewDecision> reviews){
+        if(selectedIds==null||reviews==null||selectedIds.size()+reviews.size()>10000
+            ||new HashSet<>(selectedIds).size()!=selectedIds.size()||(selectedIds.isEmpty()&&reviews.isEmpty()))throw bad();
         var selected=new HashSet<>(selectedIds);
-        var units=client.preview(parcel).units().stream().filter(u->selected.contains(u.recordId())).toList();
+        var official=client.preview(parcel);
+        var units=new ArrayList<>(official.units().stream().filter(u->selected.contains(u.recordId())).toList());
         if(units.size()!=selected.size())throw conflict();
+        var excludedById=new HashMap<String,BuildingRegisterClient.ExcludedUnit>();
+        official.excludedUnits().forEach(u->excludedById.put(u.recordId(),u));
+        var common=new ArrayList<BuildingRegisterClient.ExcludedUnit>();
+        var seen=new HashSet<String>();
+        int excluded=0;
+        for(var decision:reviews){
+            if(decision==null||decision.recordId()==null||decision.action()==null||!seen.add(decision.recordId())||selected.contains(decision.recordId()))throw bad();
+            var row=excludedById.get(decision.recordId());
+            if(row==null)throw conflict();
+            switch(decision.action()){
+                case EXCLUDE -> excluded++;
+                case COMMON_AREA -> {
+                    if(row.unitName().isBlank()&&row.buildingLabel().isBlank())throw bad();
+                    common.add(row);
+                }
+                case UNIT -> {
+                    // Explicit review permits ambiguous use/format, not missing or reserved identifiers.
+                    if(row.classification()==BuildingRegisterClient.UnitClassification.NON_RESIDENTIAL_CANDIDATE
+                        ||!BuildingRegisterClient.validUnit(row.unitName())
+                        ||(!row.buildingName().isBlank()&&!BuildingRegisterClient.validBuilding(row.buildingName())))throw bad();
+                    boolean virtual=row.buildingName().isBlank();
+                    String bc=virtual?BuildingRegisterClient.NO_DONG_CODE:BuildingRegisterClient.code(row.buildingName(),"동");
+                    String uc=BuildingRegisterClient.code(row.unitName(),"호");
+                    String name=row.unitName().endsWith("호")?row.unitName():row.unitName()+"호";
+                    units.add(new BuildingRegisterClient.Unit(row.recordId(),bc,uc,virtual?BuildingRegisterClient.NO_DONG_NAME:row.buildingName(),name,"","",row.buildingLabel(),"",virtual));
+                }
+            }
+        }
+        var unitKeys=new HashSet<String>();
+        for(var unit:units)if(!unitKeys.add(unitKey(unit.buildingNo(),unit.unitNo())))throw conflict();
+        final int excludedReviews=excluded;
         // Re-read official records rather than trusting browser-supplied location codes.
         return tx.execute(status->{
             db.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 67182))","building-import:"+org+":"+complex);
@@ -82,8 +121,24 @@ public class BuildingUnitImportService {
                 var added=locations.save(new Location(org,complex,building,LocationType.UNIT,u.unitNo(),u.unitName()));
                 byUnit.put(u.unitNo(),added);created++;
             }
+            int createdCommon=0,existingCommon=0;
+            var rootChildren=children.computeIfAbsent(rootId,k->new HashMap<>());
+            for(var row:common){
+                // Stable, bounded identifier scoped to the root and the official record.
+                String code="BR-"+java.util.UUID.nameUUIDFromBytes(row.recordId().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                var old=rootChildren.get(code);
+                if(old!=null){
+                    if(old.getLocationType()!=LocationType.COMMON_AREA||old.getStatus()!=LocationStatus.ACTIVE)throw conflict();
+                    existingCommon++;continue;
+                }
+                String name=String.join(" ",row.buildingName(),row.unitName()).trim();
+                if(name.isBlank())name=row.buildingLabel();
+                if(name.length()>200)throw bad();
+                var added=locations.save(new Location(org,complex,root,LocationType.COMMON_AREA,code,name));
+                rootChildren.put(code,added);createdCommon++;
+            }
             locations.flush();
-            return new Result(buildings,virtualBuildings,created,existing);
+            return new Result(buildings,virtualBuildings,created,existing,createdCommon,existingCommon,excludedReviews);
         });
     }
     private static ResponseStatusException bad(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}

@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useState } from "react";
 import { Alert, Button, Card, Field, EmptyState } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
@@ -9,6 +10,7 @@ import { Info } from "../components/Info";
 import { memberName } from "../utils/displayNames";
 
 export function RequestForm({ ctx, target, onOpen }) {
+  const { notify } = useToast();
   const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
     [selected, setSelected] = useState(null),
     [reason, setReason] = useState(""),
@@ -42,9 +44,8 @@ export function RequestForm({ ctx, target, onOpen }) {
 
   const chosen = (q.data?.slots ?? []).find((s) => s.slotId === selected);
   function reload() {
-    if (q.reload()) {
-      setSelected(null);
-    }
+    setSelected(null);
+    q.reload();
   }
   return (
     <Card className="grid gap-5 p-6">
@@ -85,13 +86,8 @@ export function RequestForm({ ctx, target, onOpen }) {
       </div>
       <div className="flex items-center justify-between">
         <h3 className="font-bold">예약 가능 시간 (KST)</h3>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={q.loading || confirm}
-          onClick={reload}
-        >
-          {q.loading ? "조회 중…" : "다시 조회"}
+        <Button variant="secondary" onClick={reload}>
+          다시 조회
         </Button>
       </div>
       <QueryState query={q}>
@@ -135,10 +131,7 @@ export function RequestForm({ ctx, target, onOpen }) {
       </Alert>
       <div className="flex justify-end">
         <Button
-          type="button"
-          disabled={
-            !validDuration || !chosen || q.loading || !!q.error || confirm
-          }
+          disabled={!validDuration || !chosen || q.loading || !!q.error}
           onClick={() => setConfirm(true)}
         >
           방문 예약
@@ -155,6 +148,7 @@ export function RequestForm({ ctx, target, onOpen }) {
           }}
           onSuccess={(r) => {
             setConfirm(false);
+            notify("방문 예약을 확정했습니다.", { tone: "success" });
             onOpen(r.id);
           }}
           build={() => ({

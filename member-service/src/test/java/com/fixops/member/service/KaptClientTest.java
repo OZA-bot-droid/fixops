@@ -105,4 +105,17 @@ class KaptClientTest {
         assertThrows(ResponseStatusException.class, () -> client.scanRegion("자이", 1, 20,
             page -> new KaptClient.Search(List.of(), page, 10001)));
     }
+    @Test void parsesTrailingHyphenAndLegalDongGa() {
+        var mapper=tools.jackson.databind.json.JsonMapper.builder().build();
+        for (String address : List.of("서울특별시 중구 남대문로5가 548- 남대문(양동) 단지","서울특별시 중구 남대문로5가 548")) {
+            var item=mapper.createObjectNode().put("bjdCode","1114011800").put("kaptAddr",address);
+            var hint=KaptClient.parseParcelHint(item).orElseThrow();
+            assertEquals("11140",hint.sigunguCd());
+            assertEquals("11800",hint.bjdongCd());
+            assertEquals("0548",hint.bun());
+            assertEquals("0000",hint.ji());
+        }
+        var item=mapper.createObjectNode().put("bjdCode","1114011800").put("kaptAddr","서울 중구 남대문로5가 73- 외 3필지");
+        assertTrue(KaptClient.parseParcelHint(item).isEmpty());
+    }
 }

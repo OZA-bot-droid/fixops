@@ -34,7 +34,7 @@ export function displayLocationName(location) {
   if (location?.locationType === "BUILDING" && location?.code === VIRTUAL_NO_DONG_CODE) {
     return VIRTUAL_NO_DONG_LABEL;
   }
-  const suffix = location?.locationType === "BUILDING" ? "동" : location?.locationType === "UNIT" ? "호" : "";
+  const suffix = location?.locationType === "UNIT" ? "호" : "";
   return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
 }
 

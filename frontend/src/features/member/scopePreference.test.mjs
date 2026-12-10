@@ -17,3 +17,9 @@ test('blocked storage does not crash',()=>{const s={getItem(){throw Error();},se
 test('explicit clearing stored',()=>{const s=store();write(1,'organization',null,'',s);assert.equal(read(1,'organization',null,s),'');});
 test('membership identity field',()=>{const m={organizationId:9};assert.equal(resolve('9',[m],'organizationId'),m);});
 test('malformed list not authorized',()=>assert.equal(resolve('2',null),null));
+
+import {resolveRefreshingComplex} from './scopePreference.mjs';
+test('refresh preserves the previously selected complex',()=>assert.equal(resolveRefreshingComplex('2',{items,loading:true,error:''}),items[1]));
+test('initial refresh does not auto-select or grant a missing scope',()=>{assert.equal(resolveRefreshingComplex(null,{items:[items[0]],loading:true,error:''}),null);assert.equal(resolveRefreshingComplex('2',{items:[],loading:true,error:''}),null);});
+test('failed or revoked scope remains inaccessible',()=>{assert.equal(resolveRefreshingComplex('2',{items,loading:false,error:'failed'}),null);assert.equal(resolveRefreshingComplex('2',{items:[items[0]],loading:false,error:''}),null);});
+test('successful refresh retains selection and explicit deselection',()=>{assert.equal(resolveRefreshingComplex('2',{items,loading:false,error:''}),items[1]);assert.equal(resolveRefreshingComplex('',{items,loading:true,error:''}),null);});

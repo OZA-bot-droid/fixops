@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
 import api, { unwrap } from "../../api/client";
 import { Alert, Button, Field } from "../../components/ui";
@@ -14,7 +15,7 @@ export default function MemberPhonePanel({ user }) {
   const [challenge, setChallenge] = useState(null);
   const [demo, setDemo] = useState("");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const { notify } = useToast();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function MemberPhonePanel({ user }) {
   async function submit(e) {
     e.preventDefault();
     if (lock.current || !password || !phone.trim()) return;
-    lock.current = true; setBusy(true); setError(""); setSaved(false);
+    lock.current = true; setBusy(true); setError("");
     try {
       if (!challenge) {
         const data = unwrap(await api.post("/members/phone/request", {phone,currentPassword:password}));
@@ -42,7 +43,7 @@ export default function MemberPhonePanel({ user }) {
         if (!/^\d{6}$/.test(code)) return;
         const data = unwrap(await api.post("/members/phone/verify", {phone,currentPassword:password,challengeId:challenge,code}));
         if (!data?.verified || !data?.contact?.registered) throw new Error("INVALID_RESPONSE");
-        setContact(data.contact); clear(); setSaved(true);
+        setContact(data.contact); clear(); notify("휴대전화 번호가 등록되었습니다.", { tone: "success" });
       }
     } catch (e) { setError(explainError(e)); }
     finally { setBusy(false); lock.current = false; setPassword(""); }
@@ -52,8 +53,7 @@ export default function MemberPhonePanel({ user }) {
     {loadError ? <><Alert tone="error">{loadError}</Alert><Button type="button" variant="secondary" onClick={()=>setRevision(v=>v+1)}>다시 조회</Button></> : !contact ? <p role="status" className="text-sm">연락처 조회 중…</p> : <>
       <Field label="등록 연락처" value={contact.registered ? contact.maskedPhone : "미등록"} disabled readOnly/>
       {contact.verificationMode === "DEMO" && <Alert>시연용 인증 연락처입니다. 운영 계정 복구에는 사용할 수 없습니다.</Alert>}
-      {saved && <Alert tone="success">휴대전화 번호가 등록되었습니다.</Alert>}
-      {!user?.emailVerified ? <Alert>이메일 인증을 먼저 완료해 주세요.</Alert> : !editing ? <Button type="button" variant="secondary" onClick={()=>{setEditing(true);setSaved(false);}}>{contact.registered?"휴대전화 변경":"휴대전화 등록"}</Button> :
+      {!user?.emailVerified ? <Alert>이메일 인증을 먼저 완료해 주세요.</Alert> : !editing ? <Button type="button" variant="secondary" onClick={()=>{setEditing(true);}}>{contact.registered?"휴대전화 변경":"휴대전화 등록"}</Button> :
       <form className="grid gap-3" onSubmit={submit}>
         <Field label="휴대전화 번호" type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} disabled={busy||!!challenge} required maxLength={30}/>
         <Field label="현재 비밀번호" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} disabled={busy} required maxLength={100}/>

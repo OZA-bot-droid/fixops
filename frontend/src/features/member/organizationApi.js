@@ -9,6 +9,7 @@ export const searchOrganizations = async (
   unwrap(
     await api.get("/organizations", { params: { q, page, size }, signal }),
   );
+// Deprecated: direct applications are disabled by the server; retained for compatibility.
 export const requestJoin = async (id) =>
   unwrap(await api.post(`/organizations/${id}/join-requests`));
 export const myJoinRequests = async (id, page = 0, size = 20, signal) =>
@@ -25,6 +26,9 @@ export const pendingJoinRequests = async (id, page = 0, size = 20, signal) =>
       signal,
     }),
   );
+// Legacy requests may only be rejected. Keep the old wrapper for compatibility.
+export const rejectLegacyJoinRequest = async (id, requestId) =>
+  unwrap(await api.patch(`/organizations/${id}/join-requests/${requestId}/decision`, { approve: false }));
 export const decideJoinRequest = async (id, requestId, approve) =>
   unwrap(
     await api.patch(

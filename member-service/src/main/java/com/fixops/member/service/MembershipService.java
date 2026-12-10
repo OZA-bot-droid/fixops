@@ -152,7 +152,10 @@ public class MembershipService {
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Long id=db.queryForObject("insert into invitations(organization_id,email,token_hash,role,created_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,org,email.trim().toLowerCase(Locale.ROOT),hash(token),role,actor);
-        if("ADMIN".equals(role))AdminInvitationScopePolicy.replace(db,id,scope);
+        if("ADMIN".equals(role)){
+            AdminInvitationScopePolicy.replace(db,id,scope);
+            AdminInvitationPermissionService.seedReadDefaults(db,id,organization.kind,scope);
+        }
         audit(org,actor,"ADMIN".equals(role)?"ADMIN_INVITATION_CREATE":"INVITATION_CREATE",id.toString(),null,role);
         return Map.of("id",id,"token",token,"expiresIn",86400,"role",role);
     }

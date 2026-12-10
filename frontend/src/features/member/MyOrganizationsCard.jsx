@@ -2,13 +2,14 @@ import LinkButton from "../../components/ui/LinkButton";
 import { useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
+import { canJoinOrganization } from "./onboardingPolicy";
 import { leaveOrganization } from "./organizationApi";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Modal } from "../../components/ui";
 import { getGeneration } from "../../api/authSession";
 
 export default function MyOrganizationsCard() {
-  const { clearAuth } = useAuth();
+  const { user, clearAuth } = useAuth();
   const { memberships } = useOrganization();
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +83,7 @@ export default function MyOrganizationsCard() {
           </Button>
         </div>
       ))}
-      <LinkButton to="/organizations/join">조직 가입·초대 수락</LinkButton>
+      {canJoinOrganization(user) && <LinkButton to="/organizations/join">기존 조직 초대 수락</LinkButton>}
       <Modal
         open={!!selected}
         title="조직 탈퇴 확인"

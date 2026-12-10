@@ -13,7 +13,7 @@ class NotificationEventConsumerTest {
     final Channel channel=mock(Channel.class);
     final ObjectMapper json=new ObjectMapper();
     final NotificationRetryPublisher retries=mock(NotificationRetryPublisher.class);
-    final NotificationEventConsumer consumer=new NotificationEventConsumer(ingress,json,retries);
+    final NotificationEventConsumer consumer=new NotificationEventConsumer(ingress,json,retries,new NotificationEventDispatcher(java.util.List.of()));
     Message message(int version){
         String id=UUID.randomUUID().toString();
         var p=new MessageProperties();

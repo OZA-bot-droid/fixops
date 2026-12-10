@@ -4,16 +4,6 @@ import { explainError } from "../../api/errors";
 import { listAssetCategories } from "./assetApi";
 import { flattenLocations, locationForest, locationPathMap } from "./locationRules";
 
-// 주민 신고에서 사용하는 집 내부 수리 유형을 거주시설 구역에 모은다.
-const USER_REPORT_CATEGORY_NAMES = new Set([
-  "배관·누수",
-  "욕실·배수",
-  "난방",
-  "전기",
-  "문·창문",
-  "기타",
-]);
-
 // 위치 코드는 괄호나 계층 구분 기호 없이 입력해도 찾을 수 있게 정규화한다.
 const normalizeLocationSearch = value => String(value ?? "")
   .normalize("NFKC")
@@ -127,13 +117,6 @@ export default function AssetFormModal({
 
   const selectedLocationPath = locationPaths.get(String(asset?.locationId));
   const selectedCategory = categories.find(category => String(category.id) === categoryId);
-  const regularCategories = categories
-    .filter(category => !USER_REPORT_CATEGORY_NAMES.has(category.name))
-    .sort((left, right) => left.name.localeCompare(right.name, "ko"));
-  const userReportCategories = categories
-    .filter(category => USER_REPORT_CATEGORY_NAMES.has(category.name) && category.name !== "기타")
-    .sort((left, right) => left.name.localeCompare(right.name, "ko"));
-  const otherUserCategory = categories.find(category => category.name === "기타");
   const selectedLocation = locations.find(location => String(location.id) === locationIds[0]);
   let factoryRoot = selectedLocation;
   while (factoryRoot?.parentId != null) {
@@ -180,20 +163,7 @@ export default function AssetFormModal({
               onChange={event => setCategoryId(event.target.value)}
             >
               <option value="">{categoriesLoading ? "카테고리 조회 중…" : "카테고리 선택"}</option>
-              {kind === "BUILDING" ? (
-                <>
-                  <optgroup label="-- 아파트시설 --">
-                    {regularCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
-                  </optgroup>
-                  <optgroup label="-- 거주시설 --">
-                    {userReportCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
-                    {otherUserCategory && <option value={String(otherUserCategory.id)}>{otherUserCategory.name} ({otherUserCategory.code})</option>}
-                  </optgroup>
-                </>
-              ) : categories
-                .slice()
-                .sort((left, right) => left.name.localeCompare(right.name, "ko"))
-                .map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
+              {categories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
             </Field>
             {categoriesError && <Alert tone="error">카테고리를 불러오지 못했습니다. {categoriesError}</Alert>}
             {!categoriesLoading && !categoriesError && !categories.length && (

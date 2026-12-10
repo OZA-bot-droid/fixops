@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { requestCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
@@ -37,7 +38,8 @@ export default function PartRequestTab({ prefill }) {
   const [images, setImages] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
+  const [notice, setNotice] = useState(0);
   const [page, setPage, fixEmpty] = usePage(notice, REQUESTS_PER_PAGE);   // 새로 요청하면 1쪽(최신)으로
   const requests = useLoad((signal) => caps.technician && caps.read ? listPartRequestsPage({ page, size: REQUESTS_PER_PAGE }, signal) : Promise.resolve(null), [notice, page,caps.technician,caps.read]);
   useEffect(() => fixEmpty(requests.data), [requests.data, fixEmpty]);
@@ -80,9 +82,10 @@ export default function PartRequestTab({ prefill }) {
         categoryProposed && `분류 ${selected.category || "없음"} → ${form.category.trim() || "없음"}`,
         selected && images.length > 0 && "사진",
       ].filter(Boolean).join(", ");
-      setNotice(infoOnly
+      notify(infoOnly
         ? `${partName} 정보 변경을 요청했습니다 (${proposals}). 관리자가 승인하면 반영됩니다.`
-        : `${partName} ${qty}개를 요청했습니다.${proposals && !isNew ? ` (${proposals} 변경 제안)` : ""}`);
+        : `${partName} ${qty}개를 요청했습니다.${proposals && !isNew ? ` (${proposals} 변경 제안)` : ""}`, { tone: "success" });
+      setNotice(value => value + 1);
       setForm({ partId: caps.partRead ? "" : NEW_PART, newPartName: "", sku: "", category: null, unit: "EA", safetyStock: null, quantity: 1, workOrderId: "", reason: "" });
       setImages([]);
     } catch (err) {
@@ -104,7 +107,6 @@ export default function PartRequestTab({ prefill }) {
   if (!caps.write) return <Alert tone="error">부품 요청 등록 권한이 없습니다.</Alert>;
   return (
     <>
-      {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       <div className={caps.technician ? "grid gap-5 lg:grid-cols-[400px_1fr]" : "grid max-w-2xl gap-5"}>
         <Card className="h-fit p-6">
           <h2 className="mb-5 text-[18px] font-bold">부품 요청</h2>

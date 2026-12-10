@@ -65,10 +65,9 @@ export function LocationField({ ctx, value, onChange, disabled = false }) {
           <Button
             type="button"
             variant="secondary"
-            disabled={disabled || ctx.locationsLoading}
             onClick={ctx.reloadLocations}
           >
-            {ctx.locationsLoading ? "조회 중…" : "다시 조회"}
+            다시 조회
           </Button>
         </>
       )}

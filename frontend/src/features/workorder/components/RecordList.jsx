@@ -99,10 +99,6 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
   function search(e) {
     e.preventDefault();
 
-    if (query.loading) {
-      return;
-    }
-
     setSearchError("");
 
     // 장소 검색 결과 선택 여부
@@ -183,13 +179,11 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              type="button"
               variant="secondary"
               className="whitespace-nowrap"
-              disabled={query.loading}
               onClick={query.reload}
             >
-              {query.loading ? "조회 중…" : "새로고침"}
+              새로고침
             </Button>
 
             {onCreate && (
@@ -309,13 +303,9 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
           )}
 
           <div className="flex self-end items-end gap-2">
-            <Button type="submit" disabled={query.loading}>
-              {query.loading ? "검색 중…" : "검색"}
-            </Button>
+            <Button type="submit">검색</Button>
             <Button
-              type="button"
               variant="secondary"
-              disabled={query.loading}
               onClick={() => {
                 setDraft({
                   title: "",

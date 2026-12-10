@@ -188,17 +188,13 @@ export function Calendar({ ctx, onOpen }) {
               type="button"
               variant="secondary"
               className="h-10 whitespace-nowrap"
-              disabled={q.loading || closedQuery.loading}
               onClick={() => {
-                if (q.loading || closedQuery.loading) {
-                  return;
-                }
-
                 q.reload();
+
                 closedQuery.reload();
               }}
             >
-              {q.loading || closedQuery.loading ? "조회 중…" : "새로고침"}
+              새로고침
             </Button>
           </div>
         </div>

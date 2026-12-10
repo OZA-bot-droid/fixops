@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
@@ -17,12 +18,12 @@ export function BookingDetail({ id, ctx, onBack }) {
 
   const q = useQuery(id, (s) => bookings.detail(id, s));
 
-  const [action, setAction] = useState(null),
-    [notice, setNotice] = useState("");
+  const [action, setAction] = useState(null);
+  const { notify } = useToast();
 
   function done() {
     setAction(null);
-    setNotice("예약 변경사항을 반영했습니다.");
+    notify("예약 변경사항을 반영했습니다.", { tone: "success" });
     q.reload();
   }
   function close() {
@@ -44,7 +45,6 @@ export function BookingDetail({ id, ctx, onBack }) {
           ← 예약 목록
         </Button>
       </div>
-      {notice && <Alert tone="success">{notice}</Alert>}
       <QueryState query={q}>
         {(b) =>
           !inScope(b, ctx.scope) ? (
@@ -124,13 +124,8 @@ export function BookingDetail({ id, ctx, onBack }) {
                       </Button>
                     )}
 
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={q.loading || action != null}
-                    onClick={q.reload}
-                  >
-                    {q.loading ? "조회 중…" : "최신 정보 조회"}
+                  <Button variant="secondary" onClick={q.reload}>
+                    최신 정보 조회
                   </Button>
                   {staffOperation(ctx,"BOOKING_APPROVE") && (!ctx.household || sameId(b.requestedBy, ctx.actor)) && b.canRespond && !b.responseExpired && (
                     <>
