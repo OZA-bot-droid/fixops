@@ -18,6 +18,7 @@ import { useOrganization } from "../member/OrganizationProvider.jsx";
 import { getAIErrorMessage } from "./util/errors.js";
 import DocumentManagementModal from "./component/DocumentManagementModal.jsx";
 import AssistantMessage from "./component/AssistantMessage.jsx";
+import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
 import AIActionModal from "./component/AIActionModal.jsx";
 
 export default function AIChatPage() {
@@ -1023,7 +1024,10 @@ function ScopedAIChatPage() {
                   )}
 
                   {item.role === "assistant" && (
-                    <RagSources sources={item.sources} />
+                    <>
+                      <RagSources sources={item.sources} />
+                      <CopyAnswerButton content={item.content} />
+                    </>
                   )}
                 </div>
               ))}
