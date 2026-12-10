@@ -24,8 +24,10 @@ def test_independent_capabilities(asset,part):
 async def test_asset_recheck_separate_from_document(monkeypatch):
     check=AsyncMock(side_effect=HTTPException(status_code=403))
     document=AsyncMock()
+    monkeypatch.setattr(access,"authorize_asset_read",check)
+    # require_asset_sources currently imports the original function locally.
     monkeypatch.setattr(auth,"authorize_asset_read",check)
-    monkeypatch.setattr(auth,"authorize_document_management",document)
+    monkeypatch.setattr(access,"authorize_document_management",document)
     await access.require_document_sources(USER,3,"fixture",[ASSET])
     document.assert_not_awaited()
     assert not await access.effective_asset_access(USER,3,"fixture")

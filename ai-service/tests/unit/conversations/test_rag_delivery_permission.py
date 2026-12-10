@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import AsyncMock
 from fastapi import HTTPException
 from app.api.routes import conversations as routes
-from app.api.dependencies import authorization
+from app.conversations import access
 from app.conversations.access import effective_document_role, filter_history_messages, mask_inaccessible_messages, REVOKED_MESSAGE
 from app.conversations.streaming import stream_agent_response
 from app.schemas.auth import VerifiedUserContext
@@ -14,7 +14,7 @@ SOURCE={"document_id":4,"filename":"manual.pdf","page_number":1}
 @pytest.mark.asyncio
 async def test_revoked_grant_filters_history_and_masks_listing(monkeypatch):
     check=AsyncMock(side_effect=HTTPException(status_code=403))
-    monkeypatch.setattr(authorization,"authorize_document_management",check)
+    monkeypatch.setattr(access,"authorize_document_management",check)
     assert await effective_document_role(ADMIN,3,"fixture")=="USER"
     messages=[{"role":"user","content":"manual"},{"role":"assistant","content":"private","sources":[SOURCE]},
               {"role":"user","content":"list"},{"role":"assistant","content":"private list","sources":[LISTING]},
@@ -26,7 +26,7 @@ async def test_revoked_grant_filters_history_and_masks_listing(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_dependency_outage_not_downgraded(monkeypatch):
-    monkeypatch.setattr(authorization,"authorize_document_management",AsyncMock(side_effect=HTTPException(status_code=503)))
+    monkeypatch.setattr(access,"authorize_document_management",AsyncMock(side_effect=HTTPException(status_code=503)))
     with pytest.raises(HTTPException) as exc:
         await effective_document_role(ADMIN,3,"fixture")
     assert exc.value.status_code==503
@@ -67,14 +67,13 @@ async def test_revocation_between_delta_and_done():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status,code", [(403, "ACCESS_DENIED"), (503, "DEPENDENCY_UNAVAILABLE")])
 async def test_workorder_stream_denial_before_delta(monkeypatch, status, code):
-    from app.integrations import workorder_authorization
     tech = VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")
     marker = {"kind": "workorder_item_read", "work_order_ids": [81]}
     from unittest.mock import Mock
     db = Mock(side_effect=AssertionError("denied WorkOrder must not open DB"))
     monkeypatch.setattr(routes, "connect_database", db)
     check = AsyncMock(side_effect=HTTPException(status))
-    monkeypatch.setattr(workorder_authorization, "authorize_workorder_items", check)
+    monkeypatch.setattr(access, "authorize_workorder_items", check)
     async def execute(on_event):
         await on_event("delta", {"text": "raw private"})
         return {"assistant_message": {"content": "saved private", "sources": []}}
@@ -91,11 +90,10 @@ async def test_workorder_stream_denial_before_delta(monkeypatch, status, code):
 @pytest.mark.asyncio
 async def test_workorder_stream_success_then_revocation_without_db(monkeypatch):
     from unittest.mock import Mock
-    from app.integrations import workorder_authorization
     tech = VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")
     marker = {"kind": "workorder_item_read", "work_order_ids": [81]}
     check = AsyncMock(side_effect=[None, HTTPException(403)])
-    monkeypatch.setattr(workorder_authorization, "authorize_workorder_items", check)
+    monkeypatch.setattr(access, "authorize_workorder_items", check)
     db = Mock(side_effect=AssertionError("WorkOrder-only result must not open DB"))
     monkeypatch.setattr(routes, "connect_database", db)
     async def execute(on_event):
@@ -114,12 +112,11 @@ async def test_workorder_stream_success_then_revocation_without_db(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status,code",[(403,"ACCESS_DENIED"),(503,"DEPENDENCY_UNAVAILABLE")])
 async def test_booking_stream_revocation_before_delta(monkeypatch,status,code):
-    from app.integrations import booking_authorization
     from unittest.mock import Mock
     tech=VerifiedUserContext(member_id=1,organization_id=2,role="TECHNICIAN")
     marker={"kind":"booking_availability_read","work_order_ids":[81]}
     check=AsyncMock(side_effect=HTTPException(status))
-    monkeypatch.setattr(booking_authorization,"authorize_booking_availability",check)
+    monkeypatch.setattr(access,"authorize_booking_availability",check)
     db=Mock(side_effect=AssertionError("denied booking must not open DB"))
     monkeypatch.setattr(routes,"connect_database",db)
     async def execute(on_event):
@@ -136,12 +133,11 @@ async def test_booking_stream_revocation_before_delta(monkeypatch,status,code):
 
 @pytest.mark.asyncio
 async def test_booking_stream_revocation_after_delta(monkeypatch):
-    from app.integrations import booking_authorization
     from unittest.mock import Mock
     tech=VerifiedUserContext(member_id=1,organization_id=2,role="TECHNICIAN")
     marker={"kind":"booking_availability_read","work_order_ids":[81]}
     check=AsyncMock(side_effect=[None,HTTPException(403)])
-    monkeypatch.setattr(booking_authorization,"authorize_booking_availability",check)
+    monkeypatch.setattr(access,"authorize_booking_availability",check)
     db=Mock(side_effect=AssertionError("booking-only result must not open DB"))
     monkeypatch.setattr(routes,"connect_database",db)
     async def execute(on_event):

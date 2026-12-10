@@ -6,7 +6,7 @@ from app.conversations.access import (
     filter_history_messages, require_inventory_sources, require_document_sources,
     _INVENTORY_READ,
 )
-from app.api.dependencies import authorization
+from app.conversations import access
 from app.schemas.auth import VerifiedUserContext
 
 MARKER={"kind":"inventory_read"}
@@ -24,8 +24,8 @@ def test_inventory_history_is_conservatively_hidden():
 async def test_inventory_marker_requires_only_inventory_permission(monkeypatch):
     check=AsyncMock(side_effect=HTTPException(status_code=403))
     document=AsyncMock()
-    monkeypatch.setattr(authorization,"authorize_inventory_read",check)
-    monkeypatch.setattr(authorization,"authorize_document_management",document)
+    monkeypatch.setattr(access,"authorize_inventory_read",check)
+    monkeypatch.setattr(access,"authorize_document_management",document)
     await require_document_sources(USER,3,"fixture",[MARKER])
     document.assert_not_awaited()
     with pytest.raises(HTTPException) as exc:
@@ -38,7 +38,7 @@ async def test_inventory_marker_requires_only_inventory_permission(monkeypatch):
 async def test_live_inventory_capability_independent_of_document_role(monkeypatch):
     from app.conversations.access import effective_inventory_access, get_allowed_document_ids
     check=AsyncMock(return_value=None)
-    monkeypatch.setattr(authorization,"authorize_inventory_read",check)
+    monkeypatch.setattr(access,"authorize_inventory_read",check)
     assert await effective_inventory_access(USER,3,"fixture") is True
     message={"role":"assistant","content":"stock","sources":[MARKER]}
     allowed=get_allowed_document_ids(None, document_ids={_INVENTORY_READ},
