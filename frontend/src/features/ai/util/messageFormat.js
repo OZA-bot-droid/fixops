@@ -68,7 +68,13 @@ export function parseMessageLines(content) {
       continue;
     }
 
-    // 2. Markdown 표
+    // 2. 구분선 (목록보다 먼저 검사)
+    if (/^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) {
+      result.push({ kind: "divider" });
+      continue;
+    }
+
+    // 3. Markdown 표
     if (line.includes("|")) {
       const headers = parseTableRow(line);
 
@@ -109,23 +115,32 @@ export function parseMessageLines(content) {
       }
     }
 
-    // 3. 제목
-    if (/^#{1,6}\s+/.test(line)) {
+    // 4. 제목
+    const heading = line.match(/^(#{1,6})[ \t]+(.+)$/);
+    const list = line.match(/^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/);
+    const quote = line.match(/^\s*>[ \t]?(.*)$/);
+
+    if (heading) {
+      result.push({ kind: "heading", level: heading[1].length, text: heading[2] });
+    }
+
+    // 5. 목록: 원본 번호를 유지하고 들여쓰기는 화면 폭에 맞춰 제한한다.
+    else if (list) {
+      const indent = list[1].replace(/\t/g, "    ").length;
       result.push({
-        kind: "heading",
-        text: line.replace(/^#{1,6}\s+/, ""),
+        kind: /^\d/.test(list[2]) ? "ordered" : "bullet",
+        marker: list[2],
+        depth: Math.min(3, Math.floor(indent / 2)),
+        text: list[3],
       });
     }
 
-    // 4. 목록
-    else if (/^\s*[-*]\s+/.test(line)) {
-      result.push({
-        kind: "bullet",
-        text: line.replace(/^\s*[-*]\s+/, ""),
-      });
+    // 6. 인용문
+    else if (quote) {
+      result.push({ kind: "quote", text: quote[1] });
     }
 
-    // 5. 일반 문자열
+    // 7. 일반 문자열
     else {
       result.push({
         kind: "text",
