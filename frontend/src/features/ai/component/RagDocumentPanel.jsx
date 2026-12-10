@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
 import { getDocumentErrorMessage } from "../util/errors.js";
 import AIActionModal from "./AIActionModal.jsx";
-import { useToast } from "../../../components/ui/ToastProvider";
 
 import {
   getRagDocuments,
@@ -62,23 +61,6 @@ export default function RagDocumentPanel({
   const canView = role === "ADMIN" && canRead;
   const canManage = canView && canWrite;
   const busy = uploading || processingId !== null || loadingDocuments;
-
-  const { notify } = useToast();
-  const toastMounted = useRef(false);
-
-  useEffect(() => {
-    toastMounted.current = true;
-
-    return () => {
-      toastMounted.current = false;
-    };
-  }, []);
-
-  function success(text) {
-    if (toastMounted.current) {
-      notify(text, { tone: "success" });
-    }
-  }
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
