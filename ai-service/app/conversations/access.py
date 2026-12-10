@@ -1,12 +1,26 @@
 """대화 이력에 포함된 RAG 문서 및 MCP 업무 데이터의 현재 접근권한 검증"""
 
+import asyncio
 from dataclasses import dataclass
 
+from fastapi import HTTPException
 import psycopg
 from pydantic import ValidationError
 
-from app.integrations.workorder_authorization import MAX_BATCH, MAX_ID
+from app.api.dependencies.authorization import (
+    authorize_inventory_read,
+    authorize_asset_read,
+    authorize_document_management,
+    authorize_workorder_admin_read,
+    authorize_workorder_my_read,
+)
+from app.integrations.workorder_authorization import (
+    MAX_BATCH,
+    MAX_ID,
+    authorize_workorder_items
+)
 from app.schemas.mcp_source import McpSource
+from app.integrations.booking_authorization import authorize_booking_availability
 
 
 # 실제 문서 ID와 구분되는 내부 접근 권한 식별자
@@ -50,22 +64,29 @@ class WorkOrderDependencies:
 
 def parse_workorder_marker(source: object) -> WorkOrderDependencies:
     """Parse exactly one private marker; malformed dependencies must never grant access."""
+
     if not isinstance(source, dict):
         raise ValueError("Invalid WorkOrder marker")
+
     kind = source.get("kind")
     if kind == "workorder_read" and set(source) == {"kind"}:
         return WorkOrderDependencies(True, ())
+
     if kind == "workorder_my_read" and set(source) == {"kind"}:
         return WorkOrderDependencies(False, (), True)
+
     if kind not in ("workorder_item_read", "booking_availability_read") or set(source) != {"kind", "work_order_ids"}:
         raise ValueError("Invalid WorkOrder marker")
+
     ids = source["work_order_ids"]
     if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_BATCH
             or any(type(i) is not int or not 0 < i <= MAX_ID for i in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError("Invalid WorkOrder marker")
+
     if kind == "booking_availability_read":
         return WorkOrderDependencies(False, (), booking_batches=(tuple(ids),))
+
     return WorkOrderDependencies(False, (tuple(ids),))
 
 
@@ -76,42 +97,62 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     the verified conversation scope and authorize every dependency separately.
     An invalid marker or exceeded limit aborts collection; never truncate.
     """
+
     if not isinstance(sources, list):
         raise ValueError("Invalid sources")
+
     admin_read = False
     my_read = False
     ids: dict[int, None] = {}
     booking_ids: dict[int, None] = {}
     marker_count = 0
+
     for source in sources:
         if not isinstance(source, dict):
             raise ValueError("Invalid source")
+
         kind = source.get("kind")
         if kind is not None and not isinstance(kind, str):
             raise ValueError("Invalid source kind")
+
         if kind not in _WORKORDER_KINDS:
             continue
+
         marker_count += 1
         if marker_count > MAX_WORKORDER_MARKERS:
             raise ValueError("Too many WorkOrder markers")
+
         dependency = parse_workorder_marker(source)
         admin_read |= dependency.admin_read
         my_read |= dependency.my_read
+
         for batch in dependency.booking_batches:
             for item in batch:
                 booking_ids[item] = None
+
                 if len(booking_ids) > MAX_WORKORDER_DEPENDENCY_IDS:
                     raise ValueError("Too many booking dependencies")
+
         for batch in dependency.batches:
             for item in batch:
+
                 ids[item] = None
                 if len(ids) > MAX_WORKORDER_DEPENDENCY_IDS:
                     raise ValueError("Too many WorkOrder dependencies")
+
     ordered = tuple(ids)
-    return WorkOrderDependencies(admin_read, tuple(
-        ordered[i:i + MAX_BATCH] for i in range(0, len(ordered), MAX_BATCH)
-    ), my_read, tuple(tuple(booking_ids)[i:i + MAX_BATCH]
-                      for i in range(0, len(booking_ids), MAX_BATCH)))
+    return WorkOrderDependencies(
+        admin_read,
+        tuple(
+            ordered[i:i + MAX_BATCH]
+            for i in range(0, len(ordered), MAX_BATCH)
+        ),
+        my_read,
+        tuple(
+            tuple(booking_ids)[i:i + MAX_BATCH]
+            for i in range(0, len(booking_ids), MAX_BATCH)
+        )
+    )
 
 
 
@@ -130,17 +171,15 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     No singleton retry or fallback: the downstream endpoint is all-or-nothing.
     Authentication and availability failures abort the whole resolution.
     """
-    from fastapi import HTTPException
-    from app.api.dependencies.authorization import authorize_workorder_admin_read, authorize_workorder_my_read
-    from app.integrations.workorder_authorization import authorize_workorder_items
-    from app.integrations.booking_authorization import authorize_booking_availability
 
     try:
         deps = collect_workorder_dependencies(sources)
     except ValueError:
         return WorkOrderAccess()
+
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return WorkOrderAccess()
+
     if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
         return WorkOrderAccess()
 
@@ -148,7 +187,9 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     if deps.admin_read and user.role == "ADMIN":
         try:
             await authorize_workorder_admin_read(
-                user=user, complex_id=complex_id, access_token=access_token,
+                user=user,
+                complex_id=complex_id,
+                access_token=access_token,
             )
         except HTTPException as exc:
             if exc.status_code != 403:
@@ -159,7 +200,12 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     my_read = False
     if deps.my_read and user.role == "TECHNICIAN":
         try:
-            await authorize_workorder_my_read(user=user, complex_id=complex_id, access_token=access_token)
+            await authorize_workorder_my_read(
+                user=user,
+                complex_id=complex_id,
+                access_token=access_token
+            )
+
         except HTTPException as exc:
             if exc.status_code != 403:
                 raise
@@ -170,7 +216,9 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     for batch in deps.batches:
         try:
             await authorize_workorder_items(
-                user=user, complex_id=complex_id, access_token=access_token,
+                user=user,
+                complex_id=complex_id,
+                access_token=access_token,
                 work_order_ids=list(batch),
             )
         except HTTPException as exc:
@@ -178,41 +226,66 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
                 raise
         else:
             allowed.update(batch)
+
     booking_allowed = set()
     for batch in deps.booking_batches:
         try:
             await authorize_booking_availability(
-                user=user, complex_id=complex_id, access_token=access_token,
+                user=user,
+                complex_id=complex_id,
+                access_token=access_token,
                 work_order_ids=list(batch),
             )
+
         except HTTPException as exc:
             if exc.status_code != 403:
                 raise
         else:
             booking_allowed.update(batch)
-    return WorkOrderAccess(admin_read, frozenset(allowed), my_read, frozenset(booking_allowed))
+
+    return WorkOrderAccess(
+        admin_read,
+        frozenset(allowed),
+        my_read,
+        frozenset(booking_allowed)
+    )
 
 
 def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = None) -> bool:
     """All dependencies must be covered by independent live decisions."""
+
     try:
         deps = collect_workorder_dependencies(sources)
     except ValueError:
         return False
+
     if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
         return True
+
     if decision is None:
         return False
-    return ((not deps.admin_read or decision.admin_read is True)
-            and (not deps.my_read or decision.my_read is True)
-            and all(item in decision.item_ids for batch in deps.batches for item in batch)
-            and all(item in decision.booking_ids for batch in deps.booking_batches for item in batch))
+
+    return (
+        (not deps.admin_read or decision.admin_read is True)
+        and (not deps.my_read or decision.my_read is True)
+        and all(
+            item in decision.item_ids
+            for batch in deps.batches
+            for item in batch
+        )
+        and all(
+            item in decision.booking_ids
+            for batch in deps.booking_batches
+            for item in batch
+        )
+    )
 
 
 async def require_workorder_sources(user, complex_id, access_token, sources) -> None:
     """Strict live recheck for a single result or inherited dependency set."""
-    from fastapi import HTTPException
+
     decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+
     if not workorder_sources_accessible(sources, decision):
         raise HTTPException(403, "WorkOrder access denied")
 
@@ -368,7 +441,7 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if kind in _BUSINESS_MARKERS:
                 ids.add(_BUSINESS_MARKERS[kind])
                 continue
-            
+
             if source.get("kind") == "document_listing":
 
                 ids.add(
@@ -426,7 +499,7 @@ def get_allowed_document_ids(
     # 기존 TECHNICIAN 문서 목록 조회 권한 유지
     if role in ("ADMIN", "TECHNICIAN") and _DOCUMENT_LISTING_STAFF in document_ids:
         capabilities.add(_DOCUMENT_LISTING_STAFF)
-    
+
     document_ids = {i for i in document_ids if i > 0}
     if not document_ids:
         return capabilities
@@ -562,10 +635,18 @@ def message_is_accessible(
 
             if (
                 source.get("listing_role", "ADMIN") not in ("ADMIN", "TECHNICIAN")
-                or (_DOCUMENT_LISTING_STAFF if source.get("listing_role") == "TECHNICIAN" else _DOCUMENT_LISTING_ADMIN) not in allowed_ids
+                or (
+                    _DOCUMENT_LISTING_STAFF
+                    if source.get("listing_role") == "TECHNICIAN"
+                    else _DOCUMENT_LISTING_ADMIN
+                ) not in allowed_ids
                 or not isinstance(dependencies, list)
-                or any(type(i) is not int or i <= 0 or i not in allowed_ids
-                       for i in dependencies)
+                or any(
+                    type(i) is not int
+                    or i <= 0
+                    or i not in allowed_ids
+                    for i in dependencies
+                )
             ):
                 return False
 
@@ -616,6 +697,7 @@ def filter_history_messages(
             ):
                 filtered.extend([user_message, assistant_message])
             index += 2
+
         else:
             index += 1
 
@@ -627,21 +709,27 @@ async def filter_workorder_history(messages, *, user, complex_id, access_token):
 
     Preserve private dependencies for inheritance; never expose unverified pairs.
     """
+
     sources = []
     for message in messages:
         if message["role"] == "assistant":
             sources.extend(message.get("sources", []))
+
     decision = await resolve_workorder_access(user, complex_id, access_token, sources)
     filtered = []
     index = 0
+
     while index + 1 < len(messages):
         first, second = messages[index:index + 2]
+
         if first["role"] == "user" and second["role"] == "assistant":
             if workorder_sources_accessible(second.get("sources", []), decision):
                 filtered.extend((first, second))
             index += 2
+
         else:
             index += 1
+
     return filtered
 
 
@@ -734,16 +822,33 @@ async def effective_document_role(user, complex_id, access_token):
     """A denied document grant masks RAG history without denying ordinary chat."""
     if user.role != "ADMIN":
         return user.role
-    from fastapi import HTTPException
-    from app.api.dependencies.authorization import authorize_document_management
+
     try:
-        await authorize_document_management(user=user, complex_id=complex_id,
-            access_token=access_token, permission_code="AI_DOCUMENT_READ")
+        await authorize_document_management(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token, permission_code="AI_DOCUMENT_READ"
+        )
+
     except HTTPException as exc:
         if exc.status_code == 403:
             return "USER"
         raise
+
     return "ADMIN"
+
+
+async def await_access_checks(*checks):
+    """독립적인 권한 검증을 동시에 실행하고 모든 결과를 확인한다."""
+
+    results = await asyncio.gather(*checks, return_exceptions=True)
+
+    # HTTPException과 취소를 그대로 전달하고 일부 검증 성공만으로 허용하지 않음
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+
+    return results
 
 
 async def require_document_sources(user, complex_id, access_token, sources):
@@ -766,8 +871,6 @@ async def require_document_sources(user, complex_id, access_token, sources):
     ):
         return
 
-    from app.api.dependencies.authorization import authorize_document_management
-
     await authorize_document_management(
         user=user,
         complex_id=complex_id,
@@ -780,8 +883,6 @@ async def require_inventory_sources(user, complex_id, access_token, sources):
     """Inventory 기반 응답의 저장 및 반환 전 현재 조회 권한을 재검증"""
 
     if has_inventory_dependency(sources):
-        from app.api.dependencies.authorization import authorize_inventory_read
-
         await authorize_inventory_read(
             user=user,
             complex_id=complex_id,
@@ -792,14 +893,15 @@ async def require_inventory_sources(user, complex_id, access_token, sources):
 async def effective_inventory_access(user, complex_id, access_token):
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return False
-    from fastapi import HTTPException
-    from app.api.dependencies.authorization import authorize_inventory_read
+
     try:
         await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
+
     except HTTPException as exc:
         if exc.status_code == 403:
             return False
         raise
+
     return True
 
 
@@ -813,8 +915,10 @@ def has_inventory_dependency(sources):
 
 async def effective_cached_inventory_access(user, complex_id, access_token, response):
     assistant = response.get("assistant_message")
+
     if not isinstance(assistant, dict) or not has_inventory_dependency(assistant.get("sources")):
         return False
+
     return await effective_inventory_access(user, complex_id, access_token)
 
 
@@ -842,14 +946,19 @@ async def require_asset_sources(user, complex_id, access_token, sources):
 async def effective_asset_access(user, complex_id, access_token):
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return False
-    from fastapi import HTTPException
-    from app.api.dependencies.authorization import authorize_asset_read
+
     try:
-        await authorize_asset_read(user=user, complex_id=complex_id, access_token=access_token)
+        await authorize_asset_read(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token
+        )
+
     except HTTPException as exc:
         if exc.status_code == 403:
             return False
         raise
+
     return True
 
 

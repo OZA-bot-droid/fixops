@@ -13,8 +13,13 @@ from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat, authorize_admin_permission
+from app.api.dependencies.authorization import (
+    authorize_document_access,
+    authorize_household_chat,
+    authorize_admin_permission
+)
 from app.conversations.access import (
+    await_access_checks,
     get_allowed_document_ids,
     effective_document_role,
     require_document_sources,
@@ -52,6 +57,7 @@ router = APIRouter(
     prefix="/ai/conversations",
     tags=["AI conversations"],
 )
+
 
 def require_owned_conversation(
     connection: psycopg.Connection,
@@ -278,7 +284,7 @@ async def get_conversation_detail(
     document_role = await effective_document_role(user, conversation['complex_id'], access_token)
     inventory_allowed = await effective_inventory_access(user, conversation['complex_id'], access_token)
     asset_allowed = await effective_asset_access(user, conversation['complex_id'], access_token)
-    
+
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -579,37 +585,51 @@ async def send_message(
     return build_success_response(result)
 
 
-
 async def require_stream_document_access(user, complex_id, access_token, sources):
-    """Check private source dependencies, including non-public listing metadata."""
+    """각 Chunk의 업무별 접근 권한 및 문서 ACL을 현재 상태로 검증"""
+
     if not sources:
         return
-    await require_inventory_sources(user, complex_id, access_token, sources)
-    await require_asset_sources(user, complex_id, access_token, sources)
-    await require_document_sources(user, complex_id, access_token, sources)
-    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+
+    # 독립적인 권한 검증을 병렬 실행하고 모든 검증 성공 이후에만 전달
+    _, _, _, decision = await await_access_checks(
+        require_inventory_sources(user, complex_id, access_token, sources),
+        require_asset_sources(user, complex_id, access_token, sources),
+        require_document_sources(user, complex_id, access_token, sources),
+        resolve_workorder_access(user, complex_id, access_token, sources),
+    )
+
     if not workorder_sources_accessible(sources, decision):
         raise HTTPException(status_code=403, detail="WorkOrder access denied")
+
     def check_acl():
         message = {"role": "assistant", "sources": sources}
         document_ids = referenced_document_ids([message])
+
+        # 현재 검증을 통과한 실제 업무 의존성만 허용
+        scope = dict(
+            document_ids=document_ids,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            complex_id=complex_id,
+            role=user.role,
+            inventory_allowed=_INVENTORY_READ in document_ids,
+            asset_allowed=_ASSET_READ in document_ids,
+        )
+
         if any(i > 0 for i in document_ids):
             with connect_database() as connection:
-                allowed = get_allowed_document_ids(
-                    connection, document_ids=document_ids,
-                    member_id=user.member_id, organization_id=user.organization_id,
-                    complex_id=complex_id, role=user.role,
-                )
+                allowed = get_allowed_document_ids(connection, **scope)
         else:
-            allowed = get_allowed_document_ids(
-                None, document_ids=document_ids, member_id=user.member_id,
-                organization_id=user.organization_id, complex_id=complex_id, role=user.role,
-            )
-        allowed.add(_INVENTORY_READ)
-        allowed.add(_ASSET_READ)
+            allowed = get_allowed_document_ids(None, **scope)
+
         return message_is_accessible(message, allowed, workorder_access=decision)
+
     if not await run_in_threadpool(check_acl):
-        raise HTTPException(status_code=403, detail="Document access changed")
+        raise HTTPException(
+            status_code=403,
+            detail="Document access changed",
+        )
 
 
 @router.post("/start/stream")
@@ -647,13 +667,16 @@ async def start_conversation_stream(
 
     async def execute(on_event):
         return await start_conversation_message(
-            body=body, user=user, access_token=access_token,
-            request_key=idempotency_key, on_event=on_event,
+            body=body,
+            user=user,
+            access_token=access_token,
+            request_key=idempotency_key,
+            on_event=on_event,
             on_document_sources=remember_sources,
         )
 
     async def before_delivery():
-        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
+        await require_chat_scope(user=user,complex_id=body.complex_id, access_token=access_token)
         await require_stream_document_access(user, body.complex_id, access_token, dependencies)
 
     return StreamingResponse(
@@ -689,12 +712,13 @@ async def send_message_stream(
         organization_id=user.organization_id,
         **user.occupancy_scope(),
     )
-    
+
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     await require_chat_scope(
-        user=user, access_token=access_token,
+        user=user,
+        access_token=access_token,
         complex_id=conversation["complex_id"],
     )
 
@@ -720,9 +744,12 @@ async def send_message_stream(
 
     async def execute(on_event):
         return await send_conversation_message(
-            conversation_id=conversation_id, body=body,
-            user=user, access_token=access_token,
-            request_key=idempotency_key, on_event=on_event,
+            conversation_id=conversation_id,
+            body=body,
+            user=user,
+            access_token=access_token,
+            request_key=idempotency_key,
+            on_event=on_event,
             on_document_sources=remember_sources,
         )
 

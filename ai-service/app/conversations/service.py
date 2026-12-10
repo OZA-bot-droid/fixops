@@ -23,6 +23,9 @@ from app.api.dependencies.authorization import (
 )
 
 from app.conversations.access import (
+    await_access_checks,
+    _INVENTORY_READ,
+    _ASSET_READ,
     filter_history_messages,
     inherited_access_dependencies,
     effective_document_role,
@@ -276,47 +279,11 @@ def _guard_stream_events(
 
             if snapshot:
 
-                # 문서 조회 권한 검증
-                await require_document_sources(
-                    user,
-                    complex_id,
-                    access_token,
-                    snapshot,
-                )
-
-                # Inventory 조회 권한 검증
-                await require_inventory_sources(
-                    user,
-                    complex_id,
-                    access_token,
-                    snapshot,
-                )
-
-                # Asset 조회 권한 검증
-                await require_asset_sources(
-                    user,
-                    complex_id,
-                    access_token,
-                    snapshot,
-                )
-
-                # 현재 문서 및 업무별 접근 권한 조회
-                document_role = await effective_document_role(
-                    user,
-                    complex_id,
-                    access_token,
-                )
-
-                inventory_allowed = await effective_inventory_access(
-                    user,
-                    complex_id,
-                    access_token,
-                )
-
-                asset_allowed = await effective_asset_access(
-                    user,
-                    complex_id,
-                    access_token,
+                # 실제 Source에 필요한 권한만 확인하고 독립적인 검증은 동시에 실행
+                await await_access_checks(
+                    require_document_sources(user, complex_id, access_token, snapshot),
+                    require_inventory_sources(user, complex_id, access_token, snapshot),
+                    require_asset_sources(user, complex_id, access_token, snapshot),
                 )
 
                 def verify_sources():
@@ -327,26 +294,26 @@ def _guard_stream_events(
                         "sources": snapshot,
                     }
 
-                    ids = referenced_document_ids(
-                        [candidate]
+                    ids = referenced_document_ids([candidate])
+
+                    # 위의 권한 검증이 모두 성공한 경우에만 업무별 접근권한 적용
+                    scope = dict(
+                        document_ids=ids,
+                        member_id=user.member_id,
+                        organization_id=user.organization_id,
+                        complex_id=complex_id,
+                        role=user.role,
+                        inventory_allowed=_INVENTORY_READ in ids,
+                        asset_allowed=_ASSET_READ in ids,
                     )
 
-                    with connect_database() as connection:
-                        allowed = get_allowed_document_ids(
-                            connection,
-                            document_ids=ids,
-                            member_id=user.member_id,
-                            organization_id=user.organization_id,
-                            complex_id=complex_id,
-                            role=document_role,
-                            inventory_allowed=inventory_allowed,
-                            asset_allowed=asset_allowed,
-                        )
+                    if any(i > 0 for i in ids):
+                        with connect_database() as connection:
+                            allowed = get_allowed_document_ids(connection, **scope)
+                    else:
+                        allowed = get_allowed_document_ids(None, **scope)
 
-                    return message_is_accessible(
-                        candidate,
-                        allowed,
-                    )
+                    return message_is_accessible(candidate, allowed)
 
                 if not await run_in_threadpool(verify_sources):
                     raise HTTPException(

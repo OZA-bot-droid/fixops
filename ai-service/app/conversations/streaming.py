@@ -14,8 +14,8 @@ from app.core.exceptions import AIProviderUnavailableError
 
 
 logger = logging.getLogger(__name__)
-STREAM_CHUNK_SIZE = 64
-STREAM_CHUNK_INTERVAL = 0.25
+STREAM_CHUNK_SIZE = 32
+STREAM_CHUNK_INTERVAL = 0.15
 
 
 def classify_stream_error(exc: Exception) -> dict:
@@ -75,50 +75,20 @@ async def stream_agent_response(
     if allow_verified_deltas and (
         not buffer_events or before_delivery is None
     ):
-        raise ValueError(
-            "Verified streaming requires delivery authorization"
-        )
+        raise ValueError("Verified streaming requires delivery authorization")
 
     queue = asyncio.Queue(maxsize=32)
 
     emitted = False
     final_ready = False
 
-    pending_parts = []
     answer_parts = []
-
-    pending_size = 0
-    last_flush = monotonic()
-
-    async def flush_pending():
-        """수집된 Token을 하나의 Chunk로 전달"""
-
-        nonlocal emitted
-        nonlocal pending_size
-        nonlocal last_flush
-
-        if not pending_parts:
-            return
-
-        text = "".join(pending_parts)
-
-        pending_parts.clear()
-        pending_size = 0
-
-        await queue.put((
-            "delta",
-            {"text": text},
-        ))
-
-        emitted = True
-        last_flush = monotonic()
 
     async def on_event(name, data):
         """Agent 내부 Event와 외부 SSE Event를 구분하여 처리"""
 
         nonlocal emitted
         nonlocal final_ready
-        nonlocal pending_size
 
         if buffer_events:
 
@@ -146,17 +116,11 @@ async def stream_agent_response(
                 if not text:
                     return
 
-                pending_parts.append(text)
                 answer_parts.append(text)
-                pending_size += len(text)
 
-                # 첫 번째 Chunk는 즉시 전달하고 이후 Token은 일정 단위로 수집
-                if (
-                    not emitted
-                    or pending_size >= STREAM_CHUNK_SIZE
-                    or monotonic() - last_flush >= STREAM_CHUNK_INTERVAL
-                ):
-                    await flush_pending()
+                # 소비자가 시간 및 크기 기준으로 묶고 전달 직전 권한을 검증
+                await queue.put(("verified_delta", {"text": text}))
+                emitted = True
 
                 return
 
@@ -183,7 +147,6 @@ async def stream_agent_response(
     async def produce():
         try:
             result = await execute(on_event)
-
             content = result["assistant_message"]["content"]
 
             # Streaming 답변과 최종 저장 응답의 정합성 검증
@@ -194,8 +157,6 @@ async def stream_agent_response(
                         status_code=403,
                         detail="Final answer changed",
                     )
-
-                await flush_pending()
 
             # Streaming을 수행하지 않은 경우 검증된 최종 답변 전달
             if not emitted:
@@ -233,13 +194,20 @@ async def stream_agent_response(
 
     task = asyncio.create_task(produce())
 
+    # 다른 Event를 먼저 꺼낸 경우 순서를 유지하기 위해 다음 반복에서 처리
+    deferred = None
+    first_chunk = True
+    started_at = monotonic()
+    last_delivery = None
+
     try:
         while True:
             try:
-                name, data = await asyncio.wait_for(
-                    queue.get(),
-                    timeout=15,
-                )
+                if deferred is not None:
+                    name, data = deferred
+                    deferred = None
+                else:
+                    name, data = await asyncio.wait_for(queue.get(), timeout=15)
 
             except TimeoutError:
                 if before_delivery is not None:
@@ -256,10 +224,51 @@ async def stream_agent_response(
                 yield ": heartbeat\n\n"
                 continue
 
+            if name == "verified_delta":
+                parts = [data["text"]]
+                size = len(parts[0])
+
+                # 첫 번째 Token은 즉시 전달하고 이후에는 실제 시간 제한까지 수집
+                if not first_chunk:
+                    deadline = monotonic() + STREAM_CHUNK_INTERVAL
+
+                    while size < STREAM_CHUNK_SIZE:
+                        remaining = deadline - monotonic()
+
+                        if remaining <= 0:
+                            break
+
+                        try:
+                            next_name, next_data = await asyncio.wait_for(
+                                queue.get(), timeout=remaining,
+                            )
+                        except TimeoutError:
+                            break
+
+                        if next_name != "verified_delta":
+                            if next_name == "error":
+                                # 실패가 확인되면 아직 전달하지 않은 Chunk 폐기
+                                name, data = next_name, next_data
+                            else:
+                                deferred = (next_name, next_data)
+                            break
+
+                        parts.append(next_data["text"])
+                        size += len(next_data["text"])
+
+                if name != "error":
+                    name = "delta"
+                    data = {"text": "".join(parts)}
+
             # 각 SSE Chunk 및 최종 응답 전달 직전 현재 권한 재검증
             if before_delivery is not None and name != "error":
                 try:
+                    check_started = monotonic()
                     await before_delivery()
+                    logger.debug(
+                        "SSE delivery authorization: elapsed_ms=%.1f",
+                        (monotonic() - check_started) * 1000,
+                    )
 
                 except Exception as exc:
                     yield event(
@@ -267,6 +276,15 @@ async def stream_agent_response(
                         classify_stream_error(exc),
                     )
                     break
+
+            if name == "delta":
+                now = monotonic()
+                logger.debug(
+                    "SSE chunk delivery: elapsed_ms=%.1f",
+                    (now - (last_delivery if last_delivery is not None else started_at)) * 1000,
+                )
+                last_delivery = now
+                first_chunk = False
 
             yield event(name, data)
 
