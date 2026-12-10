@@ -32,6 +32,8 @@ def make_retriever():
         }
     )
 
+    model.model_name = "text-embedding-3-small"
+
     retriever = RagRetriever(
         store=store,
         embedding_model=model,
@@ -42,65 +44,74 @@ def make_retriever():
 
 def test_retrieve_calls_authorized_search():
     retriever, store = make_retriever()
-    store.search_authorized.return_value = [make_result()]
+    store.search_for_member.return_value = [make_result()]
 
-    results = retriever.retrieve(
+    results = retriever.retrieve_for_member(
         query="펌프 점검",
         organization_id=1,
         complex_id=2,
-        allowed_document_ids=[10],
+        member_id=10,
+        role="TECHNICIAN",
         top_k=3,
     )
 
     assert len(results) == 1
     assert results[0].score == 0.95
 
-    store.search_authorized.assert_called_once_with(
+    store.search_for_member.assert_called_once_with(
         query_embedding=[1.0, 0.0, 0.0],
+        embedding_model="text-embedding-3-small",
         organization_id=1,
         complex_id=2,
-        allowed_document_ids=[10],
+        member_id=10,
+        role="TECHNICIAN",
         top_k=3,
     )
 
 
-def test_empty_permissions_do_not_search():
+def test_empty_permissions_return_no_results():
     retriever, store = make_retriever()
+    store.search_for_member.return_value = []
 
-    results = retriever.retrieve(
-        query="펌프 점검",
-        organization_id=1,
-        complex_id=2,
-        allowed_document_ids=[],
+    results = retriever.retrieve_for_member(
+        query="펌프 점검", organization_id=1, complex_id=2,
+        member_id=10, role="TECHNICIAN",
     )
 
     assert results == []
-    store.search_authorized.assert_not_called()
+    store.search_for_member.assert_called_once_with(
+        query_embedding=[1.0, 0.0, 0.0],
+        embedding_model="text-embedding-3-small",
+        member_id=10, organization_id=1, complex_id=2,
+        role="TECHNICIAN", top_k=3,
+    )
 
 
 def test_empty_query_is_rejected():
     retriever, store = make_retriever()
 
     with pytest.raises(ValueError):
-        retriever.retrieve(
+        retriever.retrieve_for_member(
             query="   ",
             organization_id=1,
             complex_id=2,
-            allowed_document_ids=[10],
+            member_id=10,
+        role="TECHNICIAN",
         )
 
-    store.search_authorized.assert_not_called()
+    store.search_for_member.assert_not_called()
 
 
 def test_search_returns_source_information():
     retriever, store = make_retriever()
-    store.search_authorized.return_value = [make_result()]
+    store.search_for_member.return_value = [make_result()]
 
-    results = retriever.retrieve(
+    results = retriever.retrieve_for_member(
         query="펌프 점검",
         organization_id=1,
         complex_id=2,
-        allowed_document_ids=[10],
+        member_id=10,
+        role="TECHNICIAN",
     )
 
     chunk = results[0].chunk

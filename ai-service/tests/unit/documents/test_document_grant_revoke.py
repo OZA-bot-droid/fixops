@@ -87,22 +87,19 @@ def test_unauthorized_document_skips_revoke(monkeypatch):
     revoke.assert_not_called()
 
 
-def test_self_revoke_is_blocked(monkeypatch):
-    _, lock, revoke = setup_database(monkeypatch)
-
+def test_self_revoke_targets_only_own_grant(monkeypatch):
+    connection, lock, revoke = setup_database(monkeypatch)
     params = make_params()
     params["target_member_id"] = 10
 
-    with pytest.raises(
-        ValueError,
-        match="Cannot revoke your own",
-    ):
-        document_service.revoke_pdf_document_grant(
-            **params
-        )
-
-    lock.assert_not_called()
-    revoke.assert_not_called()
+    assert document_service.revoke_pdf_document_grant(**params) is True
+    lock.assert_called_once_with(
+        connection, document_id=100, organization_id=1,
+        complex_id=None, member_id=10,
+    )
+    revoke.assert_called_once_with(
+        connection, document_id=100, target_member_id=10,
+    )
 
 
 def test_repository_revoke_targets_one_grant():
@@ -135,7 +132,7 @@ async def test_technician_cannot_revoke(monkeypatch):
 
     monkeypatch.setattr(
         documents,
-        "authorize_document_access",
+        "authorize_document_management",
         authorize,
     )
 
@@ -160,7 +157,7 @@ async def test_technician_cannot_revoke(monkeypatch):
 async def test_missing_grant_returns_404(monkeypatch):
     monkeypatch.setattr(
         documents,
-        "authorize_document_access",
+        "authorize_document_management",
         AsyncMock(
             return_value=SimpleNamespace(
                 member_id=10,

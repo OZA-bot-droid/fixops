@@ -23,8 +23,8 @@ def make_tools(role: str):
     )
 
 
-def test_admin_has_document_management_tool():
-    """ADMIN은 문서 검색과 목록 조회가 가능하다."""
+def test_admin_has_document_read_tools():
+    """ADMIN은 접근 범위 내 문서 검색, 목록 및 요약 조회가 가능하다."""
     tools = make_tools("ADMIN")
 
     names = {tool.name for tool in tools}
@@ -32,17 +32,20 @@ def test_admin_has_document_management_tool():
     assert names == {
         "search_facility_manuals",
         "list_facility_documents",
+        "summarize_facility_documents",
     }
 
 
-def test_technician_has_only_search_tool():
-    """TECHNICIAN은 관리 목록을 조회할 수 없다."""
+def test_technician_has_scoped_document_read_tools():
+    """TECHNICIAN은 자신의 접근 범위 내 문서 조회 Tool을 사용할 수 있다."""
     tools = make_tools("TECHNICIAN")
 
     names = {tool.name for tool in tools}
 
     assert names == {
         "search_facility_manuals",
+        "list_facility_documents",
+        "summarize_facility_documents",
     }
 
 
@@ -191,6 +194,7 @@ async def test_admin_listing_records_successful_execution(
     # 목록 조회는 페이지 출처 대신 ADMIN 접근 의존성을 기록한다.
     assert sources == [{
         "kind": "document_listing",
+        "listing_role": "ADMIN",
         "document_ids": [document["document_id"] for document in documents],
     }]
 
