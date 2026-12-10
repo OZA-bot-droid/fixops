@@ -1,6 +1,6 @@
 import { useToast } from "../../components/ui/ToastProvider";
 import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "../member/OrganizationProvider";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -28,7 +28,8 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
   const [unitStatusFilter, setUnitStatusFilter] = useState("ALL");
   const [buildingStatusFilter, setBuildingStatusFilter] = useState("ALL");
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
-  //const rootCreationAttempt = useRef(null);
+  const rootCreationAttempt = useRef(null);
+  const [rootCreating, setRootCreating] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
@@ -42,6 +43,36 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [organizationId, complexId, revision]);
+  const hasBuildingRoot = kind === "BUILDING" && items.some(item => item.locationType === "COMPLEX" && item.parentId == null);
+  useEffect(() => {
+    // 승인된 공동주택 단지의 위치 목록에 루트가 없으면 화면 진입 후 한 번 자동 생성한다.
+    if (kind !== "BUILDING" || !writable || complexId == null || loading || error || form || hasBuildingRoot) return;
+    const scopeKey = `${organizationId}:${complexId}`;
+    if (rootCreationAttempt.current === scopeKey) return;
+    rootCreationAttempt.current = scopeKey;
+    setRootCreating(true);
+    const displayName = String(complex?.display_name || complex?.name || `단지 #${complexId}`).trim() || `단지 #${complexId}`;
+    const kaptCode = String(complex?.kapt_code || `C${complexId}`).trim() || `C${complexId}`;
+    createLocation(organizationId, complexId, {
+      parentId: null,
+      locationType: "COMPLEX",
+      code: kaptCode,
+      name: displayName,
+    }).then(() => {
+      notify("선택한 단지의 루트 위치를 자동으로 추가했습니다.", { tone: "success" });
+      setLoading(true);
+      setRevision(value => value + 1);
+    }).catch(e => {
+      if (e?.response?.status === 409) {
+        // 다른 관리자가 먼저 생성했을 수 있으므로 목록을 다시 조회한다.
+        setLoading(true);
+        setRevision(value => value + 1);
+        return;
+      }
+      // 조회 오류와 구분해 수동 등록 경로를 막지 않는다.
+      notify(`루트 위치 자동 등록에 실패했습니다. 수동으로 등록할 수 있습니다. ${explainError(e)}`, { tone: "error" });
+    }).finally(() => setRootCreating(false));
+  }, [kind, writable, organizationId, complexId, complex, loading, error, form, hasBuildingRoot, notify]);
   const selected = items.find(x => String(x.id) === String(selectedId));
   const parent = selected && items.find(x => x.id === selected.parentId);
   const buildings = items.filter(item => item.locationType === "BUILDING");
@@ -159,11 +190,11 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
       </div>
     ) : (
       <div id="location-management-panel" role="tabpanel">
-        {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} locationsLoading={loading} locationsError={error} hasLocations={items.length > 0} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
+        {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} locationsLoading={loading || rootCreating} locationsError={error} hasLocations={items.length > 0} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
         {kind === "BUILDING" ? (
           <Card className="grid content-start gap-4 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
-            {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 관리</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || rootCreating || !!form} onClick={() => { setRevision(v => v + 1); }}>새로고침</Button>{writable && !hasBuildingRoot && <Button disabled={loading || rootCreating || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
+            {rootCreating ? <p role="status">단지 루트 위치 등록 중…</p> : loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
               /* 모바일은 상세 접기를 먼저 두고, PC에서는 동 목록 아래에 상세를 붙인다. */
               <div className="grid gap-5 md:items-start md:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
                 <div className="grid content-start gap-4 md:col-start-1 md:row-start-1 md:flex md:flex-col">
@@ -234,7 +265,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
         ) : (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(260px,300px)]">
             <Card className="grid content-start gap-4 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && !hasBuildingRoot && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
               {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} /> : !error && <p className="text-sm text-fixops-muted">등록된 위치가 없습니다.</p>}
             </Card>
             <Card className="grid content-start gap-4 p-6"><h2 className="font-bold">위치 상세</h2>{locationDetails}</Card>
