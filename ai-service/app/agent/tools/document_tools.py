@@ -18,7 +18,9 @@ from app.rag.retriever import retrieve_member_evidence
 from app.rag.evidence_context import build_evidence_context
 from app.schemas.auth import VerifiedUserContext
 
+
 logger = logging.getLogger(__name__)
+
 
 # 요청마다 사용할 문서 Tool 목록 생성
 def create_document_tools(
@@ -39,9 +41,12 @@ def create_document_tools(
     async def get_scope():
         if user.role == "ADMIN":
             return await authorize_document_management(
-                user=user, complex_id=complex_id, access_token=access_token,
+                user=user,
+                complex_id=complex_id,
+                access_token=access_token,
                 permission_code="AI_DOCUMENT_READ",
             )
+
         return await authorize_document_access(
             user=user,
             complex_id=complex_id,
@@ -190,6 +195,9 @@ def create_document_tools(
             payload = await run_in_threadpool(fetch)
         except psycopg.Error as exc:
             raise HTTPException(503, "문서 요약 자료를 조회할 수 없습니다.") from exc
+
+        # 문서 요약 자료 조회 이후 현재 접근 권한 재검증
+        await get_scope()
 
         dependency = {
             "kind": "document_listing",

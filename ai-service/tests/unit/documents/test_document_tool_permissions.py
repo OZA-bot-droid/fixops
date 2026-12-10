@@ -283,3 +283,117 @@ async def test_admin_search_revoked_after_retrieval(monkeypatch):
         top_k=3, min_score=0.5,
     )
     evidence.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["ADMIN", "TECHNICIAN"])
+@pytest.mark.parametrize("status_code", [403, 503])
+async def test_summary_scope_rechecked_after_retrieval(
+    monkeypatch,
+    role,
+    status_code,
+):
+    """문서 요약 자료 조회 이후 권한 검증 실패 시 자료 전달을 차단한다."""
+
+    from unittest.mock import AsyncMock, call
+    from app.agent.tools import document_tools
+
+    scope = SimpleNamespace(
+        member_id=10,
+        organization_id=20,
+        complex_id=None,
+    )
+
+    # 최초 권한 검증은 성공하지만 조회 이후에는 실패
+    check = AsyncMock(
+        side_effect=[
+            scope,
+            HTTPException(status_code=status_code),
+        ],
+    )
+
+    authorization_name = (
+        "authorize_document_management"
+        if role == "ADMIN"
+        else "authorize_document_access"
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        authorization_name,
+        check,
+    )
+
+    # DB에서 조회한 문서 요약 자료
+    retrieval = AsyncMock(
+        return_value={
+            "documents": [
+                {
+                    "document_id": 100,
+                    "filename": "manual.pdf",
+                    "excerpts": [
+                        {
+                            "page_number": 1,
+                            "text": "Private manual",
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "run_in_threadpool",
+        retrieval,
+    )
+
+    sources = []
+    executed_tools = set()
+
+    user = VerifiedUserContext(
+        member_id=10,
+        organization_id=20,
+        role=role,
+    )
+
+    tools = create_document_tools(
+        user=user,
+        complex_id=None,
+        access_token="fixture",
+        top_k=3,
+        sources=sources,
+        executed_tools=executed_tools,
+    )
+
+    summary_tool = next(
+        tool for tool in tools
+        if tool.name == "summarize_facility_documents"
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await summary_tool.ainvoke({})
+
+    assert exc.value.status_code == status_code
+
+    # 권한 검증 실패 시 문서 출처와 Tool 실행 성공 기록을 남기지 않음
+    assert sources == []
+    assert executed_tools == set()
+
+    retrieval.assert_awaited_once()
+
+    expected_params = {
+        "user": user,
+        "complex_id": None,
+        "access_token": "fixture",
+    }
+
+    if role == "ADMIN":
+        expected_params["permission_code"] = "AI_DOCUMENT_READ"
+
+    expected_check = call(**expected_params)
+
+    assert check.await_args_list == [
+        expected_check,
+        expected_check,
+    ]
