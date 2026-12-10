@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
 import { getDocumentErrorMessage } from "../util/errors.js";
+import { validatePdfFile } from "../util/pdfValidation.js";
 import AIActionModal from "./AIActionModal.jsx";
 
 import {
@@ -23,8 +24,11 @@ export default function RagDocumentPanel({
   canRead = false,
   canWrite = false,
 }) {
-
   const [file, setFile] = useState(null);
+  const [validatingFile, setValidatingFile] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const fileInputRef = useRef(null);
+  const fileSelectionGeneration = useRef(0);
   const [documents, setDocuments] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
@@ -103,12 +107,50 @@ export default function RagDocumentPanel({
     };
   }, [organizationId, complexId, organizationKind, validScope, canView]);
 
-  // 문서 관리 권한 회수 시 삭제 확인 Modal 초기화
+  // 문서 관리 권한 또는 범위 변경 시 선택 파일 및 진행 중인 검증 초기화
   useEffect(() => {
-    if (!canManage) {
-      setDeleteTarget(null);
+    setFile(null);
+    setFileError("");
+    setValidatingFile(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!canManage) setDeleteTarget(null);
+
+    return () => { ++fileSelectionGeneration.current; };
+  }, [organizationId, complexId, organizationKind, validScope, canManage]);
+
+  async function handleFileChange(event) {
+    const input = event.currentTarget;
+    const selected = input.files?.[0] ?? null;
+    const generation = ++fileSelectionGeneration.current;
+    setFile(null);
+    setFileError("");
+    setValidatingFile(false);
+    setActionError("");
+
+    if (!selected || !validScope || !canManage || busy) {
+      input.value = "";
+      return;
     }
-  }, [canManage]);
+
+    setValidatingFile(true);
+    try {
+      const error = await validatePdfFile(selected);
+      // 파일 재선택이나 범위 변경 이후 이전 검사 결과를 반영하지 않는다.
+      if (fileSelectionGeneration.current !== generation) return;
+      if (error) {
+        setFileError(error);
+        input.value = "";
+      } else {
+        setFile(selected);
+      }
+    } catch {
+      if (fileSelectionGeneration.current !== generation) return;
+      setFileError("파일을 읽을 수 없습니다. 다시 선택해 주세요.");
+      input.value = "";
+    } finally {
+      if (fileSelectionGeneration.current === generation) setValidatingFile(false);
+    }
+  }
 
   async function refreshDocuments() {
     if (!validScope || !canView) return;
@@ -186,7 +228,7 @@ export default function RagDocumentPanel({
     // await 이전에 form 객체를 저장
     const form = event.currentTarget;
 
-    if (!file || !validScope || !canManage || busy) {
+    if (!file || validatingFile || !validScope || !canManage || busy) {
       return;
     }
 
@@ -215,6 +257,7 @@ export default function RagDocumentPanel({
     // 2. 업로드 성공 처리
 
     setFile(null);
+    setFileError("");
     setVisibility("RESTRICTED");
     form.reset();
 
@@ -257,7 +300,6 @@ export default function RagDocumentPanel({
             : item,
         ),
       );
-
     } catch (error) {
       setActionError(
         getDocumentErrorMessage(error, "문서 공개 범위 변경에 실패했습니다."),
@@ -335,12 +377,23 @@ export default function RagDocumentPanel({
 
           <input
             id="ai-document-file"
+            ref={fileInputRef}
             type="file"
             accept=".pdf,application/pdf"
             disabled={busy || !validScope}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            aria-describedby="ai-document-file-help ai-document-file-status"
+            aria-invalid={Boolean(fileError)}
+            onChange={handleFileChange}
             className="block min-w-0 max-w-full w-full rounded-lg border border-fixops-border bg-slate-50 p-3 text-sm text-fixops-text"
           />
+
+          <div id="ai-document-file-help" className="space-y-1 text-xs leading-relaxed text-fixops-muted">
+            <p>PDF 파일만 등록할 수 있습니다. 최대 10 MiB(10,485,760바이트), 100페이지 이하입니다.</p>
+            <p>암호가 설정된 PDF는 지원하지 않으며, 검색 가능한 텍스트가 포함된 문서를 등록해 주세요.</p>
+          </div>
+          <div id="ai-document-file-status" role="status" className={fileError ? "text-xs text-red-600" : "text-xs text-fixops-muted"}>
+            {fileError || (validatingFile ? "파일 형식을 확인하고 있습니다..." : file ? `선택한 파일 크기: ${(file.size / (1024 * 1024)).toFixed(2)} MiB · 기본 검사 완료` : "")}
+          </div>
 
           <div className="space-y-2">
             <Field
@@ -365,7 +418,7 @@ export default function RagDocumentPanel({
               variant="primary"
               size="md"
               type="submit"
-              disabled={!file || !validScope || busy}
+              disabled={!file || validatingFile || !validScope || busy}
             >
               {uploading ? "업로드 중..." : "PDF 업로드"}
             </Button>
