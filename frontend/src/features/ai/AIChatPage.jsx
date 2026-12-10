@@ -413,7 +413,6 @@ function ScopedAIChatPage() {
   async function startNewChat() {
     if (
       loadingHistory ||
-      loadingMessages ||
       managingConversation ||
       managingRef.current
     )
@@ -821,11 +820,7 @@ function ScopedAIChatPage() {
               size="sm"
               type="button"
               onClick={startNewChat}
-              disabled={
-                managingConversation ||
-                loadingHistory ||
-                loadingMessages
-              }
+              disabled={managingConversation || loadingHistory}
             >
               + 새 대화
             </Button>
@@ -876,10 +871,9 @@ function ScopedAIChatPage() {
                     >
                       <button
                         type="button"
-                        disabled={
-                          loadingMessages || managingConversation
-                        }
+                        disabled={managingConversation}
                         onClick={() => {
+                          if (activeIdRef.current === conversation.id) return;
                           selectConversation(conversation.id);
                           setError("");
                         }}
