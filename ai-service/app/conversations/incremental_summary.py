@@ -227,12 +227,23 @@ def load_or_refresh_summary(
         # 요약에 상속되는 문서 및 업무별 접근 권한 의존성 수집
         sources = inherited_access_dependencies(sources)
 
-        # LLM 호출 전 WorkOrder 및 Booking 접근 권한 재검증
+        # LLM 호출 전 현재 업무별 접근 권한 재검증
         if not live_access(sources):
             if state and not live_access(state["sources"]):
                 invalidate(state)
 
             return [], [], 0
+
+        # 요약에 포함된 문서의 현재 ACL 재검증
+        if sources:
+            with connect_database() as connection:
+                if not _accessible(
+                    connection,
+                    sources,
+                    scope,
+                    pending_workorder=workorder_check is not None,
+                ):
+                    return [], [], 0
 
         # 기존 요약과 새로운 메시지를 LLM에 전달할 Payload로 구성
         payload = dict(
