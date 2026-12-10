@@ -20,6 +20,11 @@ final class HouseholdRoutePolicy {
             path.matches("/api/schedules/[1-9][0-9]{0,18}")||
             path.matches("/api/schedules/[1-9][0-9]{0,18}/proposals")||
             path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}/(booking-context|booking-history)")||
+            // 본인 신고 사진 목록 조회
+            path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}/photos") ||
+
+            // 본인 신고 사진 원본 조회
+            path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}/photos/[1-9][0-9]{0,18}") ||
             path.equals("/api/work-orders/report/my")||
             path.matches("/api/work-orders/report/my/[1-9][0-9]{0,18}");
         if(HttpMethod.POST.equals(method))return path.equals("/api/members/logout")||

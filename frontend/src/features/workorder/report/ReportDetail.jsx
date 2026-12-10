@@ -14,11 +14,13 @@ import { ActionModal } from "../components/ActionModal";
 import { ReportBooking } from "./ReportBooking";
 import { locationName, memberName } from "../utils/displayNames";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
+import RecordPhotos from "../components/RecordPhotos";
 
 export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const mine = ctx.role === "USER";
   const isAdmin = ctx.role === "ADMIN";
-  const canManage=staffOperation(ctx,"REPORT_MANAGE"),canConvert=canManage&&staffOperation(ctx,"WORKORDER_WRITE");
+  const canManage = staffOperation(ctx, "REPORT_MANAGE"),
+    canConvert = canManage && staffOperation(ctx, "WORKORDER_WRITE");
   const isTechnician = ctx.role === "TECHNICIAN";
   const q = useQuery(`${id}:${mine}`, (s) => reports.detail(mine, id, s));
   const [action, setAction] = useState(null);
@@ -94,6 +96,16 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     {r.description || "내용 없음"}
                   </p>
                 </div>
+
+                {/* 신고 첨부 사진 조회 */}
+                <RecordPhotos
+                  key={`${r.id}:${r.updatedAt}`}
+                  kind="report"
+                  id={r.id}
+                  mine={mine}
+                  title="첨부 사진"
+                />
+
                 <div className="flex flex-wrap justify-end gap-2">
                   {/* 아직 접수되지 않은 신고 */}
                   {r.status === "REPORTED" && !r.workOrderId && (
@@ -127,7 +139,10 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                             반려
                           </Button>
 
-                          <Button disabled={!canConvert} onClick={() => setAction("convert")}>
+                          <Button
+                            disabled={!canConvert}
+                            onClick={() => setAction("convert")}
+                          >
                             작업지시 생성
                           </Button>
                         </>
@@ -143,11 +158,13 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   )}
 
                   {/* 연결된 작업지시 상세 */}
-                  {isAdmin && staffOperation(ctx,"WORKORDER_READ") && r.workOrderId && (
-                    <Button onClick={() => onOrder(r.workOrderId)}>
-                      작업지시 상세
-                    </Button>
-                  )}
+                  {isAdmin &&
+                    staffOperation(ctx, "WORKORDER_READ") &&
+                    r.workOrderId && (
+                      <Button onClick={() => onOrder(r.workOrderId)}>
+                        작업지시 상세
+                      </Button>
+                    )}
                 </div>
               </Card>
               {mine && (
@@ -155,25 +172,29 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   <ReportBooking key={r.id} item={r} goBooking={goBooking} />
                 </Card>
               )}
-              {["editReport", "convert"].includes(action) && (action!=="convert"||canConvert) && (
-                <RecordForm
-                  key={action}
-                  mode={action}
-                  ctx={ctx}
-                  item={r}
-                  onClose={() => {
-                    setAction(null);
-                    q.reload();
-                  }}
-                  onSuccess={(result) => {
-                    if (action === "convert") {
+              {["editReport", "convert"].includes(action) &&
+                (action !== "convert" || canConvert) && (
+                  <RecordForm
+                    key={action}
+                    mode={action}
+                    ctx={ctx}
+                    item={r}
+                    onClose={() => {
                       setAction(null);
-                      if (!isTechnician) notify("신고 기반 작업지시를 등록했습니다.", { tone: "success" });
-                      onOrder(result.id);
-                    } else done();
-                  }}
-                />
-              )}
+                      q.reload();
+                    }}
+                    onSuccess={(result) => {
+                      if (action === "convert") {
+                        setAction(null);
+                        if (!isTechnician)
+                          notify("신고 기반 작업지시를 등록했습니다.", {
+                            tone: "success",
+                          });
+                        onOrder(result.id);
+                      } else done();
+                    }}
+                  />
+                )}
               {((mine && action === "cancel") ||
                 (isAdmin && canManage && action === "reject")) && (
                 <ActionModal
