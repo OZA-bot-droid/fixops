@@ -19,6 +19,7 @@ import { getAIErrorMessage } from "./util/errors.js";
 import DocumentManagementModal from "./component/DocumentManagementModal.jsx";
 import AssistantMessage from "./component/AssistantMessage.jsx";
 import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
+import SuggestedQuestions from "./component/SuggestedQuestions.jsx";
 import AIActionModal from "./component/AIActionModal.jsx";
 
 export default function AIChatPage() {
@@ -545,6 +546,14 @@ function ScopedAIChatPage() {
     }
   }
 
+  function handleSuggestedQuestion(question) {
+    if (!capabilities.chat || loadingHistory || loadingMessages || sendingRef.current || managingRef.current || message.trim()) return;
+
+    // 추천 질문은 입력창에만 채우고 실제 전송은 사용자가 결정한다.
+    setMessage(question);
+    textareaRef.current?.focus();
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     return sendMessage(message);
@@ -1049,6 +1058,13 @@ function ScopedAIChatPage() {
                 <p className="text-sm text-fixops-muted">
                   이전 대화를 불러오는 중...
                 </p>
+              )}
+
+              {capabilities.chat && activeId === null && messages.length === 0 && !loadingHistory && !loadingMessages && !sending && !managingConversation && !error && (
+                <SuggestedQuestions
+                  onSelect={handleSuggestedQuestion}
+                  disabled={Boolean(message.trim())}
+                />
               )}
 
               {messages.map((item) => (
