@@ -376,8 +376,8 @@ export default function RagDocumentPanel({
 
             <p className="text-xs text-fixops-muted">
               {visibility === "COMPLEX"
-                ? "해당 조직·단지의 ADMIN과 TECHNICIAN이 AI 검색에 사용할 수 있습니다."
-                : "개별 Grant를 받은 회원만 AI 검색에 사용할 수 있습니다."}
+                ? "해당 조직·단지의 문서 조회 권한이 있는 ADMIN과 TECHNICIAN이 AI 검색에 사용할 수 있습니다."
+                : "문서 조회 권한이 있는 ADMIN과 개별 Grant를 받은 TECHNICIAN만 AI 검색에 사용할 수 있습니다."}
             </p>
           </div>
 
