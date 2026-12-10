@@ -54,10 +54,21 @@ public class BuildingRegisterClient {
             return new Classification(UnitClassification.REVIEW_REQUIRED,"집합건축물 전유부 여부 미확인");
         String building=val(row,"dongNm"),unit=val(row,"hoNm"),id=val(row,"mgmBldrgstPk");
         boolean virtualBuilding=building.isBlank();
-        if(id.isBlank()||id.length()>100||(!virtualBuilding&&!building.matches("[0-9]{1,39}동?"))||!unit.matches("[0-9]{1,39}호?"))
+        if(id.isBlank()||id.length()>100||(!virtualBuilding&&!validBuilding(building))||!validUnit(unit))
             return new Classification(UnitClassification.REVIEW_REQUIRED,"동·호수 또는 식별자 형식 확인 필요");
         return new Classification(UnitClassification.RESIDENTIAL_CANDIDATE,
             virtualBuilding?"공식 동 정보 없음 — 가상 동 위치로 등록":"동·호수 형식 일치");
+    }
+    static boolean validBuilding(String value){
+        String normalized=code(value,"동");
+        return !normalized.isBlank() && normalized.length()<=40 && !NO_DONG_CODE.equals(normalized)
+            && normalized.codePoints().noneMatch(Character::isISOControl);
+    }
+    static boolean validUnit(String value){
+        String normalized=code(value,"호");
+        return !normalized.isBlank() && normalized.length()<=40
+            && normalized.codePoints().noneMatch(Character::isISOControl)
+            && normalized.matches(".*[0-9].*");
     }
     static String code(String value,String suffix){
         String result=value.trim();
@@ -74,7 +85,7 @@ public class BuildingRegisterClient {
         String storedBuildingName=virtualBuilding?NO_DONG_NAME:building;
         if(id.isBlank()||id.length()>100||bc.isBlank()||uc.isBlank()||bc.length()>40||uc.length()>40)
             return Optional.empty();
-        return Optional.of(new Unit(id,bc,uc,storedBuildingName,unit,val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo"),virtualBuilding));
+        return Optional.of(new Unit(id,bc,uc,storedBuildingName,unit.endsWith("호")?unit:unit+"호",val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo"),virtualBuilding));
     }
     public Preview preview(Parcel parcel){
         if(key.isBlank()||!slots.tryAcquire())throw unavailable();

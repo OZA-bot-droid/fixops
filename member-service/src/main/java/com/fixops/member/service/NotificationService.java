@@ -24,35 +24,74 @@ public class NotificationService {
         System.arraycopy(tail,0,args,5,tail.length);
         return args;
     }
-    @Transactional(readOnly=true)
-    public Page listHousehold(HouseholdAuthorizationService.Scope scope,Long before,int size,boolean unread){
-        var rows=db.queryForList("""
-            SELECT CAST(id AS text) AS id,event_type,CAST(resource_id AS text) AS resource_id,created_at,read_at
-            FROM visible_member_notifications WHERE
-            """+HOUSEHOLD_SCOPE+" AND (CAST(? AS bigint) IS NULL OR id < CAST(? AS bigint))"
-            +(unread?" AND read_at IS NULL":"")+" ORDER BY id DESC LIMIT ?",
-            householdArgs(scope,before,before,size+1));
-        boolean more=rows.size()>size;
-        var items=List.copyOf(rows.subList(0,Math.min(size,rows.size())));
-        return new Page(items,more?(String)items.getLast().get("id"):null);
+    @Transactional(readOnly = true)
+    public Page listHousehold(
+            HouseholdAuthorizationService.Scope scope,
+            Long before,
+            int size,
+            boolean unread
+    ) {
+        var rows = db.queryForList("""
+        SELECT CAST(n.id AS text) AS id,
+               n.event_type,
+               CAST(n.resource_id AS text) AS resource_id,
+               n.created_at,
+               n.read_at
+        FROM visible_member_notifications n WHERE
+        """ + HOUSEHOLD_SCOPE
+                                           + " AND (CAST(? AS bigint) IS NULL OR n.id < CAST(? AS bigint))"
+                                           + (unread ? " AND n.read_at IS NULL" : "")
+                                           + " ORDER BY n.id DESC LIMIT ?",
+                                   householdArgs(scope, before, before, size + 1));
+
+        boolean more = rows.size() > size;
+
+        var items = List.copyOf(
+                rows.subList(0, Math.min(size, rows.size()))
+        );
+
+        return new Page(
+                items,
+                more ? (String) items.getLast().get("id") : null
+        );
     }
     @Transactional(readOnly=true)
     public long unreadHousehold(HouseholdAuthorizationService.Scope scope){
         return db.queryForObject("SELECT count(*) FROM visible_member_notifications WHERE "+HOUSEHOLD_SCOPE+" AND read_at IS NULL",Long.class,householdArgs(scope));
     }
     public record Page(List<Map<String,Object>> items, String nextCursor) {}
-    @Transactional(readOnly=true)
-    public Page list(long member, long organization, Long complex, Long before, int size, boolean unread) {
+    @Transactional(readOnly = true)
+    public Page list(
+            long member,
+            long organization,
+            Long complex,
+            Long before,
+            int size,
+            boolean unread
+    ) {
         var rows = db.queryForList("""
-            SELECT CAST(id AS text) AS id, event_type, CAST(resource_id AS text) AS resource_id,
-                   created_at, read_at
-            FROM visible_member_notifications WHERE
-            """ + SCOPE + " AND (CAST(? AS bigint) IS NULL OR id < CAST(? AS bigint))"
-            + (unread ? " AND read_at IS NULL" : "") + " ORDER BY id DESC LIMIT ?",
-            member, organization, complex, before, before, size+1);
-        boolean more = rows.size()>size;
-        var items = List.copyOf(rows.subList(0,Math.min(size,rows.size())));
-        return new Page(items, more ? (String)items.getLast().get("id") : null);
+        SELECT CAST(n.id AS text) AS id,
+               n.event_type,
+               CAST(n.resource_id AS text) AS resource_id,
+               n.created_at,
+               n.read_at
+        FROM visible_member_notifications n WHERE
+        """ + SCOPE
+                                           + " AND (CAST(? AS bigint) IS NULL OR n.id < CAST(? AS bigint))"
+                                           + (unread ? " AND n.read_at IS NULL" : "")
+                                           + " ORDER BY n.id DESC LIMIT ?",
+                                   member, organization, complex, before, before, size + 1);
+
+        boolean more = rows.size() > size;
+
+        var items = List.copyOf(
+                rows.subList(0, Math.min(size, rows.size()))
+        );
+
+        return new Page(
+                items,
+                more ? (String) items.getLast().get("id") : null
+        );
     }
     @Transactional(readOnly=true)
     public long unread(long member, long organization, Long complex) {

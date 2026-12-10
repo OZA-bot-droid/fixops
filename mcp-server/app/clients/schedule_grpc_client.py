@@ -103,6 +103,8 @@ class ScheduleGrpcClient:
     ) -> None:
         self.stub = stub
 
+
+    # 예약 가능 시간 조회
     async def get_available_slots(
         self,
         *,

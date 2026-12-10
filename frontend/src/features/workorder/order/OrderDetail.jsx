@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
@@ -24,11 +25,11 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
     [action, setAction] = useState(null),
-    [tech, setTech] = useState(""),
-    [notice, setNotice] = useState("");
+    [tech, setTech] = useState("");
+  const { notify } = useToast();
   function done() {
     setAction(null);
-    setNotice("작업지시를 갱신했습니다.");
+    notify("작업지시를 갱신했습니다.", { tone: "success" });
     q.reload();
   }
   const isAdmin = ctx.role === "ADMIN";
@@ -41,7 +42,6 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
           ← 목록으로
         </Button>
       </div>
-      {notice && <Alert tone="success">{notice}</Alert>}
       <QueryState query={q}>
         {(w) =>
           !inScope(w, ctx.scope) ||
@@ -316,6 +316,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   onSuccess={(result) => {
                     setAction(null);
 
+                    notify("후속 작업지시를 등록했습니다.", { tone: "success" });
                     onOrder(result.id);
                   }}
                 />

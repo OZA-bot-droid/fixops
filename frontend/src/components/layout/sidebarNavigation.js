@@ -31,13 +31,13 @@ export const nav = [
     roles: ["ADMIN", "TECHNICIAN"],
   },
   {
-    name: "서비스 도입 신청",
+    name: "새로운 조직 개설",
     url: "/organizations/apply",
     icon: "building-plus",
     onboarding: true,
   },
   {
-    name: "조직 가입·초대 수락",
+    name: "기존 조직 초대 수락",
     url: "/organizations/join",
     icon: "user-plus",
     join: true,

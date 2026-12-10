@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
 import { getDocumentErrorMessage } from "../util/errors.js";
 import AIActionModal from "./AIActionModal.jsx";
+import { useToast } from "../../../components/ui/ToastProvider";
 
 import {
   getRagDocuments,
@@ -23,6 +24,7 @@ export default function RagDocumentPanel({
   canRead = false,
   canWrite = false,
 }) {
+
   const [file, setFile] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
@@ -33,7 +35,6 @@ export default function RagDocumentPanel({
   const [processingId, setProcessingId] = useState(null); // 현재 처리 중인 문서 ID
   const [processingType, setProcessingType] = useState(null); // 삭제와 공개 범위 변경 구분
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [message, setMessage] = useState("");
   const [listError, setListError] = useState("");
   const [actionError, setActionError] = useState("");
   const [visibility, setVisibility] = useState("RESTRICTED"); // PDF 공개 범위. 기본값은 제한 문서
@@ -62,6 +63,23 @@ export default function RagDocumentPanel({
   const canManage = canView && canWrite;
   const busy = uploading || processingId !== null || loadingDocuments;
 
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+
+  useEffect(() => {
+    toastMounted.current = true;
+
+    return () => {
+      toastMounted.current = false;
+    };
+  }, []);
+
+  function success(text) {
+    if (toastMounted.current) {
+      notify(text, { tone: "success" });
+    }
+  }
+
   useEffect(() => {
     const generation = ++requestGeneration.current;
     setDocuments([]);
@@ -70,7 +88,6 @@ export default function RagDocumentPanel({
     loadMoreLock.current = false;
     setLoadingMore(false);
     setVisibilityDrafts({});
-    setMessage("");
     setListError("");
     setActionError("");
 
@@ -193,7 +210,6 @@ export default function RagDocumentPanel({
 
     setUploading(true);
     setActionError("");
-    setMessage("");
 
     let result;
 
@@ -217,11 +233,6 @@ export default function RagDocumentPanel({
     }
 
     // 2. 업로드 성공 처리
-    setMessage(
-      `${result.filename} 등록 완료 ` +
-        `(${result.page_count}페이지, ` +
-        `${result.chunk_count}청크)`,
-    );
 
     setFile(null);
     setVisibility("RESTRICTED");
@@ -250,7 +261,6 @@ export default function RagDocumentPanel({
     setProcessingId(document.document_id);
     setProcessingType("visibility");
     setActionError("");
-    setMessage("");
 
     try {
       const result = await updateRagDocumentVisibility({
@@ -272,10 +282,6 @@ export default function RagDocumentPanel({
         VISIBILITY_OPTIONS.find((option) => option.value === result.visibility)
           ?.label ?? result.visibility;
 
-      setMessage(
-        `${document.filename}의 공개 범위를 ` +
-          `${visibilityLabel}로 변경했습니다.`,
-      );
     } catch (error) {
       setActionError(
         getDocumentErrorMessage(error, "문서 공개 범위 변경에 실패했습니다."),
@@ -295,7 +301,6 @@ export default function RagDocumentPanel({
     setProcessingId(document.document_id);
     setProcessingType("delete");
     setActionError("");
-    setMessage("");
 
     try {
       await deleteRagDocument({
@@ -307,8 +312,6 @@ export default function RagDocumentPanel({
       setDocuments((previous) =>
         previous.filter((item) => item.document_id !== document.document_id),
       );
-
-      setMessage(`${document.filename} 문서를 삭제했습니다.`);
 
       try {
         await refreshDocuments();
@@ -392,12 +395,6 @@ export default function RagDocumentPanel({
             </Button>
           </div>
         </form>
-      )}
-
-      {message && (
-        <p role="status" className="text-sm text-green-700">
-          {message}
-        </p>
       )}
 
       {actionError && (

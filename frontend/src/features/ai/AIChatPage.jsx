@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { aiCapabilities } from "./aiPermissionPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +26,9 @@ export default function AIChatPage() {
 }
 
 function ScopedAIChatPage() {
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+  useEffect(() => { toastMounted.current = true; return () => { toastMounted.current = false; }; }, []);
   const {
     activeOrganizationId, // Header에서 선택한 조직 ID
     activeComplexId, // 선택한 단지 ID. 없으면 null
@@ -483,6 +487,7 @@ function ScopedAIChatPage() {
           .map((item) => (item.id === updated.id ? updated : item))
           .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)),
       );
+      if (toastMounted.current) notify("대화 이름을 수정했습니다.", { tone: "success" });
     } finally {
       managingRef.current = false;
       setManagingConversation(false);
@@ -511,6 +516,7 @@ function ScopedAIChatPage() {
         (conversation) => conversation.id !== conversationId,
       ));
       clearRequest(String(conversationId));
+      if (toastMounted.current) notify("대화를 삭제했습니다.", { tone: "success" });
 
       if (activeIdRef.current === conversationId) {
         selectConversation(null);

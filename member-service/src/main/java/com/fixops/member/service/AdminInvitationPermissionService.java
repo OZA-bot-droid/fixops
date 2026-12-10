@@ -77,6 +77,33 @@ public class AdminInvitationPermissionService {
         if(db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,'ADMIN_INVITATION_PERMISSION_CHANGE','membership',?,?,?,?)",actor,Long.toString(invitation),org,Long.toString(current),Long.toString(current+1))!=1)throw conflict();
         return result(invitation,current+1);
     }
+    // Explicit allowlist: sensitive personal profile reads and AI actions require opt-in.
+    private static final Set<String> DEFAULT_READ_CODES=Set.of(
+        "ROSTER_READ","HOUSEHOLD_READ","LOCATION_READ","ASSET_READ","REPORT_READ",
+        "WORKORDER_READ","PART_READ","STOCK_READ","PART_REQUEST_READ","BOOKING_READ",
+        "AI_DOCUMENT_READ","STATISTICS_READ","MEMBER_READ");
+    static List<Grant> defaultReadGrants(String kind,List<Long> scope,Map<String,Definition> definitions){
+        var selections=new ArrayList<Selection>();
+        var orgCodes=definitions.entrySet().stream()
+            .filter(e->DEFAULT_READ_CODES.contains(e.getKey()))
+            .filter(e->"FACTORY".equals(kind)?e.getValue().factoryAllowed():"ORG".equals(e.getValue().buildingScope()))
+            .map(Map.Entry::getKey).sorted().toList();
+        selections.add(new Selection(null,orgCodes,List.of()));
+        if("BUILDING".equals(kind)){
+            var complexCodes=definitions.entrySet().stream()
+                .filter(e->DEFAULT_READ_CODES.contains(e.getKey())&&"COMPLEX".equals(e.getValue().buildingScope()))
+                .map(Map.Entry::getKey).sorted().toList();
+            for(long id:scope)selections.add(new Selection(Long.toString(id),complexCodes,List.of()));
+        }
+        return expand(kind,scope,definitions,Map.of(),selections);
+    }
+    static void seedReadDefaults(JdbcTemplate db,long invitation,String kind,List<Long> scope){
+        Map<String,Definition> definitions=new HashMap<>();
+        for(var p:db.queryForList("select code,building_scope,factory_allowed from admin_permission_catalog"))
+            definitions.put((String)p.get("code"),new Definition((String)p.get("building_scope"),Boolean.TRUE.equals(p.get("factory_allowed"))));
+        for(var g:defaultReadGrants(kind,scope,definitions))
+            if(db.update("insert into admin_invitation_permissions(invitation_id,complex_id,permission_code) values (?,?,?)",invitation,g.complexId(),g.code())!=1)throw conflict();
+    }
     static List<Grant> expand(String kind,List<Long> scope,Map<String,Definition> definitions,Map<String,Set<String>> bundles,List<Selection> selections){
         if(selections==null||selections.size()>101||!("BUILDING".equals(kind)||"FACTORY".equals(kind)))throw invalid();
         Set<Long> seen=new HashSet<>();

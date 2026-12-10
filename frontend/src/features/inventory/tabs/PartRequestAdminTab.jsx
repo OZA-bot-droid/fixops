@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { requestCapabilities, canDecideRequest, canReceiveRequest } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
@@ -23,7 +24,7 @@ import { ReactivateTag } from "./PartRequestTab";
 export default function PartRequestAdminTab({ onNavigate }) {
   const caps=requestCapabilities(useOrganization());
   const [status, setStatus] = useState("REQUESTED");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   const [error, setError] = useState("");
   const [rejecting, setRejecting] = useState(null);   // 반려(또는 승인 취소) 사유를 입력할 요청
   const [page, setPage, fixEmpty] = usePage(status);   // 상태 필터를 바꾸면 1쪽부터
@@ -38,17 +39,17 @@ export default function PartRequestAdminTab({ onNavigate }) {
   const isInfoChange = (r) => r.requestType !== "REACTIVATE" && r.partId && r.quantity === 0;
 
   async function decide(req, approve, rejectReason) {
-    setError(""); setNotice("");
+    setError("");
     if (!canDecideRequest(caps,req,approve)) return setError("이 요청을 처리할 권한이 없거나 요청 상태가 변경되었습니다.");
     try {
       await decidePartRequest(req.requestId, { approve, rejectReason });
-      setNotice(approve
+      notify(approve
         ? req.requestType === "REACTIVATE"
           ? `${req.partName} 을(를) 다시 사용합니다. 입고·사용·요청을 다시 할 수 있습니다.`
           : isInfoChange(req)
             ? `${req.partName} 정보 변경을 반영했습니다.`
             : `${req.partName} ${req.quantity}개 요청을 승인했습니다. 부품이 들어오면 [입고 등록]으로 입고하세요.`
-        : req.status === "APPROVED" ? `${req.partName} ${req.quantity}개 요청의 승인을 취소했습니다.` : `${req.partName} 요청을 반려했습니다.`);
+        : req.status === "APPROVED" ? `${req.partName} ${req.quantity}개 요청의 승인을 취소했습니다.` : `${req.partName} 요청을 반려했습니다.`, { tone: "success" });
       setRejecting(null);
       reload();
     } catch (e) {
@@ -108,7 +109,6 @@ export default function PartRequestAdminTab({ onNavigate }) {
   return (
     <>
       {loadError && <Alert tone="error">{loadError}</Alert>}
-      {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       {error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
       <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 p-5">
         <Pills value={status} onChange={setStatus}

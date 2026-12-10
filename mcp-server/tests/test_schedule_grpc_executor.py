@@ -146,30 +146,29 @@ async def test_execute_grpc_tool_error(
 
 
 @pytest.mark.asyncio
-async def test_execute_grpc_tool_unsupported_error():
+async def test_execute_grpc_tool_failed_precondition():
     error = grpc.aio.AioRpcError(
         code=grpc.StatusCode.FAILED_PRECONDITION,
         initial_metadata=None,
         trailing_metadata=None,
-        details="Unsupported status",
+        details="Invalid state transition",
     )
 
     mock_client = AsyncMock()
     mock_client.get_available_slots.side_effect = error
 
-    with pytest.raises(
-        ValueError,
-        match="Unsupported gRPC status",
-    ):
-        await execute_grpc_tool(
-            grpc_client=mock_client,
-            work_order_id=100,
-            target_date="2026-12-01",
-            context=CONTEXT,
-            service_key=KEY,
-            trace_id="test-trace-004",
-        )
+    result = await execute_grpc_tool(
+        grpc_client=mock_client,
+        work_order_id=100,
+        target_date="2026-12-01",
+        context=CONTEXT,
+        service_key=KEY,
+        trace_id="test-trace-004",
+    )
 
+    assert result.ok is False
+    assert result.error.code == "INVALID_STATE_TRANSITION"
+    assert result.error.retryable is False
 
 @pytest.mark.asyncio
 async def test_execute_grpc_tool_invalid_input():
@@ -180,12 +179,15 @@ async def test_execute_grpc_tool_invalid_input():
         "Invalid date format"
     )
 
-    with pytest.raises(ValueError, match="Invalid date format"):
-        await execute_grpc_tool(
-            grpc_client=mock_client,
-            work_order_id=100,
-            target_date="invalid-date",
-            context=CONTEXT,
-            service_key=KEY,
-            trace_id="test-trace-005",
-        )
+    result = await execute_grpc_tool(
+        grpc_client=mock_client,
+        work_order_id=100,
+        target_date="invalid-date",
+        context=CONTEXT,
+        service_key=KEY,
+        trace_id="test-trace-005",
+    )
+
+    assert result.ok is False
+    assert result.error.code == "INVALID_INPUT"
+    assert result.error.retryable is False

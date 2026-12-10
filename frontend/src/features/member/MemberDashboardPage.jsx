@@ -112,7 +112,7 @@ export default function MemberDashboardPage() {
         )}
         {canJoinOrganization(user) && (
           <ActionCard
-            title="조직 가입·초대"
+            title="기존 조직 초대 수락"
             description="관리자에게 받은 초대 코드로 기존 조직에 연결합니다."
             to="/organizations/join"
             label="초대 수락"
@@ -120,10 +120,10 @@ export default function MemberDashboardPage() {
         )}
         {canApplyOrganization(user) && (
           <ActionCard
-            title="서비스 도입"
+            title="새로운 조직 개설"
             description="신규 조직 개설 신청과 진행 상태를 확인합니다."
             to="/organizations/apply"
-            label="서비스 도입 신청"
+            label="조직 개설 신청"
           />
         )}
         {!platform && verified && active && role === "ADMIN" && memberRouteAllowed(scope,"/members/manage") && (

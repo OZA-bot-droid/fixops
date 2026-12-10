@@ -13,8 +13,6 @@ class Settings(BaseSettings):
     mcp_service_key: str = Field(default="", repr=False)
     workorder_grpc_enabled: bool = False
     booking_tools_enabled: bool = False
-    workorder_grpc_target: str = "127.0.0.1:9093"
-    workorder_grpc_service_key: str = Field(default="", repr=False)
     inventory_timeout_seconds: float = Field(default=3.0, gt=0)
     asset_timeout_seconds: float = Field(default=3.0, gt=0)
 
@@ -24,6 +22,25 @@ class Settings(BaseSettings):
 
     # gt(greater than) : 지정한 값보다 커야 함
     http_timeout: float = Field(default=5.0, gt=0)
+
+
+    # =====================================
+    # WorkOrder gRPC 설정
+    # =====================================
+
+    workorder_grpc_target: str = Field(
+        default="127.0.0.1:9093"
+    )
+
+    workorder_grpc_service_key: str = Field(
+        default="",
+        repr=False,
+    )
+
+    workorder_grpc_timeout_seconds: float = Field(
+        default=2.0,
+        gt=0,
+    )
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,

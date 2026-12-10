@@ -21,5 +21,16 @@ class AdminInvitationPermissionPolicyTest {
     @Test void bundleIsExpandedAndDeduplicated(){assertEquals(List.of(new Grant(10L,"ASSET_READ")),expand("BUILDING",new Selection("10",List.of("ASSET_READ"),List.of("FACILITY"))));}
     @Test void unknownAndOwnerOnlyPermissionRejected(){assertThrows(ResponseStatusException.class,()->expand("BUILDING",select(null,"ADMIN_INVITE")));}
     @Test void duplicateScopeRejected(){assertThrows(ResponseStatusException.class,()->expand("BUILDING",select("10","ASSET_READ"),select("10","ROSTER_READ")));}
+    @Test void defaultsRespectScopeAndExcludeSensitiveOrMutatingPermissions(){
+        var catalog=new HashMap<>(defs);
+        catalog.put("HOUSEHOLD_PROFILE_READ",new Definition("COMPLEX",false));
+        catalog.put("ASSET_WRITE",new Definition("COMPLEX",true));
+        catalog.put("AI_CHAT",new Definition("COMPLEX",true));
+        catalog.put("WORKORDER_APPROVE",new Definition("COMPLEX",true));
+        assertEquals(Set.of(new Grant(null,"STOCK_READ"),new Grant(10L,"ASSET_READ"),new Grant(10L,"ROSTER_READ"),new Grant(20L,"ASSET_READ"),new Grant(20L,"ROSTER_READ")),
+            new HashSet<>(defaultReadGrants("BUILDING",List.of(10L,20L),catalog)));
+        assertEquals(Set.of(new Grant(null,"STOCK_READ"),new Grant(null,"ASSET_READ")),
+            new HashSet<>(defaultReadGrants("FACTORY",List.of(),catalog)));
+    }
     @Test void emptyMeansNoPermissions(){assertEquals(List.of(),expand("BUILDING"));}
 }
