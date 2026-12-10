@@ -131,3 +131,26 @@ async def test_execute_http_tool_unsupported_conflict():
                 path="/api/assets/100",
                 trace_id="test-trace-004",
             )
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        httpx.ConnectError,
+        httpx.ReadError,
+        httpx.WriteError,
+        httpx.RemoteProtocolError,
+    ],
+)
+def test_network_error_is_retryable(error_type):
+    from app.core.tool_error_mapper import map_http_error
+
+    result = map_http_error(
+        exc=error_type("Network failure"),
+        tool_name="search_parts",
+        trace_id="test-trace",
+    ).model_dump(by_alias=True)
+
+    assert result["ok"] is False
+    assert result["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert result["error"]["retryable"] is True
