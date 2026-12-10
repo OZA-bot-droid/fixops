@@ -9,6 +9,7 @@ export const searchOrganizations = async (
   unwrap(
     await api.get("/organizations", { params: { q, page, size }, signal }),
   );
+// Deprecated: direct applications are disabled by the server; retained for compatibility.
 export const requestJoin = async (id) =>
   unwrap(await api.post(`/organizations/${id}/join-requests`));
 export const myJoinRequests = async (id, page = 0, size = 20, signal) =>
@@ -25,6 +26,9 @@ export const pendingJoinRequests = async (id, page = 0, size = 20, signal) =>
       signal,
     }),
   );
+// Legacy requests may only be rejected. Keep the old wrapper for compatibility.
+export const rejectLegacyJoinRequest = async (id, requestId) =>
+  unwrap(await api.patch(`/organizations/${id}/join-requests/${requestId}/decision`, { approve: false }));
 export const decideJoinRequest = async (id, requestId, approve) =>
   unwrap(
     await api.patch(
@@ -65,7 +69,7 @@ export const listMembers = async (
     }),
   );
 
-export const listAdminInvitations=async(org,page,signal)=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20},signal}));
+export const listAdminInvitations=async(org,page,signal,view="current")=>unwrap(await api.get(`/organizations/${org}/admin-invitations`,{params:{page,size:20,view},signal}));
 export const issueAdminInvitation=async(org,email,complexIds)=>unwrap(await api.post(`/organizations/${org}/invitations`,{email,role:"ADMIN",complexIds}));
 export const revokeAdminInvitation=async(org,id)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/revoke`));
 export const adminCatalog=async(org,signal)=>unwrap(await api.get(`/organizations/${org}/admin-permission-catalog`,{signal}));

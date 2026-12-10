@@ -24,9 +24,10 @@ export function useResidentScope(base) {
     required,
   ]);
 
+  const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState(null);
 
-  const queryKey = scopeKey;
+  const queryKey = JSON.stringify([scopeKey, revision]);
 
   // 3. 기존 공통 useQuery Hook 사용
   const query = useQuery(queryKey, async (signal) => {
@@ -79,17 +80,8 @@ export function useResidentScope(base) {
 
   // 7. 세대 목록 재조회
   function reload() {
-    if (!enabled) {
-      return false;
-    }
-
-    if (!query.reload()) {
-      return false;
-    }
-
     setSelection(null);
-
-    return true;
+    setRevision((value) => value + 1);
   }
 
   return {

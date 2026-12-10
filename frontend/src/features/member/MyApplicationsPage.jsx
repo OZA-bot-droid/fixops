@@ -56,7 +56,7 @@ function ApplicationsList({ kind, load, paged = true }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-bold">
           {kind === "join"
-            ? "조직 가입 신청"
+            ? "과거 직접 가입 신청 이력"
             : "조직 개설 신청"}
         </h2>
         <Button
@@ -120,16 +120,16 @@ function ApplicationsList({ kind, load, paged = true }) {
 }
 export default function MyApplicationsPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState("join");
+  const [tab, setTab] = useState("organization");
   const tabs = [
-    { id: "join", label: "조직 가입" },
     { id: "organization", label: "조직 개설" },
+    { id: "join", label: "과거 가입 신청" },
   ];
   return (
     <>
       <PageHeader
         title="내 신청 내역"
-        description="조직 가입 및 조직 개설 신청의 진행 상태를 확인하세요."
+        description="조직 개설 신청과 과거 직접 가입 이력을 확인하세요. 신규 가입은 초대 코드로만 진행합니다."
       />
       <div
         className="mb-5 flex flex-wrap gap-2"
@@ -149,14 +149,14 @@ export default function MyApplicationsPage() {
       </div>
       <div className="mb-5 flex flex-wrap gap-4 text-sm font-semibold text-fixops-primary">
         {canJoinOrganization(user) && (
-          <LinkButton to="/organizations/join">조직 가입·초대 수락</LinkButton>
+          <LinkButton to="/organizations/join">기존 조직 초대 수락</LinkButton>
         )}
         {canApplyOrganization(user) && (
-          <LinkButton to="/organizations/apply">서비스 도입 신청</LinkButton>
+          <LinkButton to="/organizations/apply">새로운 조직 개설</LinkButton>
         )}
       </div>
       {tab === "join" ? (
-        <ApplicationsList key="join" kind="join" load={loadJoins} />
+        <><Alert>과거 직접 가입 신청의 조회 전용 이력입니다. 새로운 가입 신청이나 초대 수락 상태는 여기에 표시되지 않습니다.</Alert><ApplicationsList key="join" kind="join" load={loadJoins} /></>
       ) : (
         <ApplicationsList
           key="organization"

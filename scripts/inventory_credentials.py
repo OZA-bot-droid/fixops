@@ -7,6 +7,10 @@ RECIPIENTS = {
     "INVENTORY_WORKORDER_SERVICE_KEY": frozenset(("inventory", "workorder")),
 }
 OPTIONAL_RECIPIENTS = {
+    "ASSET_NOTIFICATION_INTERNAL_KEY": frozenset(("member", "asset")),
+    "INVENTORY_NOTIFICATION_INTERNAL_KEY": frozenset(("member", "inventory")),
+    "WORKORDER_NOTIFICATION_INTERNAL_KEY": frozenset(("member", "workorder")),
+    "AI_NOTIFICATION_INTERNAL_KEY": frozenset(("member", "ai")),
     "AI_WORKORDER_READ_KEY": frozenset(("ai", "workorder")),
     "MCP_SERVICE_KEY": frozenset(("ai", "mcp")),
     "WORKORDER_GRPC_SERVICE_KEY": frozenset(("workorder", "mcp")),

@@ -6,12 +6,14 @@ export function scopeParams(organizationId, complexId) {
   if (!validId(organizationId) || (complexId != null && !validId(complexId))) throw new Error("INVALID_SCOPE");
   return {organizationId: String(organizationId), ...(complexId == null ? {} : {complexId: String(complexId)})};
 }
-export function canShowNotifications({user, organizationId, membershipId, role, kind, complexId}) {
+export function canShowNotifications({user, organizationId, membershipId, role, kind, complexId, adminKind, adminPermissionsLoading, adminPermissionsError, hasAdminPermission}) {
   if (user?.accountType === "HOUSEHOLD") {
     const h=user.householdScope;
     return user.platformAdmin===false && user.mustChangePassword===false && validId(user.id) && validId(user.occupancyVersion) && validId(membershipId) && role==="USER" && kind==="BUILDING" && validId(organizationId) && validId(complexId) && validId(h?.locationId) && String(h.organizationId)===String(organizationId) && String(h.complexId)===String(complexId) && Array.isArray(user.memberships) && user.memberships.length===1 && String(user.memberships[0]?.membershipId)===String(membershipId) && String(user.memberships[0]?.organizationId)===String(organizationId) && user.memberships[0]?.role==="USER" && user.memberships[0]?.organizationKind==="BUILDING";
   }
   if (user?.accountType != null && user.accountType !== "PERSONAL") return false;
+  if (role === "ADMIN" && (adminPermissionsLoading !== false || adminPermissionsError ||
+      !(adminKind === "OWNER" || (adminKind === "DELEGATED" && hasAdminPermission?.("REPORT_READ",complexId ?? null) === true)))) return false;
   return !!user && user.platformAdmin !== true && user.emailVerified === true && validId(user.id) && validId(organizationId) && validId(membershipId) && ["ADMIN","TECHNICIAN","USER"].includes(role) && ((kind === "BUILDING" && validId(complexId)) || (kind === "FACTORY" && complexId == null));
 }
 export function parseCount(data) {
@@ -47,24 +49,42 @@ export function abortableDelay(ms, signal) {
 }
 // One sequential loop; reconcile after both changed=true and changed=false.
 export async function runNotificationLoop({signal, current, readCount, wait, onCount, onError, delay=abortableDelay}) {
-  let failures=0;
+  let failures=0, changed=true, quietCycles=0;
   const alive=()=>!signal.aborted && current();
   while(alive()) {
     try {
-      const count=await readCount(signal);
+      const reconcile=changed || quietCycles>=3;
+      const count=await readCount(signal,{reconcile});
+      if(reconcile)quietCycles=0;
       if(!alive())return;
-      onCount(count);
+      onCount(count,{reconcile});
       if(!alive())return;
-      await wait(signal);
+      changed=await wait(signal);
+      if(!changed)quietCycles++;
       if(!alive())return;
       failures=0;
       // Avoid hot looping on bursts or unusually fast wait responses.
       await delay(2000,signal);
     } catch(error) {
       if(!alive())return;
+      changed=true;
       onError(error);
       if(error?.message==="AUTH_STATE_CHANGED")return;
       await delay(retryDelay(error,++failures),signal);
     }
   }
+}
+
+// The first successful snapshot is a baseline, not a live event.
+// Persisted notification IDs are strings to preserve PostgreSQL BIGINT precision.
+export function reconcileNotificationToasts(previous, items) {
+  const newest = items.length ? BigInt(items[0].id) : 0n;
+  const cursor = previous === null || newest > previous ? newest : previous;
+  const fresh = previous === null ? [] : items.filter(row => row.read_at == null && BigInt(row.id) > previous).reverse().slice(-3);
+  return { cursor, fresh };
+}
+
+export function toastProviderScope({user,organizationId,membershipId,role,kind,complexId,notificationAllowed}) {
+  const id=value=>value==null?null:String(value);
+  return JSON.stringify([id(user?.id),user?.accountType??"PERSONAL",id(user?.occupancyVersion),id(user?.householdScope?.locationId),id(organizationId),id(membershipId),role??null,kind??null,id(complexId),notificationAllowed===true]);
 }

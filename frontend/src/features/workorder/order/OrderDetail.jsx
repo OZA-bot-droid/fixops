@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { staffOperation } from "../../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card } from "../../../components/ui";
@@ -28,11 +29,11 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
     [action, setAction] = useState(null),
-    [tech, setTech] = useState(""),
-    [notice, setNotice] = useState("");
+    [tech, setTech] = useState("");
+  const { notify } = useToast();
   function done() {
     setAction(null);
-    setNotice("작업지시를 갱신했습니다.");
+    notify("작업지시를 갱신했습니다.", { tone: "success" });
     q.reload();
   }
   const isAdmin = ctx.role === "ADMIN";
@@ -69,7 +70,6 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
           ← 목록으로
         </Button>
       </div>
-      {notice && <Alert tone="success">{notice}</Alert>}
       <QueryState query={q}>
         {(w) =>
           !inScope(w, ctx.scope) ||
@@ -319,28 +319,13 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   )}
 
                 <Button
-                  type="button"
                   variant="secondary"
-                  disabled={
-                    q.loading ||
-                    action != null ||
-                    (isAdmin && ctx.assetsLoading)
-                  }
                   onClick={() => {
-                    if (q.loading || action != null) {
-                      return;
-                    }
-
-                    if (q.reload()) {
-                      if (isAdmin && !ctx.assetsLoading) {
-                        ctx.reloadAssets?.();
-                      }
-                    }
+                    q.reload();
+                    if (isAdmin) ctx.reloadAssets?.();
                   }}
                 >
-                  {q.loading || (isAdmin && ctx.assetsLoading)
-                    ? "조회 중…"
-                    : "최신 정보 조회"}
+                  최신 정보 조회
                 </Button>
               </div>
               {action &&
@@ -407,13 +392,11 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   mode="followUp"
                   ctx={ctx}
                   item={w}
-                  onClose={() => {
-                    setAction(null);
-                    q.reload();
-                  }}
+                  onClose={() => setAction(null)}
                   onSuccess={(result) => {
                     setAction(null);
 
+                    notify("후속 작업지시를 등록했습니다.", { tone: "success" });
                     onOrder(result.id);
                   }}
                 />

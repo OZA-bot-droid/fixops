@@ -87,7 +87,12 @@ def env_for(service,integrate=False):
                 die('RabbitMQ 전용 계정 및 32자 이상 비밀번호를 설정하세요')
         if vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false').lower()=='true':
             die('기존 HTTP Relay는 제거되었습니다. 환경변수를 삭제하세요')
+    env.pop('FIXOPS_DELEGATED_ADMIN_ENABLED', None)
     if service == 'member':
+        delegated = vals.get('FIXOPS_DELEGATED_ADMIN_ENABLED', 'false').strip().lower()
+        if delegated not in ('true', 'false'):
+            die('FIXOPS_DELEGATED_ADMIN_ENABLED는 true 또는 false로 설정하세요')
+        env['FIXOPS_DELEGATED_ADMIN_ENABLED'] = delegated
         env['AUTH_COOKIE_SECURE'] = vals.get(
             'AUTH_COOKIE_SECURE',
             'false'
@@ -226,11 +231,6 @@ def env_for(service,integrate=False):
                 'WORKORDER_GRPC_SERVICE_KEY',
                 ''
             ),
-
-            WORKORDER_GRPC_TIMEOUT_SECONDS=vals.get(
-                'WORKORDER_GRPC_TIMEOUT_SECONDS',
-                '2.0'
-            ),
         )
     return env
 
@@ -292,7 +292,7 @@ def check_db():
 
 def print_env(service,integ):
     env=env_for(service,integ)
-    names=['APP_ENV','SPRING_PROFILES_ACTIVE','DB_URL','DB_USER','JWT_PUBLIC_KEY_PATH','WORKORDER_GRPC_TARGET','REDIS_HOST','REDIS_PORT',]
+    names=['APP_ENV','SPRING_PROFILES_ACTIVE','DB_URL','DB_USER','JWT_PUBLIC_KEY_PATH','WORKORDER_GRPC_TARGET','REDIS_HOST','REDIS_PORT','FIXOPS_DELEGATED_ADMIN_ENABLED',]
     for name in names:
         if name in env:print(name+'='+env[name])
     if service in ('member','gateway'):

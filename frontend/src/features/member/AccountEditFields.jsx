@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Field } from "../../components/ui";
 import { updateProfile } from "./memberApi";
@@ -10,7 +11,7 @@ export default function AccountEditFields({ kind, user }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const { notify } = useToast();
   const lock = useRef(false);
   useEffect(() => {
     setName(user?.name ?? "");
@@ -29,11 +30,10 @@ export default function AccountEditFields({ kind, user }) {
     lock.current = true;
     setBusy(true);
     setError("");
-    setSaved(false);
     try {
       if (profile) {
         await updateProfile(name.trim());
-        setSaved(true);
+        notify("이름이 변경되었습니다.", { tone: "success" });
       } else await changePassword(current, next);
     } catch (e) {
       const status = e?.response?.status;
@@ -116,7 +116,6 @@ export default function AccountEditFields({ kind, user }) {
         </>
       )}
       {error && <Alert tone="error">{error}</Alert>}
-      {saved && <Alert tone="success">이름이 변경되었습니다.</Alert>}
       {!profile && <div className="flex justify-end">
         <Button type="submit" disabled={busy || !valid}>
           {busy ? "처리 중…" : "비밀번호 변경"}

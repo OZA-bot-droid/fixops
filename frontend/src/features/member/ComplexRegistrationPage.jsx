@@ -47,6 +47,8 @@ export default function ComplexRegistrationPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const detailRequest = useRef(null);
+  const registrationPanel = useRef(null);
+  const resultList = useRef(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailFailed, setDetailFailed] = useState(false);
   const pending = useRef(false);
@@ -110,6 +112,9 @@ export default function ComplexRegistrationPage() {
       });
     return () => controller.abort();
   }, [search]);
+  useEffect(() => {
+    if (!results.loading && resultList.current) resultList.current.scrollTop = 0;
+  }, [results.items, results.loading]);
   function submitSearch(e) {
     e.preventDefault();
     setSearchValidation("");
@@ -131,7 +136,8 @@ export default function ComplexRegistrationPage() {
     setDetailLoading(false);
     setDetailFailed(false);
   }
-  async function choose(item) {
+  async function choose(item, reveal = true) {
+    if (pending.current || !selectedOrg) return;
     resetDetail();
     const controller = new AbortController();
     detailRequest.current = controller;
@@ -143,6 +149,10 @@ export default function ComplexRegistrationPage() {
     });
     setError("");
     setNotice("");
+    if (reveal && window.matchMedia("(max-width: 1279px)").matches) {
+      registrationPanel.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      registrationPanel.current?.focus({ preventScroll: true });
+    }
     try {
       const detail = await getKaptComplex(item.kaptCode, controller.signal);
       if (!controller.signal.aborted && mounted.current) {
@@ -244,7 +254,8 @@ export default function ComplexRegistrationPage() {
             </Alert>
           )}
         </Card>
-        <Card className="grid gap-4 p-6">
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)]">
+        <Card className="grid min-w-0 gap-4 p-5 sm:p-6">
           <h2 className="font-bold">K-apt 단지 검색</h2>
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitSearch}>
             <KaptRegionSelector
@@ -299,27 +310,38 @@ export default function ComplexRegistrationPage() {
                 등록해 주세요.
               </p>
             )}
+          {results.items.length > 0 && (
+            <div className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <h3 id="complex-search-results" className="font-semibold">검색 결과 · 총 {results.totalCount}개</h3>
+                <span className="text-xs text-fixops-muted">단지 선택 시 등록 정보에 반영됩니다.</span>
+              </div>
+              <div ref={resultList} tabIndex={0} role="region" aria-labelledby="complex-search-results" className="max-h-[320px] overflow-y-auto overscroll-contain rounded-xl border border-fixops-border xl:max-h-[440px]">
           {results.items.map((item) => (
             <div
               key={item.kaptCode}
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"
+              className={`flex flex-wrap items-center justify-between gap-3 border-b border-fixops-border px-4 py-3 last:border-b-0 ${form.kaptCode === item.kaptCode ? "bg-blue-50" : "bg-white"}`}
             >
-              <div>
-                <p className="font-semibold">{item.kaptName}</p>
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold">{item.kaptName}</p>
                 <p className="text-sm text-fixops-muted">
                   {item.kaptCode} ·{" "}
                   {item.regionName || item.roadAddress || "주소 확인 필요"}
                 </p>
               </div>
               <Button
-                variant="secondary"
-                disabled={busy || !selectedOrg}
+                variant={form.kaptCode === item.kaptCode ? "primary" : "secondary"}
+                aria-pressed={form.kaptCode === item.kaptCode}
+                disabled={busy || !selectedOrg || (detailLoading && form.kaptCode === item.kaptCode)}
                 onClick={() => choose(item)}
               >
-                선택
+                {form.kaptCode === item.kaptCode ? "선택됨" : "선택"}
               </Button>
             </div>
           ))}
+              </div>
+            </div>
+          )}
           {search && (
             <div className="flex items-center justify-between">
               <Button
@@ -346,9 +368,10 @@ export default function ComplexRegistrationPage() {
             </div>
           )}
         </Card>
-        <Card className="grid gap-4 p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold">단지 등록 정보</h2>
+        <section ref={registrationPanel} tabIndex={-1} aria-labelledby="complex-registration-title" className="min-w-0 scroll-mt-24 xl:sticky xl:top-4">
+        <Card className="grid gap-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="complex-registration-title" className="font-bold">선택 단지 · 등록 정보</h2>
             <Button
               variant="secondary"
               disabled={busy}
@@ -361,6 +384,13 @@ export default function ComplexRegistrationPage() {
               직접 등록
             </Button>
           </div>
+          {form.kaptCode ? (
+            <div className="rounded-xl border border-fixops-primary bg-blue-50 p-3" role="status">
+              <p className="text-xs font-semibold text-fixops-primary">선택된 단지</p>
+              <p className="mt-1 break-words text-sm font-semibold">{form.displayName}</p>
+              <p className="mt-1 break-words text-xs text-fixops-muted">{form.kaptCode}</p>
+            </div>
+          ) : <p className="text-sm leading-6 text-fixops-muted">검색 결과에서 단지를 선택하거나 직접 등록 정보를 입력하세요.</p>}
           <form
             className="grid gap-4"
             onSubmit={(e) => {
@@ -385,7 +415,7 @@ export default function ComplexRegistrationPage() {
                     choose({
                       kaptCode: form.kaptCode,
                       kaptName: form.displayName,
-                    })
+                    }, false)
                   }
                 >
                   상세정보 재조회
@@ -444,6 +474,8 @@ export default function ComplexRegistrationPage() {
             </Button>
           </form>
         </Card>
+        </section>
+        </div>
       </div>
       <Modal
         open={confirming}

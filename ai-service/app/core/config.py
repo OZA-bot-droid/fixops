@@ -60,6 +60,7 @@ class Settings(BaseSettings):
 
     # Member Service 내부 권한 검증
     member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
+    ai_notification_internal_key: str = Field(default="", repr=False)
     ai_authz_key: str       # member service가 AI Service를 식별하기 위한 내부 인증 키
 
     # WorkOrder resource recheck (optional until Tool activation)

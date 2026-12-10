@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { useOrganization } from "../member/OrganizationProvider";
@@ -18,7 +19,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
   const [assetToOpen, setAssetToOpen] = useState(null);
@@ -47,10 +48,9 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     const saved = form.item
       ? await updateLocation(organizationId, complexId, form.item.id, values)
       : await createLocation(organizationId, complexId, values);
-    setSelectedId(saved.id); setForm(null); setNotice("위치 정보를 저장했습니다."); setRevision(v => v + 1);
+    setSelectedId(saved.id); setForm(null); notify("위치 정보를 저장했습니다.", { tone: "success" }); setRevision(v => v + 1);
   }
   return <>
-    {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {activeTab === "locations" && error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
     {/* 같은 조직·단지 범위에서 자산 요약, 위치, 설비 화면을 전환한다. */}
     <div role="group" aria-label="위치·설비 관리" className="mb-5 flex gap-2 border-b border-fixops-border">
@@ -107,7 +107,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
         {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} locationsLoading={loading} locationsError={error} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Card className="grid content-start gap-4 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
             {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
               <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} />
             ) : !error && <p className="text-sm text-fixops-muted">등록된 위치가 없습니다.</p>}

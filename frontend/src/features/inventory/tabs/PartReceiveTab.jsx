@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { partCapabilities, canSavePartForm } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
@@ -26,13 +27,12 @@ export default function PartReceiveTab({ prefill }) {
   const caps = partCapabilities(useOrganization());
   // 부품 요청 관리에서 [입고 등록]으로 오면: 등록된 부품이면 "기존 부품 입고", 새 부품이면 "신규 부품"으로 미리 채움
   const [mode, setMode] = useState(() => { const wanted = prefill ? (prefill.partId ? "existing" : "new") : caps.modes[0]; return caps.modes.includes(wanted) ? wanted : caps.modes[0]; });
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   const [requestDone, setRequestDone] = useState(false);   // 요청과 연결된 입고를 마쳤나 (그 뒤로는 일반 입고)
   const locked = !!prefill?.requestId && !requestDone;        // 요청한 부품 고정 중
   if (!caps.modes.length || (locked && (!caps.requests || !caps.stock || !caps.modes.includes(prefill.partId ? "existing" : "new")))) return <Alert tone="error">이 업무를 수행할 권한이 없습니다.</Alert>;
   return (
     <>
-      {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
       <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
         <Card className="p-7">
           <div className="mb-6 flex items-center justify-between gap-3">
@@ -46,8 +46,8 @@ export default function PartReceiveTab({ prefill }) {
             </div>
           </div>
           {mode === "new"
-            ? <NewPartForm caps={caps} onDone={setNotice} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />
-            : <ExistingReceiptForm caps={caps} onDone={setNotice} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />}
+            ? <NewPartForm caps={caps} onDone={message => notify(message, { tone: "success" })} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />
+            : <ExistingReceiptForm caps={caps} onDone={message => notify(message, { tone: "success" })} prefill={prefill} requestDone={requestDone} onRequestDone={() => setRequestDone(true)} />}
         </Card>
         <Card className="h-fit p-6">
           <h2 className="text-[16px] font-bold">입력 가이드</h2>

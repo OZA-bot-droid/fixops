@@ -21,6 +21,7 @@ from app.api.exception_handlers import (
 from app.api.dependencies.authorization import member_authorization_lifespan
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
+from app.api.routes.notification_verification import router as notification_verification_router
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.db.connection import close_database_pool, open_database_pool, get_database_pool
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
@@ -66,6 +67,7 @@ configure_telemetry(app)
 # include_router : 다른 파일에 정의된 API 경로를 애플리케이션에 등록
 app.include_router(document_router)
 app.include_router(conversations_router)
+app.include_router(notification_verification_router)
 
 # add_exception_handler : 특정 오류가 발생했을 때 사용할 처리 함수를 등록하는 메서드
 app.add_exception_handler(AIProviderUnavailableError, ai_provider_exception_handler)

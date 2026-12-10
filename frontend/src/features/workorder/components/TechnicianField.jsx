@@ -73,16 +73,13 @@ export function TechnicianField({ scope, value, onChange, disabled }) {
             구성원 목록 조회 불가: {q.error}
           </p>
           <Button
-            type="button"
             variant="secondary"
-            disabled={disabled || q.loading}
             onClick={() => {
-              if (q.reload()) {
-                onChange("");
-              }
+              onChange("");
+              q.reload();
             }}
           >
-            {q.loading ? "조회 중…" : "다시 조회"}
+            다시 조회
           </Button>
         </>
       )}
