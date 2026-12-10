@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FixOps notification V4 candidate contract (not enabled)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "sourceService",
+    "eventType",
+    "occurredAt",
+    "organizationId",
+    "complexId",
+    "locationId",
+    "resourceType",
+    "resourceId",
+    "operationId",
+    "actorMemberId",
+    "subject"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 4,
+      "type": "integer"
+    },
+    "eventId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sourceService": {
+      "enum": [
+        "MEMBER",
+        "ASSET",
+        "INVENTORY",
+        "WORKORDER",
+        "AI"
+      ]
+    },
+    "eventType": {
+      "enum": [
+        "MEMBER_JOIN_DECIDED",
+        "ASSET_REGISTERED",
+        "INVENTORY_REQUESTED",
+        "INVENTORY_REQUEST_DECIDED",
+        "BOOKING_CONFIRMED",
+        "AI_DOCUMENT_INDEXED"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "organizationId": {
+      "$ref": "#/$defs/id"
+    },
+    "complexId": {
+      "$ref": "#/$defs/nullableId"
+    },
+    "locationId": {
+      "$ref": "#/$defs/nullableId"
+    },
+    "resourceType": {
+      "enum": [
+        "JOIN_REQUEST",
+        "ASSET",
+        "PART_REQUEST",
+        "BOOKING",
+        "RAG_DOCUMENT"
+      ]
+    },
+    "resourceId": {
+      "$ref": "#/$defs/id"
+    },
+    "operationId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "actorMemberId": {
+      "$ref": "#/$defs/nullableId"
+    },
+    "subject": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)(?![\\s\\S])",
+      "maxLength": 19
+    },
+    "nullableId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])",
+      "format": "uuid"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "eventType": {
+          "const": "MEMBER_JOIN_DECIDED"
+        },
+        "sourceService": {
+          "const": "MEMBER"
+        },
+        "resourceType": {
+          "const": "JOIN_REQUEST"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applicantMemberId",
+            "decision"
+          ],
+          "properties": {
+            "applicantMemberId": {
+              "$ref": "#/$defs/id"
+            },
+            "decision": {
+              "enum": [
+                "APPROVED",
+                "REJECTED"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "ASSET_REGISTERED"
+        },
+        "sourceService": {
+          "const": "ASSET"
+        },
+        "resourceType": {
+          "const": "ASSET"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "INVENTORY_REQUESTED"
+        },
+        "sourceService": {
+          "const": "INVENTORY"
+        },
+        "resourceType": {
+          "const": "PART_REQUEST"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requesterMemberId"
+          ],
+          "properties": {
+            "requesterMemberId": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "INVENTORY_REQUEST_DECIDED"
+        },
+        "sourceService": {
+          "const": "INVENTORY"
+        },
+        "resourceType": {
+          "const": "PART_REQUEST"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requesterMemberId",
+            "decision"
+          ],
+          "properties": {
+            "requesterMemberId": {
+              "$ref": "#/$defs/id"
+            },
+            "decision": {
+              "enum": [
+                "APPROVED",
+                "REJECTED"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "BOOKING_CONFIRMED"
+        },
+        "sourceService": {
+          "const": "WORKORDER"
+        },
+        "resourceType": {
+          "const": "BOOKING"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workOrderId",
+            "requesterMemberId",
+            "requesterOccupancyVersion",
+            "requesterHomeLocationId"
+          ],
+          "properties": {
+            "workOrderId": {
+              "$ref": "#/$defs/id"
+            },
+            "requesterMemberId": {
+              "$ref": "#/$defs/id"
+            },
+            "requesterOccupancyVersion": {
+              "$ref": "#/$defs/nullableId"
+            },
+            "requesterHomeLocationId": {
+              "$ref": "#/$defs/nullableId"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "subject": {
+                "properties": {
+                  "requesterOccupancyVersion": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "complexId": {
+                "$ref": "#/$defs/id"
+              },
+              "subject": {
+                "properties": {
+                  "requesterHomeLocationId": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "subject": {
+                "properties": {
+                  "requesterHomeLocationId": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "AI_DOCUMENT_INDEXED"
+        },
+        "sourceService": {
+          "const": "AI"
+        },
+        "resourceType": {
+          "const": "RAG_DOCUMENT"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requesterMemberId"
+          ],
+          "properties": {
+            "requesterMemberId": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

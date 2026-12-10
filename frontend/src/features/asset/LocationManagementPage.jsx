@@ -1,5 +1,6 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useOrganization } from "../member/OrganizationProvider";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -18,7 +19,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
   const [assetToOpen, setAssetToOpen] = useState(null);
@@ -27,7 +28,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
   const [unitStatusFilter, setUnitStatusFilter] = useState("ALL");
   const [buildingStatusFilter, setBuildingStatusFilter] = useState("ALL");
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
-  const rootCreationAttempt = useRef(null);
+  //const rootCreationAttempt = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError("");
@@ -41,36 +42,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [organizationId, complexId, revision]);
-  useEffect(() => {
-    // 승인된 공동주택 단지에 루트가 없으면 Asset 화면 진입 시 단지 정보로 한 번 자동 생성한다.
-    if (kind !== "BUILDING" || !writable || complexId == null || loading || error) return;
-    const rootExists = items.some(item => item.locationType === "COMPLEX" && item.parentId == null);
-    if (rootExists) return;
-
-    const scopeKey = `${organizationId}:${complexId}`;
-    if (rootCreationAttempt.current === scopeKey) return;
-    rootCreationAttempt.current = scopeKey;
-    const displayName = String(complex?.display_name || complex?.name || `단지 #${complexId}`).trim();
-    const kaptCode = String(complex?.kapt_code || `C${complexId}`).trim();
-    createLocation(organizationId, complexId, {
-      parentId: null,
-      locationType: "COMPLEX",
-      code: kaptCode,
-      name: displayName,
-    }).then(() => {
-      setNotice("선택한 단지의 루트 위치를 자동으로 추가했습니다.");
-      setRevision(value => value + 1);
-    }).catch(e => {
-      // 다른 관리자가 먼저 만들었을 수 있으므로 충돌이면 목록만 다시 읽는다.
-      if (e?.response?.status === 409) {
-        setRevision(value => value + 1);
-        return;
-      }
-      setError(explainError(e));
-    });
-  }, [kind, writable, organizationId, complexId, complex, loading, error, items]);
   const selected = items.find(x => String(x.id) === String(selectedId));
-  const hasBuildingRoot = kind === "BUILDING" && items.some(item => item.locationType === "COMPLEX" && item.parentId == null);
   const parent = selected && items.find(x => x.id === selected.parentId);
   const buildings = items.filter(item => item.locationType === "BUILDING");
   const visibleBuildings = buildingStatusFilter === "ALL"
@@ -118,7 +90,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     const saved = form.item
       ? await updateLocation(organizationId, complexId, form.item.id, values)
       : await createLocation(organizationId, complexId, values);
-    setSelectedId(saved.id); setForm(null); setNotice("위치 정보를 저장했습니다."); setRevision(v => v + 1);
+    setSelectedId(saved.id); setForm(null); notify("위치 정보를 저장했습니다.", { tone: "success" }); setRevision(v => v + 1);
   }
   const locationDetails = <>
     <h2 className="hidden text-center font-bold md:block">위치 상세</h2>
@@ -134,7 +106,6 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     </>}
   </>;
   return <>
-    {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {activeTab === "locations" && error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
     {/* 같은 조직·단지 범위에서 자산 요약, 위치, 설비 화면을 전환한다. */}
     <div role="group" aria-label="위치·설비 관리" className="mb-5 flex gap-2 border-b border-fixops-border">
@@ -191,7 +162,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
         {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} locationsLoading={loading} locationsError={error} hasLocations={items.length > 0} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
         {kind === "BUILDING" ? (
           <Card className="grid content-start gap-4 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 관리</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && !hasBuildingRoot && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
             {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
               /* 모바일은 상세 접기를 먼저 두고, PC에서는 동 목록 아래에 상세를 붙인다. */
               <div className="grid gap-5 md:items-start md:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">

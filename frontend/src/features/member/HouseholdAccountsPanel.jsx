@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { useOrganization } from "./OrganizationProvider";
 import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
 import { useEffect, useState, useRef } from "react";
@@ -28,7 +29,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const [error,setError]=useState("");
   const [lookupError,setLookupError]=useState("");
   const [uncertain,setUncertain]=useState("");
-  const [notice,setNotice]=useState("");
+  const {notify}=useToast();
   const [credential,setCredential]=useState(null);
   const [resetTarget,setResetTarget]=useState(null);
   const [rosterTarget,setRosterTarget]=useState(null);
@@ -47,13 +48,13 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   async function run(path,issue=false,body={}){
     const code=path==="/generate"?"HOUSEHOLD_GENERATE":path.endsWith("/activation-code")?"HOUSEHOLD_ISSUE":path.endsWith("/reset")?"HOUSEHOLD_RESET":path.endsWith("/profile/roster")?"HOUSEHOLD_PROFILE_WRITE":null;
     if(lock.current||uncertain||!code||!has(code))return false;
-    lock.current=true;setBusy(true);setError("");setNotice("");setCredential(null);
+    lock.current=true;setBusy(true);setError("");setCredential(null);
     try{
       const v=unwrap(await api.post(base+path,body,path==="/generate"?{timeout:120000}:{}));
       if(issue){setCredential(v);setRosterTarget(null);}
-      else if(path.endsWith("/profile/roster")) {setNotice("입주자 명부 연결 완료");setLinkTarget(null);}
-      else if(path.endsWith("/reset")) {setNotice("세대 계정 초기화 완료");setResetTarget(null);}
-      else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개`);
+      else if(path.endsWith("/profile/roster")) {notify("입주자 명부 연결 완료",{tone:"success"});setLinkTarget(null);}
+      else if(path.endsWith("/reset")) {notify("세대 계정 초기화 완료",{tone:"success"});setResetTarget(null);}
+      else notify(`신규 ${v.created}개 · 기존 ${v.skipped}개`,{tone:"success"});
       setRevision(x=>x+1);return true;
     }catch(e){
       if(["ECONNABORTED","ETIMEDOUT","ERR_NETWORK"].includes(e?.code)||[408,502,503,504].includes(e?.response?.status)){
@@ -77,7 +78,6 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     {error&&<Alert tone="error">{error}</Alert>}
     {uncertain&&<div role="status" className="grid gap-2 rounded-md border border-fixops-border p-3"><p>{uncertain}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button><Button variant="secondary" disabled={busy||loading||!!lookupError} onClick={()=>setUncertain("")}>목록 확인 완료</Button></div></div>}
     {lookupError&&<div className="grid gap-2"><Alert tone="error">목록 조회 실패: {lookupError}</Alert><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button></div>}
-    {notice&&<Alert tone="success">{notice}</Alert>}
     {has("HOUSEHOLD_ISSUE")&&credential&&<div className="grid gap-2 rounded-md border border-fixops-border p-4">
       <p className="font-semibold">입주민 전달용 정보 (발급 시에만 표시)</p>
       <Field label="로그인 ID" value={credential.loginId} readOnly />

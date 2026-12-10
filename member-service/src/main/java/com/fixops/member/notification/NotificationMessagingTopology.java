@@ -20,7 +20,23 @@ public class NotificationMessagingTopology {
     public static final String RETURN_KEY="notification.return";
     public static final String DEAD_KEY="notification.dead";
     public static final List<String> ROUTES=List.of("workorder.reported","workorder.assigned","workorder.completed");
+    // Candidate routes are intentionally not declared by the live topology bean.
+    public static final List<String> V4_CANDIDATE_ROUTES=List.of(
+        "notification.v4.member.join-decided",
+        "notification.v4.asset.registered",
+        "notification.v4.inventory.requested",
+        "notification.v4.inventory.request-decided",
+        "notification.v4.workorder.booking-confirmed",
+        "notification.v4.ai.document-indexed");
     public static final List<Integer> DELAYS=List.of(10000,30000,60000);
+
+    // Pure declaration builder for contract tests; never registered as a bean.
+    // Runtime admission requires a compatible consumer and per-event authorization.
+    static List<Binding> candidateV4Bindings(Queue inbox,TopicExchange events){
+        if(!INBOX.equals(inbox.getName())||!EVENTS.equals(events.getName()))
+            throw new IllegalArgumentException("Unexpected notification topology");
+        return V4_CANDIDATE_ROUTES.stream().map(route->BindingBuilder.bind(inbox).to(events).with(route)).toList();
+    }
 
     @Bean
     Declarables notificationTopology(){

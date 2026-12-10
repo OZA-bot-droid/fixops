@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
@@ -10,7 +11,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { notify } = useToast();
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
   const [selectedAsset, setSelectedAsset] = useState(null);
@@ -54,10 +55,10 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
     if (!writable || !form) throw new Error("ACCESS_DENIED");
     if (form.asset) {
       await updateAsset(organizationId, complexId, form.asset.id, values);
-      setNotice("설비 정보를 수정했습니다.");
+      notify("설비 정보를 수정했습니다.", { tone: "success" });
     } else {
       const created = await createAssets(organizationId, complexId, values);
-      setNotice(`${created.length}개 설비를 등록했습니다.`);
+      notify(`${created.length}개 설비를 등록했습니다.`, { tone: "success" });
     }
     setRevision(value => value + 1);
   }
@@ -65,12 +66,11 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
   const hasActiveLocation = locations.some(location => location.status === "ACTIVE");
 
   return <>
-    {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {locationsError && writable && <div className="mb-4"><Alert tone="error">위치 정보를 조회하지 못해 설비를 등록할 수 없습니다. {locationsError}</Alert></div>}
     {!locationsLoading && !locationsError && !hasActiveLocation && writable && <div className="mb-4"><Alert>설비 등록 전에 활성 위치를 먼저 등록해 주세요.</Alert></div>}
     <Card className="grid content-start gap-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() || statusFilter !== "ALL" ? `조건 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
-        <div className="flex gap-2"><Button variant="secondary" disabled={loading} onClick={() => { setNotice(""); setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setNotice(""); setForm({ asset: null }); }}>설비 등록</Button>}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() ? `검색 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
+        <div className="flex gap-2"><Button variant="secondary" disabled={loading} onClick={() => { setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setForm({ asset: null }); }}>설비 등록</Button>}</div>
       </div>
       {assets.length > 0 && <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <form className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); setKeyword(keywordDraft); setPage(0); }}>
@@ -97,7 +97,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
         <thead className="bg-fixops-background text-xs text-fixops-muted"><tr><th scope="col" className="px-4 py-3 font-semibold">설비코드</th><th scope="col" className="px-4 py-3 font-semibold">설비명</th><th scope="col" className="px-4 py-3 font-semibold">카테고리</th><th scope="col" className="px-4 py-3 font-semibold">설치 위치</th><th scope="col" className="px-4 py-3 font-semibold">상태</th>{writable && <th scope="col" className="px-4 py-3 font-semibold">작업</th>}</tr></thead>
         <tbody>{visibleAssets.map(asset => <tr key={asset.id} tabIndex={0} onClick={() => setSelectedAsset(asset)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedAsset(asset); } }} className="cursor-pointer border-t border-fixops-border align-middle hover:bg-fixops-background">
           <td className="px-4 py-3 font-medium">{asset.assetCode}</td><td className="px-4 py-3"><p className="font-semibold">{asset.name}</p>{asset.description && <p className="mt-1 text-xs text-fixops-muted">{asset.description}</p>}</td><td className="px-4 py-3">{asset.categoryName || "—"}</td><td className="px-4 py-3">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td><td className="whitespace-nowrap px-4 py-3"><StatusBadge status={asset.status} /></td>
-          {writable && <td className="whitespace-nowrap px-4 py-3"><Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={event => { event.stopPropagation(); setNotice(""); setForm({ asset }); }}>수정</Button></td>}
+          {writable && <td className="whitespace-nowrap px-4 py-3"><Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={event => { event.stopPropagation(); setForm({ asset }); }}>수정</Button></td>}
         </tr>)}</tbody>
         </table></div>
         {/* 모바일은 가로 표 대신 카드를 누르면 상세 팝업을 열고, 수정은 팝업 안에서만 제공한다. */}

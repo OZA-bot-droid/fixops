@@ -561,3 +561,53 @@ BEGIN
   RAISE NOTICE 'PASS: batch administrative permission predicate';
 END $$;
 DROP FUNCTION pg_temp.check_admin_batch(text,bigint,bigint,bigint);
+
+
+-- V34: additive notification metadata; legacy rows retain unknown wire version.
+DO $$
+DECLARE
+ v_membership bigint; v_complex bigint; v_id bigint;
+BEGIN
+ SELECT om.id,c.id INTO STRICT v_membership,v_complex
+ FROM organization_members om JOIN members m ON m.id=om.member_id
+ JOIN organizations o ON o.id=om.organization_id
+ CROSS JOIN apartment_complexes c
+ WHERE m.email='admin@example.invalid' AND o.name='Fixture building' AND c.display_name='Fixture complex';
+ INSERT INTO member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,event_type,resource_id)
+ VALUES ('34a00000-0000-4000-8000-000000000001',v_membership,'ADMIN',v_complex,'WORK_ORDER_REPORTED',34001)
+ RETURNING id INTO v_id;
+ IF NOT EXISTS(SELECT 1 FROM member_notifications WHERE id=v_id AND schema_version IS NULL
+   AND source_service IS NULL AND resource_type IS NULL AND operation_id IS NULL) THEN
+   RAISE EXCEPTION 'Legacy notification metadata changed';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM visible_member_notifications WHERE id=v_id) THEN
+   RAISE EXCEPTION 'Legacy owner visibility changed';
+ END IF;
+ BEGIN
+   INSERT INTO member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,event_type,resource_id,schema_version,source_service,resource_type)
+   VALUES ('34a00000-0000-4000-8000-000000000002',v_membership,'ADMIN',v_complex,'ASSET_REGISTERED',34002,4,'ASSET','ASSET');
+   RAISE EXCEPTION 'V4 admission unexpectedly opened';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+   UPDATE member_notifications SET source_service='ASSET' WHERE id=v_id;
+   RAISE EXCEPTION 'Partial legacy metadata accepted';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ -- Temporarily remove only the admission gate inside a rolled-back subtransaction:
+ -- verify independent event contract and visibility defenses without enabling V4.
+ BEGIN
+   ALTER TABLE member_notifications DROP CONSTRAINT chk_notification_v4_admission_closed;
+   INSERT INTO member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,event_type,resource_id,schema_version,source_service,resource_type)
+   VALUES ('34a00000-0000-4000-8000-000000000003',v_membership,'ADMIN',v_complex,'ASSET_REGISTERED',34003,4,'ASSET','ASSET')
+   RETURNING id INTO v_id;
+   IF EXISTS(SELECT 1 FROM visible_member_notifications WHERE id=v_id) THEN RAISE EXCEPTION 'Unadmitted V4 visible'; END IF;
+   BEGIN
+     UPDATE member_notifications SET source_service='INVENTORY' WHERE id=v_id;
+     RAISE EXCEPTION 'Invalid source accepted';
+   EXCEPTION WHEN check_violation THEN NULL; END;
+   RAISE SQLSTATE 'P0034' USING MESSAGE='Rollback admission test';
+ EXCEPTION WHEN SQLSTATE 'P0034' THEN NULL; END;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='member_notifications'::regclass AND conname='chk_notification_v4_admission_closed') THEN
+   RAISE EXCEPTION 'Admission gate missing';
+ END IF;
+ RAISE NOTICE 'PASS: V34 notification metadata, legacy visibility and closed V4 admission';
+END $$;

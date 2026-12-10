@@ -10,7 +10,7 @@ import {
   onboardingDestination,
 } from "./onboardingPolicy";
 import { PlatformOnboardingInvitations, MyOnboardingInvitations } from "./OnboardingInvitations";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
@@ -73,8 +73,9 @@ function AuthShell({ title, description, children }) {
 }
 export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
-  const intent = onboardingIntent(useLocation().search);
-  const [mode, setMode] = useState("personal");
+  const { search } = useLocation();
+  const intent = onboardingIntent(search);
+  const [mode, setMode] = useState(() => new URLSearchParams(search).get("account") === "household" ? "household" : "personal");
   const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -175,21 +176,25 @@ export function LoginPage() {
   );
 }
 export function SignupPage() {
-  const initialIntent = onboardingIntent(useLocation().search);
-  const [intent, setIntent] = useState(initialIntent);
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  const { user, loggedIn } = useAuth();
+  const intent = onboardingIntent(search);
+  const setIntent = value => navigate("/signup" + onboardingQuery(value), { replace: true });
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [msg, setMsg] = useState(""),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
+  if (loggedIn && user) return <Navigate to={onboardingDestination(user, intent)} replace />;
   return (
-    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 직원·기술자는 개인 계정을, 아파트 입주민은 관리사무소에서 발급한 세대 계정을 이용하세요.">
+    <AuthShell title="FixOps 시작하기" description="이용 목적을 선택하고 개인 계정을 만들어 주세요.">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!intent || pending) return;
+          if (!intent || pending || msg) return;
           setError("");
           setMsg("");
           setPending(true);
@@ -207,12 +212,35 @@ export function SignupPage() {
           }
         }}
       >
-        <div className="grid gap-3">
-          <LinkButton to="/household/activate" variant="secondary">아파트 입주민 · 세대 계정 활성화</LinkButton>
-          <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
-          <Button type="button" variant={intent === "member" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
-          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 받은 초대 코드를 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
-        </div>
+        <fieldset className="grid gap-3" disabled={pending || Boolean(msg)}>
+          <legend className="mb-3 text-sm font-semibold">어떤 목적으로 이용하시나요?</legend>
+          {[
+            { value: "organization", title: "새로운 조직 개설하기", description: "아파트 또는 공장의 시설관리 조직을 개설하고 대표 관리자로 운영합니다.", requirement: "플랫폼 관리자 승인 필요" },
+            { value: "member", title: "기존 조직에 초대받으셨나요?", description: "위임관리자, 현장 기술자 등 기존 조직의 구성원으로 참여합니다.", requirement: "조직 관리자의 초대 코드 필요" },
+          ].map(option => {
+            const selected = intent === option.value || (option.value === "organization" && intent === "invitation");
+            return (
+              <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${selected ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}>
+                <input type="radio" name="signup-purpose" required checked={selected} onChange={() => setIntent(option.value)} className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary" />
+                <span className="grid min-w-0 gap-1">
+                  <span className="text-sm font-semibold">{option.title}</span>
+                  <span className="text-xs leading-5 text-fixops-muted">{option.description}</span>
+                  <span className="text-xs font-medium text-fixops-primary">{option.requirement}</span>
+                </span>
+              </label>
+            );
+          })}
+          {intent === "invitation" && <Alert>플랫폼에서 받은 조직 개설 초대는 이메일 인증 후 조직 개설 화면에서 수락할 수 있습니다.</Alert>}
+          <p className="text-xs text-fixops-muted">이용 목적 선택만으로 조직 권한이 부여되지는 않습니다.</p>
+        </fieldset>
+        <aside className="grid gap-2 rounded-xl border border-fixops-border bg-fixops-background p-4">
+          <p className="text-sm font-semibold">아파트 입주민이신가요?</p>
+          <p className="text-xs leading-5 text-fixops-muted">별도의 회원가입 없이 관리사무소에서 발급받은 세대 계정을 이용하세요.</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-fixops-primary">
+            <Link to="/login?account=household" className="hover:underline">세대 계정 로그인</Link>
+            <Link to="/household/activate" className="hover:underline">처음 이용 · 세대 계정 활성화</Link>
+          </div>
+        </aside>
         <Field
           label="이메일 주소"
           type="email"
@@ -245,8 +273,8 @@ export function SignupPage() {
           계정 생성 후 로그인하여 이메일 인증을 완료해 주세요.
         </p>
         {error && <Alert tone="error">{error}</Alert>}
-        {msg && <Alert tone="success">{msg}</Alert>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent}>
+        {msg && <><Alert tone="success">{msg}</Alert><LinkButton to={"/login" + onboardingQuery(intent)} variant="primary" fullWidth>로그인 및 계속</LinkButton></>}
+        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent || Boolean(msg)}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
@@ -286,7 +314,7 @@ export function HouseholdActivationPage() {
       {error&&<Alert tone="error">{error}</Alert>}
       <Button type="submit" disabled={busy}>세대 계정 활성화</Button>
     </form>}
-    <Link to="/login" className="mt-6 inline-block text-sm text-fixops-primary">로그인으로 돌아가기</Link>
+    <Link to="/login?account=household" className="mt-6 inline-block text-sm text-fixops-primary">세대 계정 로그인으로 돌아가기</Link>
   </AuthShell>;
 }
 export function EmailFindPage() {
@@ -315,145 +343,162 @@ export function MemberHome() {
 export function OrganizationApply() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [name, setName] = useState(""),
-    [kind, setKind] = useState("BUILDING"),
-    [msg, setMsg] = useState(""),
-    [error, setError] = useState(""),
-    [items, setItems] = useState([]),
-    [pending, setPending] = useState(false);
-  const reload = () =>
-    api
-      .myOrgs()
-      .then((v) => setItems(Array.isArray(v) ? v : []))
-      .catch((e) => setError(explain(e)));
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("BUILDING");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [items, setItems] = useState([]);
+  const [pending, setPending] = useState(false);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const [listError, setListError] = useState("");
+  const submitLock = useRef(false);
+  const listVersion = useRef(0);
+  const pendingApplication = items.find(x => x.status === "PENDING_APPROVAL");
+  const canApply = canApplyOrganization(user);
+  const displayKind = pendingApplication?.kind ?? kind;
+  const steps = displayKind === "BUILDING"
+    ? ["조직 개설 신청", "관리 대상 단지 등록", "단지 및 관리권 검증", "플랫폼 관리자 조직 승인"]
+    : ["조직 개설 신청", "플랫폼 관리자 심사", "조직 승인"];
+
+  async function reload() {
+    const version = ++listVersion.current;
+    setLoadingItems(true);
+    setListError("");
+    try {
+      const v = await api.myOrgs();
+      if (version !== listVersion.current) return;
+      if (!Array.isArray(v)) throw new Error("INVALID_RESPONSE");
+      setItems(v);
+    } catch (e) {
+      if (version === listVersion.current) setListError(explain(e));
+    } finally {
+      if (version === listVersion.current) setLoadingItems(false);
+    }
+  }
   useEffect(() => {
     reload();
+    return () => { listVersion.current++; };
   }, []);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (submitLock.current || pendingApplication || !canApply || loadingItems || listError || !name.trim()) return;
+    submitLock.current = true;
+    setError("");
+    setMsg("");
+    setPending(true);
+    try {
+      const created = await api.applyOrg({ name: name.trim(), kind });
+      if (created?.id != null) {
+        setItems(previous => [created, ...previous.filter(x => String(x.id) !== String(created.id))]);
+      }
+      setName("");
+      setMsg("조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.");
+      if (kind === "BUILDING" && created?.id != null) {
+        navigate(`/complexes/register?organizationId=${encodeURIComponent(created.id)}`);
+        return;
+      }
+      await reload();
+    } catch (err) {
+      setError(explain(err));
+    } finally {
+      submitLock.current = false;
+      setPending(false);
+    }
+  }
+
   return (
     <>
-      <PageHeader
-        title="서비스 도입 신청"
-        description="조직 규정과 작업 흐름에 따라 정확히 등록해 주세요."
-      />
-      {canApplyOrganization(user) && <div className="mb-6"><MyOnboardingInvitations /></div>}
-      <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,735px)_minmax(270px,335px)]">
-        {canApplyOrganization(user) ? (
-          <Card className="p-7">
-            <h2 className="text-[19px] font-bold">기본 정보</h2>
-            <form
-              className="mt-8 grid gap-7"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setError("");
-                setMsg("");
-                setPending(true);
-                try {
-                  const created = await api.applyOrg({
-                    name: name.trim(),
-                    kind,
-                  });
-                  if (kind === "BUILDING" && created?.id != null) {
-                    navigate(
-                      `/complexes/register?organizationId=${encodeURIComponent(created.id)}`,
-                    );
-                    return;
-                  }
-                  setMsg(
-                    "조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.",
-                  );
-                  setName("");
-                  reload();
-                } catch (err) {
-                  setError(explain(err));
-                } finally {
-                  setPending(false);
-                }
-              }}
-            >
-              <Field
-                label="조직명"
-                required
-                maxLength={200}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="조직명을 입력하세요"
-              />
-              <Field
-                label="산업 유형"
-                as="select"
-                value={kind}
-                onChange={(e) => setKind(e.target.value)}
-              >
-                <option value="BUILDING">BUILDING · 공동주택</option>
-                <option value="FACTORY">FACTORY · 공장</option>
-              </Field>
-              <Alert>
-                조직 개설 신청과 조직 관리 권한 승인은 별도 절차입니다. 공동주택
-                관리권 확인은 담당자 검토가 필요합니다.
-              </Alert>
-              {error && <Alert tone="error">{error}</Alert>}
-              {msg && <Alert tone="success">{msg}</Alert>}
-              <div className="flex justify-end pt-4">
-                <Button type="submit" disabled={pending}>
-                  {pending ? "신청 중…" : "저장 및 계속"}
+      <PageHeader title="새로운 조직 개설" description="시설관리 조직 유형을 선택하고 개설을 신청하세요. 승인 후 최초 관리자 권한이 부여됩니다." />
+      {canApply && <div className="mb-6"><MyOnboardingInvitations /></div>}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
+        <Card className="grid gap-5 p-6 sm:p-7">
+          <h2 className="text-lg font-bold">조직 개설 신청</h2>
+          {loadingItems && <p role="status" className="text-sm text-fixops-muted">기존 신청 상태 확인 중…</p>}
+          {listError && <div className="grid gap-2"><Alert tone="error">{listError}</Alert><Button type="button" variant="secondary" onClick={reload}>신청 상태 다시 확인</Button></div>}
+          {msg && <Alert tone="success">{msg}</Alert>}
+          {error && <Alert tone="error">{error}</Alert>}
+          {!canApply ? (
+            <Alert>현재 계정은 일반 조직 개설을 신청할 수 없습니다.</Alert>
+          ) : pendingApplication ? (
+            <div className="grid gap-3 rounded-xl border border-fixops-border bg-fixops-background p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold break-all">{pendingApplication.name}</p>
+                <StatusBadge status={pendingApplication.status} />
+              </div>
+              <p className="text-sm leading-6 text-fixops-muted">이미 심사 중인 조직 개설 신청이 있습니다. 기존 신청을 먼저 진행해 주세요.</p>
+              {pendingApplication.kind === "BUILDING" && <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(pendingApplication.id)}`}>단지 등록 계속하기</LinkButton>}
+            </div>
+          ) : (
+            <form className="grid gap-5" onSubmit={submit}>
+              <fieldset className="grid gap-3" disabled={pending || loadingItems || Boolean(listError)}>
+                <legend className="mb-3 text-sm font-semibold">조직 유형</legend>
+                {[
+                  { value: "BUILDING", title: "공동주택 · 아파트", desc: "관리사무소, 위탁관리 조직 및 공동주택 시설관리", requirement: "단지 등록 및 관리권 검증 필요" },
+                  { value: "FACTORY", title: "공장", desc: "생산시설 및 사업장 설비 유지보수 관리", requirement: "플랫폼 관리자 승인 필요" },
+                ].map(option => (
+                  <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${kind === option.value ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}>
+                    <input type="radio" name="organization-kind" checked={kind === option.value} onChange={() => setKind(option.value)} className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary" />
+                    <span className="grid min-w-0 gap-1">
+                      <span className="text-sm font-semibold">{option.title}</span>
+                      <span className="text-xs leading-5 text-fixops-muted">{option.desc}</span>
+                      <span className="text-xs font-medium text-fixops-primary">{option.requirement}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="조직명" required maxLength={200} value={name} onChange={e => setName(e.target.value)} disabled={pending} placeholder={kind === "BUILDING" ? "예: OO아파트 관리사무소" : "예: OO공장 시설관리팀"} />
+              <Alert>{kind === "BUILDING" ? "조직 신청 후 단지 등록 화면으로 이동합니다. 관리권 검증과 조직 승인이 완료되어야 서비스를 이용할 수 있습니다." : "조직 신청 후 플랫폼 관리자가 심사합니다. 승인 전에는 조직 운영 권한이 부여되지 않습니다."}</Alert>
+              <div className="flex justify-end">
+                <Button type="submit" disabled={pending || loadingItems || Boolean(listError) || !name.trim()}>
+                  {pending ? "신청 중…" : kind === "BUILDING" ? "신청 및 단지 등록" : "조직 개설 신청"}
                 </Button>
               </div>
             </form>
-          </Card>
-        ) : (
-          <Card className="p-6">
-            <Alert>
-              현재 계정은 일반 조직 개설을 신청할 수 없습니다. 플랫폼 관리자의
-              초대를 이용해 주세요.
-            </Alert>
-          </Card>
-        )}
-        <Card className="p-6">
-          <h2 className="text-lg font-bold">입력 가이드</h2>
-          <p className="mt-4 text-sm leading-6 text-fixops-muted">
-            조직별 권한과 상태를 확인합니다. 사업자등록번호 공공 API 검증은
-            사용하지 않습니다.
-          </p>
-          <div className="mt-6 inline-flex rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-fixops-primary">
-            안전한 데이터 관리
+          )}
+        </Card>
+        <Card className="grid gap-4 p-5">
+          <h2 className="font-bold">{displayKind === "BUILDING" ? "공동주택" : "공장"} 개설 절차</h2>
+          <ol className="grid gap-3">
+            {steps.map((step, i) => (
+              <li key={step} className="flex items-center gap-3 text-sm">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-fixops-primary">{i + 1}</span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="border-t border-fixops-border pt-4">
+            <p className="text-sm font-semibold">승인 후 최초 관리자</p>
+            <p className="mt-1 text-xs leading-5 text-fixops-muted">조직이 승인되면 최초 ADMIN 권한이 부여됩니다. 권한 반영을 위해 다시 로그인해야 할 수 있습니다.</p>
           </div>
         </Card>
       </div>
       <Card className="mt-7 p-6">
-        <h2 className="text-lg font-bold">내 신청 내역</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold">내 조직 개설 신청 내역</h2>
+          <Button type="button" variant="secondary" disabled={loadingItems || pending} onClick={reload}>새로고침</Button>
+        </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full">
-            <thead>
-              <tr className="border-b border-fixops-border">
-                <th className={titleCell}>조직명</th>
-                <th className={titleCell}>유형</th>
-                <th className={titleCell}>상태</th>
-              </tr>
-            </thead>
+            <thead><tr className="border-b border-fixops-border">
+              <th className={titleCell}>조직명</th><th className={titleCell}>유형</th><th className={titleCell}>상태</th>
+            </tr></thead>
             <tbody>
-              {items.map((x) => (
+              {items.map(x => (
                 <tr key={x.id} className="border-b border-fixops-border">
                   <td className={bodyCell}>{x.name}</td>
-                  <td className={bodyCell}>{x.kind}</td>
+                  <td className={bodyCell}>{x.kind === "BUILDING" ? "공동주택" : x.kind === "FACTORY" ? "공장" : x.kind}</td>
                   <td className={bodyCell}>
-                    <StatusBadge status={x.status} />
-                    {x.kind === "BUILDING" &&
-                      x.status === "PENDING_APPROVAL" && (
-                        <LinkButton
-                          to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
-                          className="ml-3"
-                        >
-                          단지 등록
-                        </LinkButton>
-                      )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={x.status} />
+                      {x.kind === "BUILDING" && x.status === "PENDING_APPROVAL" && <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}>단지 등록</LinkButton>}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {items.length === 0 && (
-            <EmptyState title="조직 신청 내역이 없습니다." />
-          )}
+          {!loadingItems && !listError && items.length === 0 && <EmptyState title="조직 신청 내역이 없습니다." />}
         </div>
       </Card>
     </>

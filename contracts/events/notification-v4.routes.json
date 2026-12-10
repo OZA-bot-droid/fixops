@@ -1,0 +1,41 @@
+{
+  "status": "candidate-only",
+  "routes": [
+    {
+      "eventType": "MEMBER_JOIN_DECIDED",
+      "sourceService": "MEMBER",
+      "resourceType": "JOIN_REQUEST",
+      "routingKey": "notification.v4.member.join-decided"
+    },
+    {
+      "eventType": "ASSET_REGISTERED",
+      "sourceService": "ASSET",
+      "resourceType": "ASSET",
+      "routingKey": "notification.v4.asset.registered"
+    },
+    {
+      "eventType": "INVENTORY_REQUESTED",
+      "sourceService": "INVENTORY",
+      "resourceType": "PART_REQUEST",
+      "routingKey": "notification.v4.inventory.requested"
+    },
+    {
+      "eventType": "INVENTORY_REQUEST_DECIDED",
+      "sourceService": "INVENTORY",
+      "resourceType": "PART_REQUEST",
+      "routingKey": "notification.v4.inventory.request-decided"
+    },
+    {
+      "eventType": "BOOKING_CONFIRMED",
+      "sourceService": "WORKORDER",
+      "resourceType": "BOOKING",
+      "routingKey": "notification.v4.workorder.booking-confirmed"
+    },
+    {
+      "eventType": "AI_DOCUMENT_INDEXED",
+      "sourceService": "AI",
+      "resourceType": "RAG_DOCUMENT",
+      "routingKey": "notification.v4.ai.document-indexed"
+    }
+  ]
+}

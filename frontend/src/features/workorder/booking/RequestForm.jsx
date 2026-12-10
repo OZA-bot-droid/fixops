@@ -1,3 +1,4 @@
+import { useToast } from "../../../components/ui/ToastProvider";
 import { useState } from "react";
 import { Alert, Button, Card, Field, EmptyState } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
@@ -9,6 +10,7 @@ import { Info } from "../components/Info";
 import { memberName } from "../utils/displayNames";
 
 export function RequestForm({ ctx, target, onOpen }) {
+  const { notify } = useToast();
   const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
     [selected, setSelected] = useState(null),
     [reason, setReason] = useState(""),
@@ -146,6 +148,7 @@ export function RequestForm({ ctx, target, onOpen }) {
           }}
           onSuccess={(r) => {
             setConfirm(false);
+            notify("방문 예약을 확정했습니다.", { tone: "success" });
             onOpen(r.id);
           }}
           build={() => ({

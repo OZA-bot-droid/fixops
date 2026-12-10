@@ -111,13 +111,20 @@ export function onboardingIntent(search) {
 export function onboardingQuery(intent) {
   return Object.hasOwn(targets, intent) ? "?onboarding=" + intent : "";
 }
+// Only known onboarding routes may survive an authentication redirect.
+export function onboardingIntentForLocation(pathname, search = "") {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/organizations/join") return "member";
+  if (path === "/organizations/apply") return onboardingIntent(search) === "invitation" ? "invitation" : "organization";
+  if (path === "/email-verification") return onboardingIntent(search);
+  return "";
+}
 export function onboardingDestination(user, intent) {
-  if (isHousehold(user)) return "/member";
-  if (!user || !Object.hasOwn(targets, intent)) return "/member";
+  if (!user || isHousehold(user) || user.platformAdmin === true) return "/member";
+  if (user.accountType != null && user.accountType !== "PERSONAL") return "/member";
+  if (!Object.hasOwn(targets, intent)) return "/member";
   if (user.emailVerified !== true)
     return "/email-verification" + onboardingQuery(intent);
   if (!canJoinOrganization(user)) return "/member";
-  if (intent === "organization" && !canApplyOrganization(user))
-    return "/organizations/join";
   return targets[intent];
 }
