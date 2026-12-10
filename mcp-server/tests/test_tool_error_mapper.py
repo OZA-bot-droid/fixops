@@ -34,7 +34,7 @@ def make_status_error(status_code: int) -> httpx.HTTPStatusError:
         (500, "DEPENDENCY_UNAVAILABLE", True),
         (502, "DEPENDENCY_UNAVAILABLE", True),
         (503, "DEPENDENCY_UNAVAILABLE", True),
-        (504, "DEPENDENCY_UNAVAILABLE", True),
+        (504, "DEPENDENCY_TIMEOUT", True),
     ],
 )
 def test_http_status_error_mapping(
@@ -95,7 +95,7 @@ def test_timeout_error_mapping():
         trace_id="test-trace-003",
     )
 
-    assert result.error.code == "DEPENDENCY_UNAVAILABLE"
+    assert result.error.code == "DEPENDENCY_TIMEOUT"
     assert result.error.retryable is True
 
 

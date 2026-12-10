@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from copy import deepcopy
 from fastapi.responses import StreamingResponse
 from app.conversations.streaming import stream_agent_response
 
@@ -7,12 +8,18 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
+from app.schemas.success import SuccessResponse, build_success_response
 from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat, authorize_admin_permission
+from app.api.dependencies.authorization import (
+    authorize_document_access,
+    authorize_household_chat,
+    authorize_admin_permission
+)
 from app.conversations.access import (
+    await_access_checks,
     get_allowed_document_ids,
     effective_document_role,
     require_document_sources,
@@ -51,6 +58,7 @@ router = APIRouter(
     tags=["AI conversations"],
 )
 
+
 def require_owned_conversation(
     connection: psycopg.Connection,
     conversation_id: UUID,
@@ -73,14 +81,13 @@ def require_owned_conversation(
     return conversation
 
 
-# Member Service에 현재 활성 권한을 확인
 async def require_chat_scope(
     *,
     user: VerifiedUserContext,
     access_token: str,
     complex_id: int | None,
 ) -> None:
-    """역할에 따라 AI 채팅 접근권한을 검증"""
+    """Member Service에 현재 활성 권한을 확인 및 역할에 따라 AI 채팅 접근권한을 검증"""
 
     if user.account_type == "HOUSEHOLD":
         await authorize_household_chat(user=user, complex_id=complex_id, access_token=access_token)
@@ -112,9 +119,28 @@ async def require_chat_scope(
     )
 
 
+def load_owned_conversation(
+    *,
+    conversation_id: UUID,
+    member_id: int,
+    organization_id: int,
+    occupancy_version: int = 0,
+) -> dict | None:
+    """현재 사용자와 세대 점유 범위에 속하는 대화방을 조회."""
+
+    with connect_database() as connection:
+        return repo.get_conversation(
+            connection,
+            conversation_id=conversation_id,
+            member_id=member_id,
+            organization_id=organization_id,
+            occupancy_version=occupancy_version,
+        )
+
+
 @router.post(
     "/start",
-    response_model=ConversationStartResponse,
+    response_model=SuccessResponse[ConversationStartResponse],
     status_code=201,
 )
 async def start_conversation(
@@ -131,17 +157,19 @@ async def start_conversation(
     )
 
     # 2. 권한 확인 후 최초 메시지 처리
-    return await start_conversation_message(
+    result = await start_conversation_message(
         body=body,
         user=user,
         access_token=access_token,
         request_key=idempotency_key,
     )
 
+    return build_success_response(result)
+
 
 @router.post(
     "",
-    response_model=ConversationResponse,
+    response_model=SuccessResponse[ConversationResponse],
     status_code=201,
 )
 async def create_conversation(
@@ -168,14 +196,23 @@ async def create_conversation(
             )
 
     result = await run_in_threadpool(create)
-    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
-        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
-    return result
+
+    if (
+        user.account_type == "HOUSEHOLD"
+        or user.role in ("ADMIN", "TECHNICIAN")
+    ):
+        await require_chat_scope(
+            user=user,
+            complex_id=body.complex_id,
+            access_token=access_token,
+        )
+
+    return build_success_response(result)
 
 
 @router.get(
     "",
-    response_model=list[ConversationResponse],
+    response_model=SuccessResponse[list[ConversationResponse]],
 )
 async def list_conversations(
     complex_id: int | None = Query(default=None, gt=0),
@@ -199,14 +236,23 @@ async def list_conversations(
             )
 
     result = await run_in_threadpool(fetch)
-    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
-        await require_chat_scope(user=user, complex_id=complex_id, access_token=access_token)
-    return result
+
+    if (
+        user.account_type == "HOUSEHOLD"
+        or user.role in ("ADMIN", "TECHNICIAN")
+    ):
+        await require_chat_scope(
+            user=user,
+            complex_id=complex_id,
+            access_token=access_token,
+        )
+
+    return build_success_response(result)
 
 
 @router.get(
     "/{conversation_id}",
-    response_model=ConversationDetail,
+    response_model=SuccessResponse[ConversationDetail],
 )
 async def get_conversation_detail(
     conversation_id: UUID,
@@ -238,6 +284,7 @@ async def get_conversation_detail(
     document_role = await effective_document_role(user, conversation['complex_id'], access_token)
     inventory_allowed = await effective_inventory_access(user, conversation['complex_id'], access_token)
     asset_allowed = await effective_asset_access(user, conversation['complex_id'], access_token)
+
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -273,31 +320,90 @@ async def get_conversation_detail(
 
             return {**current, "messages": messages}, allowed_ids
 
-    result, allowed_ids = await run_in_threadpool(fetch_detail)
-    if asset_allowed and not await effective_asset_access(user, conversation["complex_id"], access_token):
-        asset_allowed = False
-        result, allowed_ids = await run_in_threadpool(fetch_detail)
-    if inventory_allowed and not await effective_inventory_access(user, conversation["complex_id"], access_token):
-        inventory_allowed = False
-        result, allowed_ids = await run_in_threadpool(fetch_detail)
-    if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
-        document_role = 'USER'
-        result, allowed_ids = await run_in_threadpool(fetch_detail)
-    if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN"):
-        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
-    decision = await resolve_workorder_access(
-        user, conversation["complex_id"], access_token,
-        [source for message in result["messages"] if message["role"] == "assistant"
-         for source in (message.get("sources") if isinstance(message.get("sources"), list) else [])],
+    result, allowed_ids = await run_in_threadpool(
+        fetch_detail
     )
-    return {**result, "messages": mask_inaccessible_messages(
-        result["messages"], allowed_ids, workorder_access=decision,
-    )}
+
+    complex_id = conversation["complex_id"]
+
+    # Asset 조회 권한 재검증
+    if asset_allowed and not await effective_asset_access(
+        user,
+        complex_id,
+        access_token,
+    ):
+        asset_allowed = False
+        result, allowed_ids = await run_in_threadpool(
+            fetch_detail
+        )
+
+    # Inventory 조회 권한 재검증
+    if inventory_allowed and not await effective_inventory_access(
+        user,
+        complex_id,
+        access_token,
+    ):
+        inventory_allowed = False
+        result, allowed_ids = await run_in_threadpool(
+            fetch_detail
+        )
+
+    # ADMIN 문서 조회 권한 재검증
+    if (
+        document_role == "ADMIN"
+        and await effective_document_role(
+            user,
+            complex_id,
+            access_token,
+        ) != "ADMIN"
+    ):
+        document_role = "USER"
+        result, allowed_ids = await run_in_threadpool(
+            fetch_detail
+        )
+
+    # 기존 WorkOrder 및 Booking 답변의 내부 권한 의존성 수집
+    sources = [
+        source
+        for message in result["messages"]
+        if message["role"] == "assistant"
+        for source in (
+            message.get("sources")
+            if isinstance(message.get("sources"), list)
+            else []
+        )
+    ]
+
+    decision = await resolve_workorder_access(
+        user,
+        complex_id,
+        access_token,
+        sources,
+    )
+
+    # 최종 응답 전달 전 현재 채팅 접근권한 확인
+    await require_chat_scope(
+        user=user,
+        complex_id=complex_id,
+        access_token=access_token,
+    )
+
+    # 접근권한이 철회된 답변의 내용 및 Source 제거
+    safe_messages = mask_inaccessible_messages(
+        result["messages"],
+        allowed_ids,
+        workorder_access=decision,
+    )
+
+    return build_success_response({
+        **result,
+        "messages": safe_messages,
+    })
 
 
 @router.patch(
     "/{conversation_id}",
-    response_model=ConversationResponse,
+    response_model=SuccessResponse[ConversationResponse],
 )
 async def rename_conversation(
     conversation_id: UUID,
@@ -341,7 +447,7 @@ async def rename_conversation(
                     detail="Conversation scope changed",
                 )
 
-            return repo.rename_conversation(
+            result = repo.rename_conversation(
                 connection,
                 conversation_id=conversation_id,
                 member_id=user.member_id,
@@ -349,6 +455,8 @@ async def rename_conversation(
                 **user.occupancy_scope(),
                 title=body.title,
             )
+
+            return result
 
     updated = await run_in_threadpool(rename)
 
@@ -358,9 +466,17 @@ async def rename_conversation(
             detail="Conversation not found",
         )
 
-    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
-        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
-    return updated
+    if (
+        user.account_type == "HOUSEHOLD"
+        or user.role in ("ADMIN", "TECHNICIAN")
+    ):
+        await require_chat_scope(
+            user=user,
+            complex_id=conversation["complex_id"],
+            access_token=access_token,
+        )
+
+    return build_success_response(updated)
 
 
 @router.delete(
@@ -427,7 +543,7 @@ async def delete_conversation(
 
 @router.post(
     "/{conversation_id}/messages",
-    response_model=SendMessageResponse,
+    response_model=SuccessResponse[SendMessageResponse],
     status_code=201,
 )
 async def send_message(
@@ -458,7 +574,7 @@ async def send_message(
         complex_id=conversation["complex_id"],
     )
 
-    return await send_conversation_message(
+    result = await send_conversation_message(
         conversation_id=conversation_id,
         body=body,
         user=user,
@@ -466,38 +582,54 @@ async def send_message(
         request_key=idempotency_key,
     )
 
+    return build_success_response(result)
 
 
 async def require_stream_document_access(user, complex_id, access_token, sources):
-    """Check private source dependencies, including non-public listing metadata."""
+    """각 Chunk의 업무별 접근 권한 및 문서 ACL을 현재 상태로 검증"""
+
     if not sources:
         return
-    await require_inventory_sources(user, complex_id, access_token, sources)
-    await require_asset_sources(user, complex_id, access_token, sources)
-    await require_document_sources(user, complex_id, access_token, sources)
-    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+
+    # 독립적인 권한 검증을 병렬 실행하고 모든 검증 성공 이후에만 전달
+    _, _, _, decision = await await_access_checks(
+        require_inventory_sources(user, complex_id, access_token, sources),
+        require_asset_sources(user, complex_id, access_token, sources),
+        require_document_sources(user, complex_id, access_token, sources),
+        resolve_workorder_access(user, complex_id, access_token, sources),
+    )
+
     if not workorder_sources_accessible(sources, decision):
         raise HTTPException(status_code=403, detail="WorkOrder access denied")
+
     def check_acl():
         message = {"role": "assistant", "sources": sources}
         document_ids = referenced_document_ids([message])
+
+        # 현재 검증을 통과한 실제 업무 의존성만 허용
+        scope = dict(
+            document_ids=document_ids,
+            member_id=user.member_id,
+            organization_id=user.organization_id,
+            complex_id=complex_id,
+            role=user.role,
+            inventory_allowed=_INVENTORY_READ in document_ids,
+            asset_allowed=_ASSET_READ in document_ids,
+        )
+
         if any(i > 0 for i in document_ids):
             with connect_database() as connection:
-                allowed = get_allowed_document_ids(
-                    connection, document_ids=document_ids,
-                    member_id=user.member_id, organization_id=user.organization_id,
-                    complex_id=complex_id, role=user.role,
-                )
+                allowed = get_allowed_document_ids(connection, **scope)
         else:
-            allowed = get_allowed_document_ids(
-                None, document_ids=document_ids, member_id=user.member_id,
-                organization_id=user.organization_id, complex_id=complex_id, role=user.role,
-            )
-        allowed.add(_INVENTORY_READ)
-        allowed.add(_ASSET_READ)
+            allowed = get_allowed_document_ids(None, **scope)
+
         return message_is_accessible(message, allowed, workorder_access=decision)
+
     if not await run_in_threadpool(check_acl):
-        raise HTTPException(status_code=403, detail="Document access changed")
+        raise HTTPException(
+            status_code=403,
+            detail="Document access changed",
+        )
 
 
 @router.post("/start/stream")
@@ -514,25 +646,54 @@ async def start_conversation_stream(
     )
 
     dependencies = []
+    sources_confirmed = False
 
     def remember_sources(sources):
-        dependencies.extend(sources)
+        """답변에 사용된 접근 권한 의존성을 확정"""
+
+        nonlocal sources_confirmed
+
+        snapshot = deepcopy(sources)
+
+        # 최종 답변 생성 이후 새로운 Source가 추가되는 것을 방지
+        if sources_confirmed and dependencies != snapshot:
+            raise HTTPException(
+                status_code=403,
+                detail="Answer sources changed",
+            )
+
+        dependencies[:] = snapshot
+        sources_confirmed = True
 
     async def execute(on_event):
         return await start_conversation_message(
-            body=body, user=user, access_token=access_token,
-            request_key=idempotency_key, on_event=on_event,
+            body=body,
+            user=user,
+            access_token=access_token,
+            request_key=idempotency_key,
+            on_event=on_event,
             on_document_sources=remember_sources,
         )
 
     async def before_delivery():
-        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
+        await require_chat_scope(user=user,complex_id=body.complex_id, access_token=access_token)
         await require_stream_document_access(user, body.complex_id, access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
+        stream_agent_response(
+            execute,
+            before_delivery=before_delivery,
+            buffer_events=True,
+            allow_verified_deltas=(
+                user.account_type == "PERSONAL"
+                and user.role in ("ADMIN", "TECHNICIAN")
+            ),
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -551,24 +712,44 @@ async def send_message_stream(
         organization_id=user.organization_id,
         **user.occupancy_scope(),
     )
+
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     await require_chat_scope(
-        user=user, access_token=access_token,
+        user=user,
+        access_token=access_token,
         complex_id=conversation["complex_id"],
     )
 
     dependencies = []
+    sources_confirmed = False
 
     def remember_sources(sources):
-        dependencies.extend(sources)
+        """답변에 사용된 접근 권한 의존성을 확정"""
+
+        nonlocal sources_confirmed
+
+        snapshot = deepcopy(sources)
+
+        # 최종 답변 생성 이후 새로운 Source가 추가되는 것을 방지
+        if sources_confirmed and dependencies != snapshot:
+            raise HTTPException(
+                status_code=403,
+                detail="Answer sources changed",
+            )
+
+        dependencies[:] = snapshot
+        sources_confirmed = True
 
     async def execute(on_event):
         return await send_conversation_message(
-            conversation_id=conversation_id, body=body,
-            user=user, access_token=access_token,
-            request_key=idempotency_key, on_event=on_event,
+            conversation_id=conversation_id,
+            body=body,
+            user=user,
+            access_token=access_token,
+            request_key=idempotency_key,
+            on_event=on_event,
             on_document_sources=remember_sources,
         )
 
@@ -577,24 +758,18 @@ async def send_message_stream(
         await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
+        stream_agent_response(
+            execute,
+            before_delivery=before_delivery,
+            buffer_events=True,
+            allow_verified_deltas=(
+                user.account_type == "PERSONAL"
+                and user.role in ("ADMIN", "TECHNICIAN")
+            ),
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )
-
-
-def load_owned_conversation(
-    *,
-    conversation_id: UUID,
-    member_id: int,
-    organization_id: int,
-    occupancy_version: int = 0,
-) -> dict | None:
-    with connect_database() as connection:
-        return repo.get_conversation(
-            connection,
-            conversation_id=conversation_id,
-            member_id=member_id,
-            organization_id=organization_id,
-            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
-        )

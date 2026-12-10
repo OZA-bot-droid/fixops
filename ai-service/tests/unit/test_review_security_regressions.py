@@ -21,12 +21,15 @@ from app.schemas.auth import VerifiedUserContext
 async def test_inventory_calls_once(monkeypatch, name, args):
     monkeypatch.setattr(inventory_tools, "get_settings", lambda: SimpleNamespace(
         mcp_tools_enabled=True, mcp_service_key="x" * 43))
+    check = AsyncMock()
+    monkeypatch.setattr(inventory_tools, "authorize_inventory_read", check)
     invoke = AsyncMock(return_value={"ok": True, "data": {}})
     monkeypatch.setattr(inventory_tools, "invoke_tool", invoke)
     user = VerifiedUserContext(member_id=1, organization_id=1, role="ADMIN")
     tools = inventory_tools.create_inventory_tools(
         user=user, complex_id=1, access_token="test")
     await next(t for t in tools if t.name == name).ainvoke(args)
+    assert check.await_count == 2
     invoke.assert_awaited_once_with(name, args, headers={
         "Authorization": "Bearer test", "X-FixOps-MCP-Key": "x" * 43,
         "X-Organization-Id": "1", "X-Complex-Id": "1",

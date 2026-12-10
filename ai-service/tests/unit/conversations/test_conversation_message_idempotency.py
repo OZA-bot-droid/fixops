@@ -15,6 +15,7 @@ from app.db.repositories.idempotency_repository import (
     IdempotencyKeyReuse,
 )
 from app.schemas.conversation import MessageCreate
+from app.schemas.auth import VerifiedUserContext
 
 
 def make_params():
@@ -24,7 +25,7 @@ def make_params():
             message="펌프 점검 방법",
             top_k=3,
         ),
-        "user": SimpleNamespace(
+        "user": VerifiedUserContext(
             member_id=10,
             organization_id=1,
             role="ADMIN",
@@ -79,6 +80,44 @@ def setup_context(monkeypatch):
     monkeypatch.setattr(
         service,
         "create_document_tools",
+        Mock(return_value=[]),
+    )
+
+    # 실제 외부 권한 검증 요청을 발생시키지 않도록 처리
+    monkeypatch.setattr(
+        service,
+        "_recheck_chat_permission",
+        AsyncMock(),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_document_role",
+        AsyncMock(return_value="ADMIN"),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_inventory_access",
+        AsyncMock(return_value=True),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_asset_access",
+        AsyncMock(return_value=True),
+    )
+
+    # 멱등성 검증 테스트에서는 실제 업무 Tool을 사용하지 않음
+    monkeypatch.setattr(
+        service,
+        "create_inventory_tools",
+        Mock(return_value=[]),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "create_asset_tools",
         Mock(return_value=[]),
     )
 

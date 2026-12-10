@@ -1,12 +1,12 @@
 """Conservatively tag legacy personal AI answers and cached dependencies.
 
 Revision ID: 20261209_001
-Revises: 20261208_001
+Revises: 20261208_002
 """
 from alembic import op
 
 revision = "20261209_001"
-down_revision = "20261208_001"
+down_revision = "20261208_002"
 branch_labels = None
 depends_on = None
 

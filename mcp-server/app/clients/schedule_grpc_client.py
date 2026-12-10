@@ -1,10 +1,21 @@
-"""Staged schedule RPC client; identity comes only from delegated context."""
+"""위임된 사용자 범위를 기반으로 예약 가능 시간을 조회하는 gRPC Client."""
+
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from opentelemetry.trace import SpanKind
+
+from app.core.telemetry import (
+    operation_span,
+    trace_metadata,
+)
 from app.core.delegation import DelegatedContext
-from fixops.schedule.v1 import schedule_pb2, schedule_pb2_grpc
+
+from fixops.schedule.v1 import (
+    schedule_pb2,
+    schedule_pb2_grpc,
+)
 
 MAX_ID = 2**63 - 1
 
@@ -85,29 +96,66 @@ def validate_response(response, work_order_id: int, target_date: str):
 
 
 class ScheduleGrpcClient:
-    def __init__(self, stub: schedule_pb2_grpc.ScheduleQueryServiceStub) -> None:
+
+    def __init__(
+        self,
+        stub: schedule_pb2_grpc.ScheduleQueryServiceStub,
+    ) -> None:
         self.stub = stub
 
 
     # 예약 가능 시간 조회
     async def get_available_slots(
-        self, *, work_order_id: int, target_date: str,
-        context: DelegatedContext, service_key: str,
+        self,
+        *,
+        work_order_id: int,
+        target_date: str,
+        context: DelegatedContext,
+        service_key: str,
     ) -> schedule_pb2.AvailabilityResponse:
+
         if not _positive(work_order_id):
             raise ValueError("work_order_id must be positive")
-        if not isinstance(target_date, str) or not re.fullmatch(
-                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", target_date):
+
+        if (
+            not isinstance(target_date, str)
+            or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}",
+                target_date,
+            )
+        ):
             raise ValueError("Invalid date format")
+
         try:
             date.fromisoformat(target_date)
+
         except ValueError as exc:
             raise ValueError("Invalid date format") from exc
-        metadata = build_metadata(context, service_key)
+
+        metadata = build_metadata(
+            context,
+            service_key,
+        )
+
         request = schedule_pb2.AvailabilityRequest(
-            work_order_id=work_order_id, date=target_date,
+            work_order_id=work_order_id,
+            date=target_date,
         )
-        response = await self.stub.GetAvailableSlots(
-            request, timeout=2.0, metadata=metadata,
-        )
-        return validate_response(response, work_order_id, target_date)
+
+        with operation_span(
+            "schedule.get_available_slots",
+            kind=SpanKind.CLIENT,
+        ):
+            outgoing = trace_metadata(metadata)
+
+            response = await self.stub.GetAvailableSlots(
+                request,
+                timeout=2.0,
+                metadata=outgoing,
+            )
+
+            return validate_response(
+                response,
+                work_order_id,
+                target_date,
+            )

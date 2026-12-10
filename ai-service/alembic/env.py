@@ -5,6 +5,7 @@ from alembic import context
 from app.db.base import Base
 from app.db.database_url import database_url
 from app.db.models.ai_conversation import AiConversation, AiMessage  # noqa: F401
+from app.db.models.ai_conversation_summary import AiConversationSummary  # noqa: F401
 from app.db.models.ai_message_request import AiMessageRequest  # noqa: F401
 
 # Import all AI SQLAlchemy model modules here once implemented, e.g.

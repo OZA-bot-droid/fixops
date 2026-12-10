@@ -35,7 +35,8 @@ def shared_database():
             connection.execute("""
             CREATE TABLE ai_conversations (
                 id uuid PRIMARY KEY, member_id bigint NOT NULL,
-                organization_id bigint NOT NULL, next_message_seq bigint NOT NULL
+                organization_id bigint NOT NULL, next_message_seq bigint NOT NULL,
+                occupancy_version bigint NOT NULL DEFAULT 0 CHECK (occupancy_version >= 0)
             )
         """)
             connection.execute("""
@@ -51,7 +52,7 @@ def shared_database():
             )
         """)
             connection.execute(
-                "INSERT INTO ai_conversations VALUES (%s, %s, %s, 21)",
+                "INSERT INTO ai_conversations (id, member_id, organization_id, next_message_seq) VALUES (%s, %s, %s, 21)",
                 (scope["conversation_id"], scope["member_id"], scope["organization_id"]),
             )
         yield connect, scope

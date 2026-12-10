@@ -4,12 +4,16 @@ from app.integrations.mcp_client import validate_payload
 
 
 def test_business_error_preserves_code_and_retryability():
-    assert validate_payload({"ok": False, "error": {
-        "code": "RESOURCE_NOT_FOUND", "retryable": False,
-        "message": "internal details",
-    }}) == {"ok": False, "error": {
-        "code": "RESOURCE_NOT_FOUND", "retryable": False,
-    }}
+    assert validate_payload({
+        "ok": False, "toolName": "get_asset_info", "traceId": "fixture",
+        "error": {
+            "code": "RESOURCE_NOT_FOUND", "retryable": False,
+            "message": "internal details",
+        },
+    }) == {
+        "ok": False, "toolName": "get_asset_info", "traceId": "fixture",
+        "error": {"code": "RESOURCE_NOT_FOUND", "retryable": False},
+    }
 
 
 @pytest.mark.parametrize("payload", [
@@ -35,10 +39,11 @@ async def test_unapproved_tool_rejected_before_settings_or_transport(monkeypatch
     settings.assert_not_called()
 
 
-def test_workorder_allowlist_preserves_existing_reads_only():
-    from app.integrations.mcp_client import ALLOWED_TOOLS
-    assert ALLOWED_TOOLS == frozenset({
-        "mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts",
-        "get_asset_info", "search_assets", "get_work_order", "search_work_orders",
-        "get_my_work_orders", "get_available_slots",
+def test_allowlist_preserves_enabled_read_tools_only():
+    from app.integrations.mcp_client import ALLOWED_INVENTORY_TOOLS, ALLOWED_ASSET_TOOLS
+    assert ALLOWED_INVENTORY_TOOLS == frozenset({
+        "get_part_stock", "get_low_stock_parts", "search_parts",
+    })
+    assert ALLOWED_ASSET_TOOLS == frozenset({
+        "get_asset_info", "search_assets",
     })

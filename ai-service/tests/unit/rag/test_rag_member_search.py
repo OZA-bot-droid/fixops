@@ -41,6 +41,7 @@ def test_member_search_connection_lifecycle(monkeypatch, role, complex_id):
         events.append("search")
         assert kwargs == {
             "query_embedding": embedding,
+            "embedding_model": "text-embedding-3-small",
             "member_id": 1,
             "organization_id": 2,
             "complex_id": complex_id,
@@ -58,7 +59,7 @@ def test_member_search_connection_lifecycle(monkeypatch, role, complex_id):
     store = Mock()
     store.search_for_member.side_effect = search
     factory = Mock(return_value=store)
-    monkeypatch.setattr(retriever, "get_embedding_model", lambda: Mock(embed_query=embed))
+    monkeypatch.setattr(retriever, "get_embedding_model", lambda: Mock(embed_query=embed, model_name="text-embedding-3-small"))
     monkeypatch.setattr(retriever, "connect_database", connect)
     monkeypatch.setattr(retriever, "PgVectorStore", factory)
     monkeypatch.setattr(retriever, "filter_relevant_results", filter_results)

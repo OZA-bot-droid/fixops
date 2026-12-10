@@ -113,7 +113,7 @@ async def test_non_admin_cannot_delete(monkeypatch):
 
     monkeypatch.setattr(
         documents,
-        "authorize_document_access",
+        "authorize_document_management",
         auth,
     )
 
@@ -139,7 +139,7 @@ async def test_admin_delete_missing_document(monkeypatch):
 
     monkeypatch.setattr(
         documents,
-        "authorize_document_access",
+        "authorize_document_management",
         Mock(
             return_value=None,
         ),
@@ -151,7 +151,7 @@ async def test_admin_delete_missing_document(monkeypatch):
 
     monkeypatch.setattr(
         documents,
-        "authorize_document_access",
+        "authorize_document_management",
         AsyncMock(
             return_value=SimpleNamespace(
                 member_id=10,

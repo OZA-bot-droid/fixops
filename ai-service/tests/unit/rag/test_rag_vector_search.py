@@ -1,6 +1,7 @@
 import pytest
 
 from app.rag.document_models import DocumentChunk
+from app.rag.pgvector_store import serialize_vector
 from app.rag.vector_search import (
     build_vector_index,
     cosine_similarity,
@@ -180,3 +181,17 @@ def test_unknown_mock_text(embedding_model):
         match="No mock embedding configured",
     ):
         embedding_model.embed_query("등록되지 않은 문장")
+
+
+@pytest.mark.parametrize(
+    "embedding",
+    [
+        [],
+        [0.0, 0.0, 0.0],
+        [float("nan"), 0.0, 1.0],
+        [float("inf"), 0.0, 1.0],
+    ],
+)
+def test_invalid_embedding(embedding):
+    with pytest.raises(ValueError):
+        serialize_vector(embedding)

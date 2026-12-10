@@ -36,7 +36,7 @@ async def test_document_scope_contract(monkeypatch,permission):
 @pytest.mark.parametrize("name,permission",[
     ("upload_document","AI_DOCUMENT_WRITE"),("list_documents","AI_DOCUMENT_READ"),
     ("delete_document","AI_DOCUMENT_WRITE"),("revoke_document_grant","AI_DOCUMENT_WRITE"),
-    ("reindex_document","AI_DOCUMENT_WRITE"),("update_document_visibility","AI_DOCUMENT_WRITE")])
+    ("update_document_visibility","AI_DOCUMENT_WRITE")])
 async def test_denied_route_never_executes_document_work(monkeypatch,name,permission):
     check=AsyncMock(side_effect=HTTPException(status_code=403))
     work=AsyncMock()

@@ -10,7 +10,9 @@ MCP 응답 변환 함수
 
 import json
 from typing import Any
+from functools import wraps
 from mcp.server.mcpserver.exceptions import ToolError
+
 from app.schemas.tool_result import ToolFailure, ToolSuccess
 
 
@@ -34,3 +36,22 @@ def to_mcp_result(
         mode="json",
         by_alias=True,
     )
+
+
+def adapt_tool_result(tool):
+    """공통 Tool 응답을 MCP SDK의 결과 형식으로 변환한다."""
+
+    @wraps(tool)
+    async def wrapped(*args, **kwargs):
+        result = await tool(*args, **kwargs)
+
+        if result["ok"] is True:
+            return to_mcp_result(
+                ToolSuccess.model_validate(result)
+            )
+
+        return to_mcp_result(
+            ToolFailure.model_validate(result)
+        )
+
+    return wrapped

@@ -7,8 +7,8 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     UploadFile,
-    status,
 )
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -20,15 +20,17 @@ from app.api.dependencies.authentication import (
 from app.api.dependencies.authorization import authorize_document_management
 from app.db.connection import connect_database
 from app.documents.service import (
-    DocumentReindexConflict,
+    DuplicateDocumentError,
     deactivate_pdf_document,
-    reindex_pdf_document,
     revoke_pdf_document_grant,
     save_pdf_document,
     update_pdf_document_visibility,
     list_documents as get_documents_list,
 )
+from app.api.exception_handlers import build_error_response
 from app.rag.pdf_extractor import MAX_PDF_BYTES, PDFValidationError
+from app.rag.pdf_isolation import PDFProcessingBusy, PDFProcessingTimeout
+from app.schemas.success import SuccessResponse, build_success_response
 from app.schemas.auth import VerifiedUserContext
 
 router = APIRouter(
@@ -37,7 +39,15 @@ router = APIRouter(
 )
 
 
-@router.post("/upload", status_code=status.HTTP_201_CREATED)
+class DocumentVisibilityRequest(BaseModel):
+    visibility: Literal["RESTRICTED", "COMPLEX"]
+
+
+@router.post(
+    "/upload",
+    response_model=SuccessResponse[dict],
+    status_code=201,
+)
 async def upload_document(
     file: UploadFile = File(...),
     complex_id: int | None = Form(default=None, gt=0),
@@ -53,7 +63,7 @@ async def upload_document(
     if user.role != "ADMIN":
         raise HTTPException(
             status_code=403,
-            detail="Document upload permission denied",
+            detail="문서 업로드 권한이 거부되었습니다.",
         )
 
     scope = await authorize_document_management(
@@ -70,7 +80,7 @@ async def upload_document(
     ):
         raise HTTPException(
             status_code=422,
-            detail="Invalid PDF filename",
+            detail="유효하지 않은 PDF 이름 입니다.",
         )
 
     # 10MB를 넘는 파일은 수신 단계에서 거부
@@ -79,7 +89,7 @@ async def upload_document(
     if len(pdf_bytes) > MAX_PDF_BYTES:
         raise HTTPException(
             status_code=413,
-            detail="PDF file is too large",
+            detail="PDF 파일이 너무 큽니다.",
         )
 
     try:
@@ -93,25 +103,50 @@ async def upload_document(
             visibility=visibility,
         )
 
+    except PDFProcessingBusy as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": "5"}
+        ) from exc
+
+    except PDFProcessingTimeout as exc:
+        raise HTTPException(
+            status_code=504,
+            detail=str(exc),
+        ) from exc
+
+    except DuplicateDocumentError:
+        return build_error_response(
+            code="DUPLICATE_DOCUMENT",
+            message="동일한 PDF가 이미 등록되어 있습니다.",
+            status_code=409,
+        )
+
     except PDFValidationError as exc:
         raise HTTPException(
             status_code=422,
             detail=str(exc),
         ) from exc
 
-    return result
+    return build_success_response(result)
 
 
-@router.get("")
+@router.get(
+    "",
+    response_model=SuccessResponse[dict],
+)
 async def list_documents(
     complex_id: int | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    cursor: int | None = Query(default=None, gt=0, le=2**63 - 1),
     user: VerifiedUserContext = Depends(require_verified_user),
     access_token: str = Depends(get_verified_access_token),
 ):
     if user.role != "ADMIN":
         raise HTTPException(
             status_code=403,
-            detail="Document management permission denied",
+            detail="문서 관리 권한이 거부되었습니다.",
         )
 
     scope = await authorize_document_management(
@@ -128,17 +163,43 @@ async def list_documents(
                 organization_id=scope.organization_id,
                 complex_id=scope.complex_id,
                 member_id=scope.member_id,
+                limit=limit + 1,
+                cursor=cursor,
             )
 
-    result = await run_in_threadpool(fetch_documents)
-    await authorize_document_management(user=user, complex_id=complex_id,
-        access_token=access_token, permission_code="AI_DOCUMENT_READ")
-    return result
+    rows = await run_in_threadpool(fetch_documents)
+
+    # 문서 목록 조회 이후 현재 접근권한 재검증
+    await authorize_document_management(
+        user=user,
+        complex_id=complex_id,
+        access_token=access_token,
+        permission_code="AI_DOCUMENT_READ",
+    )
+
+    has_more = len(rows) > limit
+    documents = rows[:limit]
+
+    return build_success_response({
+        "items": [
+            {
+                **row,
+                "document_id": str(row["document_id"]),
+            }
+            for row in documents
+        ],
+        "next_cursor": (
+            str(documents[-1]["document_id"])
+            if has_more
+            else None
+        ),
+        "has_more": has_more,
+    })
 
 
 @router.delete(
     "/{document_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=204,
 )
 async def delete_document(
     document_id: int,
@@ -151,14 +212,14 @@ async def delete_document(
     if document_id <= 0:
         raise HTTPException(
             status_code=422,
-            detail="Invalid document ID",
+            detail="유효하지 않은 문서 ID",
         )
 
     # 문서 관리 작업은 ADMIN에게만 허용
     if user.role != "ADMIN":
         raise HTTPException(
             status_code=403,
-            detail="Document deletion permission denied",
+            detail="문서 삭제 권한이 없습니다.",
         )
 
     # Member Service에서 현재 조직·단지 권한 확인
@@ -181,13 +242,13 @@ async def delete_document(
     if not deleted:
         raise HTTPException(
             status_code=404,
-            detail="Document not found",
+            detail="문서를 찾을 수 없습니다.",
         )
 
 
 @router.delete(
     "/{document_id}/grants/{member_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=204,
 )
 async def revoke_document_grant(
     document_id: int,
@@ -201,20 +262,14 @@ async def revoke_document_grant(
     if document_id <= 0 or member_id <= 0:
         raise HTTPException(
             status_code=422,
-            detail="Invalid document or member ID",
+            detail="유효하지 않은 문서 혹은 회원입니다.",
         )
 
     # 관리자만 문서 접근권한을 변경할 수 있다.
     if user.role != "ADMIN":
         raise HTTPException(
             status_code=403,
-            detail="Document management permission denied",
-        )
-
-    if user.member_id == member_id:
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot revoke your own document grant",
+            detail="문서 관리 권한이 거부되었습니다.",
         )
 
     # Member Service에서 조직·단지 권한 재확인
@@ -241,62 +296,10 @@ async def revoke_document_grant(
         )
 
 
-@router.post("/{document_id}/reindex")
-async def reindex_document(
-    document_id: int,
-    complex_id: int | None = None,
-    user: VerifiedUserContext = Depends(require_verified_user),
-    access_token: str = Depends(get_verified_access_token),
-):
-    """등록된 RAG 문서의 Embedding을 재생성한다."""
-
-    if document_id <= 0:
-        raise HTTPException(
-            status_code=422,
-            detail="Invalid document ID",
-        )
-
-    if user.role != "ADMIN":
-        raise HTTPException(
-            status_code=403,
-            detail="Document management permission denied",
-        )
-
-    scope = await authorize_document_management(
-        user=user,
-        complex_id=complex_id,
-        access_token=access_token,
-        permission_code="AI_DOCUMENT_WRITE",
-    )
-
-    try:
-        result = await run_in_threadpool(
-            reindex_pdf_document,
-            document_id=document_id,
-            organization_id=scope.organization_id,
-            complex_id=scope.complex_id,
-            member_id=scope.member_id,
-        )
-    except DocumentReindexConflict as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="Document changed during reindex",
-        ) from exc
-
-    if result is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found",
-        )
-
-    return result
-
-
-class DocumentVisibilityRequest(BaseModel):
-    visibility: Literal["RESTRICTED", "COMPLEX"]
-
-
-@router.patch("/{document_id}/visibility")
+@router.patch(
+    "/{document_id}/visibility",
+    response_model=SuccessResponse[dict],
+)
 async def update_document_visibility(
     document_id: int,
     body: DocumentVisibilityRequest,
@@ -339,7 +342,7 @@ async def update_document_visibility(
             detail="Document not found",
         )
 
-    return {
+    return build_success_response({
         "document_id": document_id,
         "visibility": body.visibility,
-    }
+    })

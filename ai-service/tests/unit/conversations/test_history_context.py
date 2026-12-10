@@ -8,6 +8,7 @@ import pytest
 from app.conversations import service
 from app.conversations.history import count_history_tokens
 from app.schemas.chat import ChatTurn
+from app.schemas.auth import VerifiedUserContext
 
 
 def pair(sequence, text):
@@ -35,12 +36,23 @@ def context(monkeypatch):
         "_save_conversation_messages": Mock(return_value=({}, {})),
         "_sanitize_response": Mock(side_effect=lambda response, **kwargs: response),
         "release_request": Mock(),
+        "_recheck_chat_permission": AsyncMock(),
+        "effective_document_role": AsyncMock(
+            return_value="TECHNICIAN",
+        ),
+        "effective_inventory_access": AsyncMock(
+            return_value=True,
+        ),
+        "effective_asset_access": AsyncMock(
+            return_value=True,
+        ),
+        "create_asset_tools": Mock(return_value=[]),
     }
     for name, mock in mocks.items():
         monkeypatch.setattr(service, name, mock)
     args = dict(conversation_id=uuid4(), request_key=uuid4(), access_token="test",
                 body=SimpleNamespace(message="pump", top_k=3),
-                user=SimpleNamespace(member_id=1, organization_id=2, role="TECHNICIAN"))
+                user=VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN"))
     return SimpleNamespace(mocks=mocks, args=args)
 
 
