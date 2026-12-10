@@ -17,8 +17,8 @@ function Inline({ text }) {
 
 function MessageTable({ headers, rows, alignments }) {
   return (
-    <div className="my-3 w-full overflow-x-auto rounded-lg border border-fixops-border">
-      <table className="w-full border-collapse text-sm whitespace-normal">
+    <div className="my-3 w-full min-w-0 max-w-full overflow-x-auto rounded-lg border border-fixops-border">
+      <table className="w-max min-w-full border-collapse text-sm whitespace-normal">
         <thead className="bg-gray-100">
           <tr>
             {headers.map((header, index) => (
