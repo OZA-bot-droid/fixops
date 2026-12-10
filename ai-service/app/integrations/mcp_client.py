@@ -9,6 +9,7 @@ from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from urllib.parse import urlsplit
 
 from app.core.config import get_settings
 from app.integrations.inventory_response import validate_inventory_response, ALLOWED_INVENTORY_TOOLS
@@ -17,6 +18,15 @@ from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_
 from app.integrations.asset_arguments import validate_asset_arguments
 
 logger = logging.getLogger(__name__)
+
+
+# 로컬 개발 및 Docker Compose에서 허용된 MCP Server Origin
+ALLOWED_MCP_ORIGINS = frozenset({
+    ("http", "localhost", 8090),
+    ("http", "127.0.0.1", 8090),
+    ("http", "mcp", 8090),
+})
+
 
 # MCP 응답 Contract에서 허용하는 오류 코드 목록
 ERROR_CODES = {
@@ -139,6 +149,17 @@ async def _invoke_tool(
     headers: dict,
 ) -> dict:
     """MCP Server에 비동기 Tool 호출을 수행하고 응답 Contract를 검증"""
+
+    # 허용되지 않은 Tool은 설정 초기화 및 외부 통신 전에 차단
+    if (
+        name not in ALLOWED_INVENTORY_TOOLS
+        and name not in ALLOWED_ASSET_TOOLS
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="MCP tool not allowed",
+        )
+
     settings = get_settings()
 
     try:
@@ -149,13 +170,23 @@ async def _invoke_tool(
         elif name in ALLOWED_ASSET_TOOLS:
             validate_asset_arguments(name, arguments)
 
-        else:
-            raise ValueError("MCP tool not allowed")
-
         # 인증된 MCP 요청의 조직·단지 범위 검증
         organization_id, complex_id = _get_request_scope(headers)
 
-        # 2. MCP Server 호출
+        # 2. MCP Server 연결 대상 검증
+        url = urlsplit(settings.mcp_server_url)
+
+        if (
+            (url.scheme, url.hostname, url.port)
+            not in ALLOWED_MCP_ORIGINS
+            or url.username is not None
+            or url.password is not None
+            or url.query
+            or url.fragment
+            or url.path != "/mcp"
+        ):
+            raise ValueError("Invalid MCP Server URL")
+
         # MCP Client 연결 및 Tool 호출 과정에 전체 Timeout 적용
         async with asyncio.timeout(12):
 
@@ -164,6 +195,7 @@ async def _invoke_tool(
                 headers=headers,
                 timeout=httpx2.Timeout(8.0),
                 follow_redirects=False,
+                trust_env=False,
             ) as http_client:
 
                 # Streamable HTTP 방식으로 MCP Server에 연결
