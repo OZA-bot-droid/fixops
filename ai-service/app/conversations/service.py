@@ -30,6 +30,7 @@ from app.conversations.access import (
     inherited_access_dependencies,
     effective_document_role,
     require_document_sources,
+    require_document_acl,
     require_inventory_sources,
     effective_inventory_access,
     effective_cached_inventory_access,
@@ -856,6 +857,13 @@ async def send_conversation_message(
             access_token,
             sources,
         )
+
+        # Agent에 이전 대화 이력을 전달하기 전 문서 ACL 재검증
+        await require_document_acl(
+            user,
+            conversation["complex_id"],
+            sources,
+        )
         
         # 6. Agent 실행
         # LLM 및 외부 Tool 호출 중에는 DB 연결을 점유하지 않음
@@ -929,6 +937,13 @@ async def send_conversation_message(
             user,
             conversation["complex_id"],
             access_token,
+            sources,
+        )
+
+        # Agent 실행 이후 참조한 문서의 현재 ACL 재검증
+        await require_document_acl(
+            user,
+            conversation["complex_id"],
             sources,
         )
 
@@ -1285,6 +1300,13 @@ async def start_conversation_message(
             user,
             body.complex_id,
             access_token,
+            sources,
+        )
+
+        # 신규 대화에서 참조한 문서의 현재 ACL 재검증
+        await require_document_acl(
+            user,
+            body.complex_id,
             sources,
         )
 

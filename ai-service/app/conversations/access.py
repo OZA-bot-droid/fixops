@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 import psycopg
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
+from app.db.connection import connect_database
 from app.api.dependencies.authorization import (
     authorize_inventory_read,
     authorize_asset_read,
@@ -52,6 +54,65 @@ _WORKORDER_KINDS = (
 
 MAX_WORKORDER_DEPENDENCY_IDS = 1000
 MAX_WORKORDER_MARKERS = 1000
+
+
+async def require_document_acl(
+    user,
+    complex_id,
+    sources,
+):
+    """참조한 문서의 현재 접근 권한을 재검증한다."""
+
+    ids = referenced_document_ids(
+        [{"role": "assistant", "sources": sources}]
+    )
+
+    # 문서 ID 및 문서 목록 접근 권한 의존성만 추출
+    document_ids = {
+        i for i in ids
+        if i > 0 or i in (
+            _DOCUMENT_LISTING_ADMIN,
+            _DOCUMENT_LISTING_STAFF,
+        )
+    }
+
+    # 일반 채팅 및 MCP 업무 조회는 문서 ACL 검증 대상에서 제외
+    if not document_ids:
+        return
+
+    def verify_documents():
+        scope = {
+            "document_ids": document_ids,
+            "member_id": user.member_id,
+            "organization_id": user.organization_id,
+            "complex_id": complex_id,
+            "role": user.role,
+        }
+
+        # 실제 문서 ID가 존재하는 경우에만 DB 연결
+        if any(i > 0 for i in document_ids):
+            with connect_database() as connection:
+                return get_allowed_document_ids(
+                    connection,
+                    **scope,
+                )
+
+        # 문서 목록 접근 권한 의존성만 존재하는 경우
+        return get_allowed_document_ids(
+            None,
+            **scope,
+        )
+
+    allowed_ids = await run_in_threadpool(
+        verify_documents
+    )
+
+    # 참조한 문서 중 하나라도 접근할 수 없으면 요청 거부
+    if not document_ids.issubset(allowed_ids):
+        raise HTTPException(
+            status_code=403,
+            detail="Document source access changed",
+        )
 
 
 @dataclass(frozen=True)

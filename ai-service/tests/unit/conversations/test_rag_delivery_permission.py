@@ -1,6 +1,9 @@
 import pytest
 from unittest.mock import AsyncMock
 from fastapi import HTTPException
+from contextlib import nullcontext
+from unittest.mock import Mock
+
 from app.api.routes import conversations as routes
 from app.conversations import access
 from app.conversations.access import effective_document_role, filter_history_messages, mask_inaccessible_messages, REVOKED_MESSAGE
@@ -151,3 +154,110 @@ async def test_booking_stream_revocation_after_delta(monkeypatch):
     assert not any("raw slot" in e or "event: done" in e for e in events)
     assert check.await_count==2
     db.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "allowed_ids, expected_allowed",
+    [
+        ({4, 5}, True),
+        ({4}, False),
+        (set(), False),
+    ],
+)
+async def test_document_acl_recheck(
+    monkeypatch,
+    allowed_ids,
+    expected_allowed,
+):
+    """참조한 모든 문서에 접근할 수 있어야 한다."""
+
+    user = VerifiedUserContext(
+        member_id=1,
+        organization_id=2,
+        role="TECHNICIAN",
+    )
+
+    sources = [
+        {
+            "kind": "access_dependencies",
+            "ids": [4, 5],
+        },
+        {
+            "kind": "inventory_read",
+        },
+    ]
+
+    connection = object()
+
+    monkeypatch.setattr(
+        access,
+        "connect_database",
+        lambda: nullcontext(connection),
+    )
+
+    check = Mock(return_value=allowed_ids)
+
+    monkeypatch.setattr(
+        access,
+        "get_allowed_document_ids",
+        check,
+    )
+
+    if expected_allowed:
+        await access.require_document_acl(
+            user,
+            3,
+            sources,
+        )
+
+    else:
+        with pytest.raises(HTTPException) as exc:
+            await access.require_document_acl(
+                user,
+                3,
+                sources,
+            )
+
+        assert exc.value.status_code == 403
+
+    check.assert_called_once_with(
+        connection,
+        document_ids={4, 5},
+        member_id=1,
+        organization_id=2,
+        complex_id=3,
+        role="TECHNICIAN",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sources",
+    [
+        [],
+        [{"kind": "inventory_read"}],
+        [{"kind": "asset_read"}],
+    ],
+)
+async def test_document_acl_skips_unrelated_sources(
+    monkeypatch,
+    sources,
+):
+    """문서 접근 권한 의존성이 없으면 DB에 연결하지 않는다."""
+
+    connect = Mock()
+
+    monkeypatch.setattr(
+        access,
+        "connect_database",
+        connect,
+    )
+
+    await access.require_document_acl(
+        ADMIN,
+        3,
+        sources,
+    )
+
+    connect.assert_not_called()
