@@ -99,6 +99,10 @@ function ScopedAIChatPage() {
   }
 
   function selectConversation(id) {
+    if (activeIdRef.current !== id) {
+      setMessages([]);
+    }
+
     activeIdRef.current = id;
     setActiveId(id);
   }
@@ -183,16 +187,27 @@ function ScopedAIChatPage() {
           signal: controller.signal,
         });
 
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          activeIdRef.current === activeId
+        ) {
           setMessages(detail.messages ?? []);
           clearRequest(key);
         }
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          activeIdRef.current === activeId
+        ) {
           setError(getAIErrorMessage(err));
         }
       } finally {
-        if (!controller.signal.aborted) setLoadingMessages(false);
+        if (
+          !controller.signal.aborted &&
+          activeIdRef.current === activeId
+        ) {
+          setLoadingMessages(false);
+        }
       }
     }
 
