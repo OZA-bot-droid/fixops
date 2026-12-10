@@ -194,9 +194,9 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
             <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 관리</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && !hasBuildingRoot && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 추가</Button>}</div></div>
             {loading ? <p role="status">위치 목록 조회 중…</p> : items.length ? (
               /* 모바일은 상세 접기를 먼저 두고, PC에서는 동 목록 아래에 상세를 붙인다. */
-              <div className="grid gap-5 md:items-stretch md:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
-                <div className="grid content-start gap-4 md:col-start-1 md:row-start-1 md:flex md:h-full md:flex-col">
-                <section aria-label="위치 상세" className="grid content-start gap-4 rounded-xl border border-fixops-border bg-fixops-background/60 p-4 text-center md:order-2 md:mt-auto">
+              <div className="grid gap-5 md:items-start md:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
+                <div className="grid content-start gap-4 md:col-start-1 md:row-start-1 md:flex md:flex-col">
+                <section aria-label="위치 상세" className="grid content-start gap-4 rounded-xl border border-fixops-border bg-fixops-background/60 p-4 text-center md:order-2">
                   <button type="button" className="flex w-full items-center justify-between font-bold md:hidden" aria-expanded={mobileDetailsOpen} onClick={() => setMobileDetailsOpen(open => !open)}>
                     <span>위치 상세</span><span className={`inline-block transition-transform duration-200 ${mobileDetailsOpen ? "rotate-180" : ""}`}>▾</span>
                   </button>
@@ -204,7 +204,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
                     {locationDetails}
                   </div>
                 </section>
-                <section className="min-w-0 md:order-1 md:flex md:min-h-0 md:flex-1 md:flex-col">
+                <section className="min-w-0 md:order-1">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold">위치 계층</h3>
                       <div role="group" aria-label="동 상태 필터" className="inline-flex flex-wrap justify-end gap-1 rounded-xl border border-fixops-border bg-white p-1">
@@ -215,8 +215,8 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
                         ))}
                       </div>
                     </div>
-                    {/* PC에서는 세대 목록과 왼쪽 열 높이를 맞추고, 계층이 남는 공간을 채우도록 한다. */}
-                    <div className="min-h-48 max-h-[34vh] overflow-y-auto rounded-lg border border-fixops-border p-2 md:min-h-0 md:max-h-none md:flex-1">
+                    {/* 계층은 펼친 내용만큼 자라고, 길어지면 계층 안에서 스크롤한다. */}
+                    <div className="max-h-[34vh] overflow-y-auto rounded-lg border border-fixops-border p-2 md:max-h-[34vh]">
                       <LocationTree items={items} selectedId={selectedId} onSelect={setSelectedId} separateUnits buildingStatusFilter={buildingStatusFilter} />
                     </div>
                 </section>
