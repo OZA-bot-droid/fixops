@@ -3,7 +3,9 @@ import pytest
 from pydantic import ValidationError
 from app.clients.asset_client import AssetRestClient
 from app.core.delegation import DelegatedContext
-from app.tools.asset import AssetRestAdapter, AssetToolError, GetAssetInfoArguments, SearchAssetsArguments
+from app.tools.asset import AssetRestAdapter, AssetToolError, GetAssetInfoArguments, SearchAssetsArguments, _execute_asset_tool
+from types import SimpleNamespace
+from app.tools import asset
 
 CONTEXT=DelegatedContext("fixture",20,30)
 def row(**changes):
@@ -32,22 +34,39 @@ async def test_exact_scope_and_projection():
 @pytest.mark.parametrize("changes",[{"organizationId":21},{"complexId":31},{"complexId":None},{"id":True},{"locationId":0},{"status":"UNKNOWN"},{"createdAt":"invalid"}])
 @pytest.mark.asyncio
 async def test_invalid_scope_or_row_is_denied(changes):
-    with pytest.raises(AssetToolError,match="INVALID_ASSET_RESPONSE"):
+    with pytest.raises(AssetToolError,match="^DEPENDENCY_UNAVAILABLE$"):
         await adapter([row(),row(**changes)]).search_assets(SearchAssetsArguments(query="Pump"),CONTEXT)
 
 @pytest.mark.parametrize("status",[201,301,302,307,308,500,503])
 @pytest.mark.asyncio
-async def test_non_200_never_used(status):
-    requests=[]
-    with pytest.raises(AssetToolError,match="ASSET_SERVICE_UNAVAILABLE"):
-        await adapter([row()],status,requests).get_asset_info(GetAssetInfoArguments(assetId=1),CONTEXT)
-    assert len(requests)==1
+async def test_non_200_never_used(status, monkeypatch):
+    requests = []
+    key = "k" * 48
+    monkeypatch.setattr(asset, "get_settings", lambda: SimpleNamespace(mcp_service_key=key))
+    ctx = SimpleNamespace(headers={
+        "authorization": "Bearer fixture",
+        "x-fixops-mcp-key": key,
+        "x-organization-id": "20",
+        "x-complex-id": "30",
+    })
+    result = await _execute_asset_tool(
+        tool_name="get_asset_info",
+        ctx=ctx,
+        handler=adapter([row()], status, requests).get_asset_info,
+        arguments=GetAssetInfoArguments(assetId=1),
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert result["error"]["retryable"] is (status >= 500)
+    assert len(requests) == (2 if status == 503 else 1)
+    assert all(request.url.path == "/api/assets" for request in requests)
+    assert "data" not in result
 
 @pytest.mark.asyncio
 async def test_duplicate_and_missing_asset_denied():
-    with pytest.raises(AssetToolError,match="INVALID_ASSET_RESPONSE"):
+    with pytest.raises(AssetToolError,match="^DEPENDENCY_UNAVAILABLE$"):
         await adapter([row(),row()]).get_asset_info(GetAssetInfoArguments(assetId=1),CONTEXT)
-    with pytest.raises(AssetToolError,match="ASSET_NOT_FOUND"):
+    with pytest.raises(AssetToolError,match="^RESOURCE_NOT_FOUND$"):
         await adapter([row()]).get_asset_info(GetAssetInfoArguments(assetId=2),CONTEXT)
 
 def test_no_scope_override_in_arguments():
@@ -60,5 +79,5 @@ def test_no_scope_override_in_arguments():
 async def test_factory_scope_and_limit():
     result=await adapter([row(complexId=None),row(id=2,complexId=None)]).search_assets(
         SearchAssetsArguments(query="Pump",limit=1),DelegatedContext("fixture",20,None))
-    assert result["resourceIds"]==["1"]
-    assert result["visibility"]=="organization"
+    assert result["data"]["resourceIds"]==["1"]
+    assert result["data"]["visibility"]=="organization"
