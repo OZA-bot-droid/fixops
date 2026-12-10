@@ -1,5 +1,3 @@
-import { useOrganization } from "../../member/OrganizationProvider";
-import { usageCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
 import { currentMemberId, listUsagesPage, listWorkOrders } from "../inventoryApi";
@@ -108,10 +106,6 @@ function groupByWorkOrder(usages) {
  *   actions  : 목록 머리 오른쪽에 둘 버튼 (관리자 [+ 부품 사용 등록])
  */
 export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey, actions }) {
-  const scope=useOrganization();
-  const caps=usageCapabilities(scope);
-  const showOrders=caps.workOrders;
-  const showNames=admin && scope.adminKind==="OWNER";
   const [filter, setFilter] = useState(prefill?.usageFilter === "TODAY" ? "TODAY" : "ALL");   // 기술자 상태 보기
   const [from, setFrom] = useState("");                    // 관리자 기간 (빈 값 = 제한 없음)
   const [to, setTo] = useState("");
@@ -121,18 +115,18 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
   const [openWorkOrderId, setOpenWorkOrderId] = useState(null);   // 상세로 연 작업지시
   const [returning, setReturning] = useState(null);        // 반납할 사용 기록 (기술자만)
   const [notice, setNotice] = useState("");
-  const recent = useLoad((signal) => caps.read ? loadRecentUsages(signal) : Promise.resolve({items:[]}), [notice, reloadKey,caps.read]);
+  const recent = useLoad((signal) => loadRecentUsages(signal), [notice, reloadKey]);
   // 작업지시 목록 (WorkOrder): 기술자 = 내 배정 작업, 관리자 = 조직 전체
-  const myOrders = useLoad((signal) => showOrders ? listWorkOrders({ mine: !admin }, signal) : Promise.resolve({items:[]}), [admin, reloadKey,showOrders]);
+  const myOrders = useLoad((signal) => listWorkOrders({ mine: !admin }, signal), [admin, reloadKey]);
   const [onlyUsed, setOnlyUsed] = useState(false);          // 관리자: 부품 쓴 작업만
-  const members = useMemberNames(showNames);                    // 관리자만 이름을 가져온다 (Member 조직 구성원 조회)
+  const members = useMemberNames(admin);                    // 관리자만 이름을 가져온다 (Member 조직 구성원 조회)
   const nameOf = (id) => members.names.get(Number(id)) || `회원 #${id}`;
 
   const today = localDate(new Date().toISOString());
   const inPeriod = (u) => (!from || localDate(u.occurredAt) >= from) && (!to || localDate(u.occurredAt) <= to);
   const allGroups = groupByWorkOrder(recent.data?.items || []);
   const groups = admin
-    ? (showOrders ? mergeWorkOrders(myOrders.data?.items || [], allGroups) : allGroups.map(g=>({...g,hasUsage:true})))
+    ? mergeWorkOrders(myOrders.data?.items || [], allGroups)
       .filter((g) => filter === "ALL" || g.status === filter)
       .filter((g) => !onlyUsed || g.hasUsage)
       // 기간을 고르면 "그 기간에 부품을 등록한 작업" 만 (부품 안 쓴 작업은 빠진다)
@@ -183,7 +177,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
         {g.title && <span className="block max-w-[260px] truncate text-[12px] font-normal text-fixops-muted">{g.title}</span>}
       </button>
     ) },
-    { key: "status", label: "상태", render: (g) => g.status ? <State value={g.status} /> : "—" },
+    { key: "status", label: "상태", render: (g) => <State value={g.status} /> },
     ...(admin ? [{ key: "members", label: "배정 기사", render: memberLabel }] : []),
     // 부품 종류는 "종", 수량은 "개" — 단위를 나눠서 헷갈리지 않게. 부품을 안 쓴 작업(기술자)은 "-"
     { key: "partCount", label: "부품 종류", render: (g) => (g.partCount ? `${g.partCount}종` : dash) },
@@ -216,7 +210,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
       ) : (
         <Card className="mb-5 p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-[16px] font-bold">{admin ? "작업별 부품 사용" : "사용 내역"} <span className="text-[13px] font-normal text-fixops-muted">{admin ? (showOrders ? "전체 작업지시" : "사용 기록 기준") : "내 배정 작업"}</span></h2>
+            <h2 className="text-[16px] font-bold">{admin ? "작업별 부품 사용" : "사용 내역"} <span className="text-[13px] font-normal text-fixops-muted">{admin ? "전체 작업지시" : "내 배정 작업"}</span></h2>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <input value={q} onChange={(e) => resetPage(setQ)(e.target.value)}
                 placeholder="⌕ 번호·제목" aria-label="작업지시 찾기" className={`${inputClass} w-full px-4 sm:w-[180px]`} />
@@ -224,8 +218,8 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
             </div>
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <Pills value={filter} onChange={resetPage(setFilter)} options={admin ? (showOrders ? ADMIN_TABS : ADMIN_TABS.filter(t=>t.value==="ALL")) : TECH_TABS} />
-            {admin && showOrders && (
+            <Pills value={filter} onChange={resetPage(setFilter)} options={admin ? ADMIN_TABS : TECH_TABS} />
+            {admin && (
               <label className="flex items-center gap-2 text-[13px] text-fixops-muted">
                 <input type="checkbox" checked={onlyUsed} onChange={(e) => resetPage(setOnlyUsed)(e.target.checked)} className="h-4 w-4" />
                 부품 쓴 작업만
@@ -245,12 +239,12 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
                 부품 등록 종료일
                 <input type="date" value={to} min={from || undefined} onChange={(e) => resetPage(setTo)(e.target.value)} className={`${inputClass} bg-white`} />
               </label>
-              {showOrders && <div className="w-full min-w-[160px] sm:w-[200px]">
+              <div className="w-full min-w-[160px] sm:w-[200px]">
                 <Field label="배정 기사" as="select" value={memberId} onChange={(e) => resetPage(setMemberId)(e.target.value)}>
                   <option value="">전체 기사</option>
                   {memberOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </Field>
-              </div>}
+              </div>
               {(from || to || memberId) && (
                 <Button variant="secondary" size="sm" onClick={() => { setFrom(""); setTo(""); setMemberId(""); setPage(0); }}>조건 지우기</Button>
               )}
@@ -284,7 +278,7 @@ export default function WorkOrderUsageBoard({ admin = false, prefill, reloadKey,
         </Card>
       )}
 
-      {caps.returnOwn && returning && <ReturnModal usage={returning} onClose={() => setReturning(null)} onDone={onReturned} />}
+      {returning && <ReturnModal usage={returning} onClose={() => setReturning(null)} onDone={onReturned} />}
     </>
   );
 }

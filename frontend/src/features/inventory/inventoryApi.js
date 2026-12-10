@@ -96,16 +96,22 @@ export async function recordUsage({ workOrderId, partId, quantity }, key) {
  * 부품을 쓸 수 있는 작업지시 목록 (WorkOrder 서비스, 2026-12-07) — 부품 사용 등록 창의 작업지시 고르기
  *   mine=true(기술자) → GET /work-orders/my (나에게 배정된 것), false(관리자) → GET /work-orders (조직 전체)
  *   배정됨(ASSIGNED)·진행 중(IN_PROGRESS) 을 따로 물어 합친다 (서버가 상태를 하나씩만 거른다). 각각 최대 100건
- *   진행 중을 먼저, 같은 상태 안에서는 최근 번호 먼저
+ *   방문 시간 빠른 순 (방문 미정은 맨 뒤, 2026-12-09). 시간이 같으면 진행 중 먼저, 그다음 최근 번호 먼저
  */
 export async function listUsableWorkOrders({ mine }, signal) {
   const order = { IN_PROGRESS: 0, ASSIGNED: 1 };
   const pages = await Promise.all(["IN_PROGRESS", "ASSIGNED"].map((status) =>
     orders.list(mine, withScope({ status, page: 0, size: 100 }), signal)));
   return pages.flatMap((p) => p?.content ?? [])
-    .map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo }))
-    .sort((a, b) => order[a.status] - order[b.status] || b.id - a.id);
+    // visitStartAt: 방문 예약 시작 (2026-12-09). 작업지시 목록 응답의 bookingSummary.startAt, 예약이 없으면 null
+    .map((w) => ({ id: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo, visitStartAt: w.bookingSummary?.startAt ?? null }))
+    .sort((a, b) => visitTime(a) - visitTime(b) || order[a.status] - order[b.status] || b.id - a.id);
 }
+// 방문 시간 빠른 순 (2026-12-09). 방문 예약이 없으면(방문 미정) 맨 뒤
+const visitTime = (w) => {
+  const t = w.visitStartAt ? Date.parse(w.visitStartAt) : NaN;
+  return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+};
 
 /**
  * 작업지시 목록 (WorkOrder, 2026-12-07) — 사용 내역 화면이 "작업 관리" 화면과 같은 작업지시를 보이도록

@@ -5,6 +5,7 @@ import { useOrganization } from "../../member/OrganizationProvider";
 import { inventoryErrorMessage, listUsableWorkOrders, newOperationKey, recordUsageBatch } from "../inventoryApi";
 import { PartImage } from "../inventoryImages";
 import useLoad from "./useLoad";
+import { formatVisitStart } from "../inventoryUi";
 import { labels as WORK_ORDER_STATUS } from "../../workorder/utils/constants";   // 작업 관리 화면과 같은 이름 (작업 중, 배정 완료)
 
 /**
@@ -162,7 +163,10 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
               onChange={(e) => setWorkOrderId(e.target.value)}>
               <option value="">{workOrders.loading ? "작업지시 불러오는 중…" : "작업지시를 선택하세요"}</option>
               {(workOrders.data || []).map((w) => (
-                <option key={w.id} value={w.id}>WO-{w.id} · {w.title} ({WORK_ORDER_STATUS[w.status] || w.status})</option>
+                <option key={w.id} value={w.id}>
+                  {/* 방문 시간 · WO-번호 · 작업지시명 (상태) 순 (2026-12-09). 방문 예약이 없으면 "방문 미정" */}
+                  {w.visitStartAt ? formatVisitStart(w.visitStartAt) : "방문 미정"} · WO-{w.id} · {w.title} ({WORK_ORDER_STATUS[w.status] || w.status})
+                </option>
               ))}
             </Field>
           )}
