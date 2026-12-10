@@ -18,7 +18,11 @@ _member_client: httpx.AsyncClient | None = None
 @asynccontextmanager
 async def member_authorization_lifespan():
     global _member_client
-    async with httpx.AsyncClient(follow_redirects=False) as client:
+
+    async with httpx.AsyncClient(
+            follow_redirects=False,
+            trust_env=False,
+    ) as client:
         _member_client = client
         try:
             yield
@@ -28,10 +32,16 @@ async def member_authorization_lifespan():
 
 @asynccontextmanager
 async def _authorization_client(timeout):
+
     if _member_client is not None:
         yield _member_client
+
     else:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
             yield client
 
 
