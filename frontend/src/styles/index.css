@@ -229,3 +229,27 @@ a {
 @media (max-width: 639px) {
   input.fixops-input-control { font-size: 16px; }
 }
+
+/* Toast entrance and exit: motion stays inside the visual card. */
+@keyframes fixops-toast-enter {
+  0% { opacity: 0; transform: translateY(-28px) scale(.88); }
+  58% { opacity: 1; transform: translateY(6px) scale(1.025); }
+  82% { transform: translateY(-2px) scale(.995); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes fixops-toast-exit {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  25% { opacity: .95; transform: translateY(4px) scale(1.01); }
+  100% { opacity: 0; transform: translateY(-28px) scale(.88); }
+}
+.fixops-toast-item {
+  animation: fixops-toast-enter 480ms cubic-bezier(.22,.75,.24,1) both;
+  transform-origin: center;
+}
+.fixops-toast-item[data-exiting="true"] {
+  animation: fixops-toast-exit 280ms cubic-bezier(.4,0,.7,1) both;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixops-toast-item, .fixops-toast-item[data-exiting="true"] { animation: none; }
+}
