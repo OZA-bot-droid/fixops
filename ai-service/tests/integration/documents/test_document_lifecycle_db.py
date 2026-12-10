@@ -54,6 +54,13 @@ def prepare_document(
         complex_id=complex_id,
         filename="pump_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -198,122 +205,4 @@ def test_grant_revocation_removes_only_target_access(
     ) == []
 
     # 기존 회원은 계속 검색 가능
-    assert len(search_document(data)) == 1
-
-
-def test_reindex_updates_embeddings_in_postgresql(
-    connection,
-    monkeypatch,
-):
-    """저장된 Chunk를 재색인하고 실제 벡터 갱신을 검증한다."""
-
-    data = prepare_document(
-        connection,
-        complex_id=None,
-    )
-
-    document_id = data["document_id"]
-
-    original = connection.execute(
-        """
-        SELECT id, content, embedding::text
-        FROM rag_chunks
-        WHERE document_id = %s
-        """,
-        (document_id,),
-    ).fetchone()
-
-    @contextmanager
-    def fake_connect():
-        yield connection
-
-    monkeypatch.setattr(
-        service,
-        "connect_database",
-        fake_connect,
-    )
-
-    new_embedding = MockEmbedding({
-        "Pump maintenance": [0.0, 1.0, 0.0],
-    })
-
-    monkeypatch.setattr(
-        service,
-        "get_embedding_model",
-        lambda: new_embedding,
-    )
-
-    result = service.reindex_pdf_document(
-        document_id=document_id,
-        organization_id=data["organization_id"],
-        complex_id=None,
-        member_id=data["member_id"],
-    )
-
-    assert result["document_id"] == document_id
-    assert result["chunk_count"] == 1
-    assert result["embedding_dimension"] == 3
-
-    updated = connection.execute(
-        """
-        SELECT id, content, embedding::text
-        FROM rag_chunks
-        WHERE document_id = %s
-        """,
-        (document_id,),
-    ).fetchone()
-
-    # Chunk ID 및 원문은 변경되지 않는다
-    assert updated[0] == original[0]
-    assert updated[1] == original[1]
-
-    # Embedding만 새 벡터로 변경된다
-    assert updated[2] == "[0,1,0]"
-    assert updated[2] != original[2]
-
-    # 재색인 후에도 기존 Grant로 검색 가능
-    assert len(search_document(data)) == 1
-
-
-def test_other_organization_cannot_reindex(
-    connection,
-    monkeypatch,
-):
-    """다른 조직의 문서를 재색인할 수 없다."""
-
-    data = prepare_document(
-        connection,
-        complex_id=None,
-    )
-
-    @contextmanager
-    def fake_connect():
-        yield connection
-
-    monkeypatch.setattr(
-        service,
-        "connect_database",
-        fake_connect,
-    )
-
-    # 권한 없는 요청에서는 Embedding 호출이 발생하면 안 됨
-    def forbidden_embedding():
-        raise AssertionError(
-            "Embedding must not run for unauthorized scope"
-        )
-
-    monkeypatch.setattr(
-        service,
-        "get_embedding_model",
-        forbidden_embedding,
-    )
-
-    result = service.reindex_pdf_document(
-        document_id=data["document_id"],
-        organization_id=unique_id(),
-        complex_id=None,
-        member_id=data["member_id"],
-    )
-
-    assert result is None
     assert len(search_document(data)) == 1

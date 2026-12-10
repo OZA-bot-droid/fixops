@@ -77,6 +77,13 @@ def test_real_table_insert_and_similarity(real_db_connection):
         complex_id=complex_id,
         filename="day7_test_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=make_chunk(
@@ -100,7 +107,10 @@ def test_real_table_insert_and_similarity(real_db_connection):
         embedding=[0.0, 1.0, 0.0],
     )
 
-    results = store.search(
+    results = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,
@@ -134,6 +144,13 @@ def test_real_table_scope_filter(real_db_connection):
         complex_id=complex_id,
         filename="day7_test_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=document_id,
@@ -152,6 +169,13 @@ def test_real_table_scope_filter(real_db_connection):
         organization_id=other_organization_id,
         complex_id=complex_id,
         filename="day7_test_manual.pdf",
+    )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=other_organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
     )
     store.insert(
         chunk=make_chunk(
@@ -172,6 +196,13 @@ def test_real_table_scope_filter(real_db_connection):
         complex_id=other_complex_id,
         filename="day7_test_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=other_complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=document_id,
@@ -183,7 +214,10 @@ def test_real_table_scope_filter(real_db_connection):
         embedding=[1.0, 0.0, 0.0],
     )
 
-    results = store.search(
+    results = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,
@@ -209,6 +243,13 @@ def test_real_table_transaction_rollback(real_db_connection):
         complex_id=complex_id,
         filename="day7_test_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=make_chunk(
@@ -222,7 +263,10 @@ def test_real_table_transaction_rollback(real_db_connection):
     )
 
     # 같은 트랜잭션에서는 삽입된 데이터를 확인할 수 있음
-    results_before = store.search(
+    results_before = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,
@@ -233,7 +277,10 @@ def test_real_table_transaction_rollback(real_db_connection):
     # 실제 트랜잭션 롤백
     real_db_connection.rollback()
 
-    results_after = store.search(
+    results_after = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,

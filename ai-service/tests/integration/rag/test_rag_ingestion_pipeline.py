@@ -94,7 +94,10 @@ def test_ingest_pdf_and_search(connection):
     assert result.chunk_count == 2
     assert result.embedding_dimension == 3
 
-    matches = store.search(
+    matches = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=model.embed_query(
             "pump question"
         ),
@@ -146,7 +149,10 @@ def test_reindex_replaces_existing_chunks(connection):
         **common,
     )
 
-    matches = store.search(
+    matches = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[0.0, 1.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,
@@ -197,7 +203,10 @@ def test_embedding_failure_preserves_existing_data(
             **params,
         )
 
-    matches = store.search(
+    matches = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,
@@ -280,7 +289,10 @@ def test_database_failure_rolls_back_reindex(connection):
             **params,
         )
 
-    matches = store.search(
+    matches = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=organization_id,
         complex_id=complex_id,

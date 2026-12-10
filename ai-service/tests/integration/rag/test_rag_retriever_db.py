@@ -52,6 +52,13 @@ def test_retriever_filters_documents_in_database(connection):
             complex_id=complex_id,
             filename="manual.pdf",
         )
+        store.update_embedding_identity(
+            document_id=document_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            embedding_model="text-embedding-3-small",
+            embedding_dimension=3,
+        )
         store.insert(
             chunk=DocumentChunk(
                 document_id=document_id,
@@ -74,11 +81,15 @@ def test_retriever_filters_documents_in_database(connection):
         ),
     )
 
-    results = retriever.retrieve(
+    member_id = unique_id()
+    store.grant_document_access(document_id=allowed_id, member_id=member_id)
+
+    results = retriever.retrieve_for_member(
         query="펌프 점검",
         organization_id=organization_id,
         complex_id=complex_id,
-        allowed_document_ids=[allowed_id],
+        member_id=member_id,
+        role="TECHNICIAN",
         top_k=10,
     )
 
@@ -97,11 +108,12 @@ def test_retriever_without_permissions_returns_empty(connection):
         ),
     )
 
-    results = retriever.retrieve(
+    results = retriever.retrieve_for_member(
         query="질문",
         organization_id=unique_id(),
         complex_id=unique_id(),
-        allowed_document_ids=[],
+        member_id=unique_id(),
+        role="TECHNICIAN",
     )
 
     assert results == []

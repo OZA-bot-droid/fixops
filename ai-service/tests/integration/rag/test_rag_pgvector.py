@@ -34,6 +34,21 @@ def db_connection():
             """
         )
 
+        connection.execute("""
+            CREATE TEMP TABLE rag_documents (
+                id bigint PRIMARY KEY, organization_id bigint NOT NULL,
+                complex_id bigint, filename text NOT NULL,
+                visibility text NOT NULL, is_active boolean NOT NULL DEFAULT true,
+                embedding_model text, embedding_dimension integer
+            ) ON COMMIT DROP
+        """)
+        connection.execute("""
+            CREATE TEMP TABLE rag_document_grants (
+                document_id bigint NOT NULL, member_id bigint NOT NULL,
+                PRIMARY KEY (document_id, member_id)
+            ) ON COMMIT DROP
+        """)
+
         yield connection
 
 
@@ -58,6 +73,13 @@ def make_chunk(
 def test_pgvector_insert_and_search(db_connection):
     store = PgVectorStore(db_connection)
 
+    store.register_document(
+        document_id=1, organization_id=10, complex_id=20, filename="manual.pdf",
+    )
+    store.update_embedding_identity(
+        document_id=1, organization_id=10, complex_id=20,
+        embedding_model="text-embedding-3-small", embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=1,
@@ -68,6 +90,13 @@ def test_pgvector_insert_and_search(db_connection):
         embedding=[1.0, 0.0, 0.0],
     )
 
+    store.register_document(
+        document_id=2, organization_id=10, complex_id=20, filename="manual.pdf",
+    )
+    store.update_embedding_identity(
+        document_id=2, organization_id=10, complex_id=20,
+        embedding_model="text-embedding-3-small", embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=2,
@@ -78,7 +107,10 @@ def test_pgvector_insert_and_search(db_connection):
         embedding=[0.0, 1.0, 0.0],
     )
 
-    results = store.search(
+    results = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=10,
         complex_id=20,
@@ -93,6 +125,13 @@ def test_pgvector_insert_and_search(db_connection):
 def test_pgvector_scope_filter(db_connection):
     store = PgVectorStore(db_connection)
 
+    store.register_document(
+        document_id=1, organization_id=10, complex_id=20, filename="manual.pdf",
+    )
+    store.update_embedding_identity(
+        document_id=1, organization_id=10, complex_id=20,
+        embedding_model="text-embedding-3-small", embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=1,
@@ -103,6 +142,13 @@ def test_pgvector_scope_filter(db_connection):
         embedding=[0.8, 0.2, 0.0],
     )
 
+    store.register_document(
+        document_id=2, organization_id=99, complex_id=20, filename="manual.pdf",
+    )
+    store.update_embedding_identity(
+        document_id=2, organization_id=99, complex_id=20,
+        embedding_model="text-embedding-3-small", embedding_dimension=3,
+    )
     store.insert(
         chunk=make_chunk(
             document_id=2,
@@ -113,7 +159,10 @@ def test_pgvector_scope_filter(db_connection):
         embedding=[1.0, 0.0, 0.0],
     )
 
-    results = store.search(
+    results = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=10,
         complex_id=20,
@@ -127,7 +176,10 @@ def test_pgvector_scope_filter(db_connection):
 def test_pgvector_empty_result(db_connection):
     store = PgVectorStore(db_connection)
 
-    results = store.search(
+    results = store.search_for_member(
+        embedding_model="text-embedding-3-small",
+        member_id=1,
+        role="ADMIN",
         query_embedding=[1.0, 0.0, 0.0],
         organization_id=10,
         complex_id=20,

@@ -46,6 +46,13 @@ def prepare_document(connection):
         complex_id=complex_id,
         filename="manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -259,6 +266,13 @@ def test_document_visibility_policy(
         filename="visibility_test.pdf",
         visibility=visibility,
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -358,6 +372,13 @@ def test_factory_document_search_requires_grant(connection):
         complex_id=None,
         filename="factory_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -445,6 +466,13 @@ def test_admin_only_restricted_search(connection):
         filename="admin_only.pdf",
         visibility="RESTRICTED",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
     store.insert(
         chunk=DocumentChunk(
             document_id=document_id,
@@ -458,6 +486,7 @@ def test_admin_only_restricted_search(connection):
         embedding=[1.0, 0.0, 0.0],
     )
     params = dict(
+        embedding_model="text-embedding-3-small",
         query_embedding=[1.0, 0.0, 0.0],
         member_id=member_id,
         organization_id=organization_id,
