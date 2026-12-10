@@ -18,6 +18,18 @@ logger = logging.getLogger(__name__)
 STREAM_CHUNK_SIZE = 32
 STREAM_CHUNK_INTERVAL = 0.15
 
+# PERSONAL 직원에게만 공개할 수 있는 고정 Tool 이름. 인자와 원본 결과는 전달하지 않는다.
+_PUBLIC_STATUS_TOOLS = frozenset({
+    "search_parts",
+    "get_part_stock",
+    "get_low_stock_parts",
+    "search_assets",
+    "get_asset_info",
+    "search_facility_manuals",
+    "list_facility_documents",
+    "summarize_facility_documents",
+})
+
 
 def classify_stream_error(exc: Exception) -> dict:
 
@@ -145,7 +157,17 @@ async def stream_agent_response(
             ):
                 return
 
+            tool = data.get("tool")
             data = {"stage": stage}
+
+            # 기존 Household/일반 사용자 Buffering에서는 단계 정보만 전달한다.
+            if (
+                allow_verified_deltas
+                and stage == "tool_running"
+                and isinstance(tool, str)
+                and tool in _PUBLIC_STATUS_TOOLS
+            ):
+                data["tool"] = tool
 
         if name == "delta":
             emitted = True
