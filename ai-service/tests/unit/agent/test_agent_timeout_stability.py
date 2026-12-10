@@ -2,13 +2,14 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import HTTPException
 
 from app.agent import orchestrator
 from app.schemas.auth import VerifiedUserContext
+from app.agent.request_scope import RequestDecision
 
 
 @pytest.mark.asyncio
@@ -27,11 +28,22 @@ async def test_agent_timeout_returns_504(monkeypatch):
         lambda: SimpleNamespace(
             agent_timeout_seconds=0.01,
             agent_recursion_limit=16,
+            agent_model_call_limit=6,
+            agent_tool_call_limit=10,
             openai_model="gpt-4o",
             agent_input_token_budget=24000,
             mcp_tools_enabled=False,
             mcp_allowed_tools="",
         ),
+    )
+
+    # 요청 분류는 별도 테스트 대상이므로 실제 LLM 호출 없이 Agent 실행 단계에 진입
+    monkeypatch.setattr(
+        orchestrator,
+        "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="DIRECT_ANSWER", required_evidence=[],
+        )),
     )
 
     monkeypatch.setattr(

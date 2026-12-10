@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.schemas.auth import VerifiedUserContext
+from app.integrations.inventory_response import validate_inventory_response
 
 
 def make_user(role):
@@ -60,7 +61,14 @@ def test_no_service_key_fails_closed():
 @pytest.mark.asyncio
 async def test_inventory_tool_invokes_mcp_once():
     from unittest.mock import AsyncMock
-    payload = {"ok": True, "data": {"items": [], "count": 0, "truncated": False}, "meta": {"sourceService":"inventory","resourceId":"part:list","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG"}}
+    payload = {
+        "ok": True, "toolName": "search_parts", "traceId": "fixture",
+        "data": {
+            "items": [], "count": 0, "truncated": False,
+            "sourceService": "inventory", "resourceId": "part:list",
+            "checkedAt": "2026-12-09T00:00:00Z", "visibility": "organization",
+        },
+    }
     with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)), \
          patch("app.agent.tools.inventory_tools.authorize_inventory_read", new_callable=AsyncMock), \
          patch("app.agent.tools.inventory_tools.invoke_tool", new_callable=AsyncMock) as invoke:
@@ -81,17 +89,35 @@ def test_household_has_no_inventory_tools():
 
 @pytest.mark.parametrize("changes", [{"partId":9},{"quantity":True},{"quantity":-1},{"belowSafetyStock":False}])
 def test_invalid_detail_rejected(changes):
-    from app.agent.tools.inventory_tools import validate_inventory_result
-    data={"partId":1,"sku":"A","name":"Bolt","quantity":2,"unit":"EA","safetyStock":3,"status":"ACTIVE","belowSafetyStock":True}
-    payload={"ok":True,"data":data | changes,"meta":{"sourceService":"inventory","resourceId":"part:1","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG"}}
-    with pytest.raises(HTTPException) as exc:
-        validate_inventory_result("get_part_stock",{"partId":1},payload)
-    assert exc.value.status_code==503
+    data = {
+        "partId": 1, "sku": "A", "name": "Bolt", "quantity": 2,
+        "unit": "EA", "safetyStock": 3, "status": "ACTIVE",
+        "belowSafetyStock": True, "sourceService": "inventory",
+        "resourceId": "part:1", "checkedAt": "2026-12-09T00:00:00Z",
+        "visibility": "organization",
+    }
+    payload = {
+        "ok": True, "data": data | changes,
+        "toolName": "get_part_stock", "traceId": "fixture",
+    }
+    with pytest.raises(ValueError):
+        validate_inventory_response("get_part_stock", {"partId": 1}, payload)
+
 
 def test_response_projection_excludes_unapproved_fields():
-    from app.agent.tools.inventory_tools import validate_inventory_result
-    row={"partId":1,"sku":"A","name":"Bolt","quantity":2,"unit":"EA","status":"ACTIVE","secret":"fixture"}
-    payload={"ok":True,"data":{"items":[row],"count":1,"truncated":False},"meta":{"sourceService":"inventory","resourceId":"part:list","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG","secret":"fixture"}}
-    result=validate_inventory_result("search_parts",{"limit":1},payload)
+    row = {
+        "partId": 1, "sku": "A", "name": "Bolt", "quantity": 2,
+        "unit": "EA", "status": "ACTIVE", "secret": "fixture",
+    }
+    payload = {
+        "ok": True, "toolName": "search_parts", "traceId": "fixture",
+        "data": {
+            "items": [row], "count": 1, "truncated": False,
+            "sourceService": "inventory", "resourceId": "part:list",
+            "checkedAt": "2026-12-09T00:00:00Z",
+            "visibility": "organization", "secret": "fixture",
+        },
+    }
+    result = validate_inventory_response("search_parts", {"limit": 1}, payload)
     assert "secret" not in result["data"]["items"][0]
-    assert "secret" not in result["meta"]
+    assert "secret" not in result["data"]
