@@ -23,7 +23,9 @@ export function ReportTarget({ ctx, reportId, children }) {
 
             assignedTo: c.technicianId,
 
-            // 작업지시에 설정된 예상 소요시간
+            // 담당 기술자 이름 전달
+            assignedToName: c.technicianName,
+
             estimatedDurationMinutes: c.estimatedDurationMinutes,
 
             // 예약 주체

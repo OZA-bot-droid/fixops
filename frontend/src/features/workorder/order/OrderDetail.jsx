@@ -14,7 +14,11 @@ import { Info } from "../components/Info";
 import { ActionModal } from "../components/ActionModal";
 import { TechnicianField } from "../components/TechnicianField";
 import { OrderHistory } from "./OrderHistory";
-import { locationName, memberName } from "../utils/displayNames";
+import {
+  locationName,
+  memberName,
+  bookingOwnerName,
+} from "../utils/displayNames";
 import { RecordForm } from "../components/RecordForm";
 import { WorkOrderTitle } from "../components/WorkOrderTitle";
 import { assetName } from "../utils/assets";
@@ -113,8 +117,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       [
                         "담당 기술자",
-                        w.assignedTo
-                          ? w.assignedToName || memberName(ctx, w.assignedTo)
+                        w.assignedTo != null
+                          ? memberName(ctx, w.assignedTo, w.assignedToName)
                           : "미배정",
                       ],
 
@@ -127,9 +131,6 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                           ? `${w.estimatedDurationMinutes}분`
                           : "미설정",
                       ],
-
-                      // 예약 주체
-                      ["예약 주체", w.bookingOwnerName || "이름 확인 불가"],
 
                       [
                         "방문 예약 상태",
@@ -161,9 +162,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                           : "미등록",
                       ],
 
-                      isAdmin
-                        ? ["설비 이름", assetName(ctx, w.assetId)]
-                        : ["설비 ID", w.assetId],
+                      ["설비 이름", assetName(ctx, w.assetId)],
 
                       [
                         "연관 작업지시",
@@ -176,7 +175,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       [
                         "등록자",
-                        w.reportedByName || memberName(ctx, w.reportedBy),
+                        memberName(ctx, w.reportedBy, w.reportedByName),
                       ],
 
                       ["등록일", formatDate(w.createdAt)],
@@ -333,7 +332,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   variant="secondary"
                   onClick={() => {
                     q.reload();
-                    if (isAdmin) ctx.reloadAssets?.();
+                    ctx.reloadAssets?.();
                   }}
                 >
                   최신 정보 조회
