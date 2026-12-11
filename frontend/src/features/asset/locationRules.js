@@ -28,12 +28,14 @@ export function flattenLocations(nodes, depth = 0) {
   ]);
 }
 
-// 위치명은 그대로 두고 화면에 보여줄 때만 동·호 접미사를 보완한다.
+// 위치명은 그대로 두고 화면에 표시할 때만 동·호 접미사를 보완한다. 층수만 있는 호명은 층으로 표시한다.
 export function displayLocationName(location) {
-  const name = String(location?.name ?? "").trim();
+  let name = String(location?.name ?? "").trim();
   if (location?.locationType === "BUILDING" && location?.code === VIRTUAL_NO_DONG_CODE) {
     return VIRTUAL_NO_DONG_LABEL;
   }
+  const floorOnly = location?.locationType === "UNIT" && /^(?:지하)?\d+층호?$/u.test(name);
+  if (floorOnly) return name.endsWith("호") ? name.slice(0, -1) : name;
   const suffix = location?.locationType === "UNIT" ? "호" : "";
   return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
 }
