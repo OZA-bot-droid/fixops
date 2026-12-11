@@ -1,0 +1,136 @@
+package com.fixops.member.notification;
+
+import com.fixops.member.service.AuthSessionCache;
+import com.fixops.member.service.NotificationService;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Asset-only V4 public integration, disabled by default. All existing household and legacy
+ * paths stay intact. No V4 receipt/admission gate or Publisher is opened by this service.
+ */
+@Service
+public class NotificationV4PublicInbox {
+    private static final int MAX_SCAN=100;
+    private final JdbcTemplate db;
+    private final NotificationService legacy;
+    private final NotificationV4CandidateInbox candidates;
+    private final NotificationV4AssetBatchClient source;
+    private final AuthSessionCache sessions;
+    private final TransactionTemplate tx;
+    private final boolean enabled;
+    public NotificationV4PublicInbox(JdbcTemplate db,NotificationService legacy,NotificationV4CandidateInbox candidates,
+        NotificationV4AssetBatchClient source,AuthSessionCache sessions,PlatformTransactionManager manager,
+        @Value("${FIXOPS_V4_ASSET_READ_ENABLED:false}") boolean enabled) {
+        this.db=db;this.legacy=legacy;this.candidates=candidates;this.source=source;this.sessions=sessions;
+        this.tx=new TransactionTemplate(manager);this.enabled=enabled;
+    }
+    public boolean enabled(){return enabled;}
+    private void session(JwtAuthenticationToken auth,long member) {
+        var token=auth.getToken();
+        try {
+            if(!"PERSONAL".equals(token.getClaims().getOrDefault("account_type","PERSONAL"))||
+                token.hasClaim("occupancy_version")||!Long.toString(member).equals(token.getSubject())||
+                token.getExpiresAt()==null||!token.getExpiresAt().isAfter(Instant.now())||
+                !sessions.isActive(UUID.fromString(token.getClaimAsString("sid")),member))throw unauthorized();
+        } catch(IllegalArgumentException|NullPointerException ex){throw unauthorized();}
+    }
+    private static ResponseStatusException unauthorized(){return new ResponseStatusException(HttpStatus.UNAUTHORIZED,"SESSION_NOT_ACTIVE");}
+    private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
+    private NotificationV4CandidateInbox.Scope scope(long member,long org,Long complex) {
+        var ids=db.queryForList("""
+            SELECT om.id FROM organization_members om
+            JOIN organizations o ON o.id=om.organization_id AND o.status='ACTIVE'
+            JOIN members m ON m.id=om.member_id AND m.account_type='PERSONAL' AND m.email_verified AND NOT m.platform_admin
+            WHERE om.member_id=? AND om.organization_id=? AND om.status='ACTIVE' AND om.role IN ('ADMIN','TECHNICIAN')
+            """,Long.class,member,org);
+        return ids.size()==1?new NotificationV4CandidateInbox.Scope(member,ids.getFirst(),org,complex):null;
+    }
+    private static NotificationV4AssetBatchClient.Item item(NotificationV4CandidateInbox.Row row){
+        return new NotificationV4AssetBatchClient.Item(row.resourceId(),row.locationId());
+    }
+    private List<NotificationV4CandidateInbox.Row> verified(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,
+        List<NotificationV4CandidateInbox.Row> rows,boolean unreadOnly) {
+        if(scope==null||rows.isEmpty())return List.of();
+        if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("V4_SOURCE_VERIFICATION_REQUIRES_NO_TRANSACTION");
+        var requested=rows.stream().map(NotificationV4PublicInbox::item).distinct().toList();
+        var allowed=source.verify("Bearer "+auth.getToken().getTokenValue(),scope,requested);
+        var result=new ArrayList<NotificationV4CandidateInbox.Row>();
+        for(var row:rows) {
+            if(!allowed.contains(item(row)))continue;
+            var current=candidates.findAsset(scope,row.id());
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+        }
+        return List.copyOf(result);
+    }
+    private List<NotificationV4CandidateInbox.Row> scan(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,
+        Long before,boolean unreadOnly,int needed) {
+        if(scope==null)return List.of();
+        var rows=candidates.assetCandidates(scope,before,MAX_SCAN,unreadOnly);
+        var valid=verified(auth,scope,rows,unreadOnly);
+        // Fail closed rather than return a partial exact count or read-all result.
+        if(rows.size()==MAX_SCAN&&valid.size()<needed&&!candidates.assetCandidates(scope,rows.getLast().id(),1,unreadOnly).isEmpty())
+            throw NotificationV4AssetBatchClient.unavailable();
+        return valid;
+    }
+    private static Map<String,Object> itemMap(NotificationV4CandidateInbox.Row row){
+        Map<String,Object> item=new LinkedHashMap<>();
+        item.put("id",Long.toString(row.id()));item.put("event_type",row.eventType());
+        item.put("resource_id",Long.toString(row.resourceId()));item.put("created_at",row.createdAt());item.put("read_at",row.readAt());
+        return item;
+    }
+    public NotificationService.Page list(JwtAuthenticationToken auth,long member,long org,Long complex,Long before,int size,boolean unreadOnly) {
+        session(auth,member);
+        var old=legacy.list(member,org,complex,before,size,unreadOnly);
+        var rows=scan(auth,scope(member,org,complex),before,unreadOnly,size+1);
+        var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));
+        all.sort(Comparator.comparingLong((Map<String,Object> r)->Long.parseLong((String)r.get("id"))).reversed());
+        boolean more=all.size()>size||old.nextCursor()!=null;
+        var result=List.copyOf(all.subList(0,Math.min(size,all.size())));
+        session(auth,member);
+        return new NotificationService.Page(result,more&&!result.isEmpty()?(String)result.getLast().get("id"):null);
+    }
+    public long count(JwtAuthenticationToken auth,long member,long org,Long complex) {
+        session(auth,member);
+        long count=legacy.unread(member,org,complex)+scan(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
+        session(auth,member);return count;
+    }
+    public void read(JwtAuthenticationToken auth,long member,long org,Long complex,long id) {
+        session(auth,member);
+        // The legacy visibility view cannot contain V4 rows. Only a legacy 404 falls through.
+        try{legacy.markRead(member,org,complex,id);return;}
+        catch(ResponseStatusException ex){if(ex.getStatusCode().value()!=404)throw ex;}
+        var s=scope(member,org,complex);
+        var row=s==null?null:candidates.findAsset(s,id);
+        if(row==null)throw missing();
+        var rows=verified(auth,s,List.of(row),false);
+        if(rows.isEmpty())throw missing();
+        session(auth,member);
+        candidates.markVerifiedAssets(s,rows,true);
+    }
+    public int readAll(JwtAuthenticationToken auth,long member,long org,Long complex) {
+        session(auth,member);
+        var s=scope(member,org,complex);
+        var rows=scan(auth,s,null,true,MAX_SCAN+1);
+        session(auth,member);
+        // Source calls have ended. One local transaction for both sets of rows.
+        return Objects.requireNonNull(tx.execute(status->{
+            session(auth,member);
+            if(!rows.isEmpty()) {
+                db.queryForList("SELECT id FROM organizations WHERE id=? FOR UPDATE",org);
+                if(complex!=null)db.queryForList("SELECT id FROM apartment_complexes WHERE id=? FOR UPDATE",complex);
+            }
+            int changed=legacy.markAllRead(member,org,complex);
+            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false));
+        }));
+    }
+}

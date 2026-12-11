@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {v4EventTitle,notificationResourceLabel,delegatedNotificationAccess,assetNotificationLink} from "./notificationV4Presentation.mjs";
+test("known event labels and BIGINT strings",()=>{
+  assert.equal(v4EventTitle("ASSET_REGISTERED"),"새로운 설비 등록");
+  assert.equal(notificationResourceLabel("AI_DOCUMENT_INDEXED","9007199254740993"),"문서 #9007199254740993");
+  assert.equal(v4EventTitle("toString"),null);
+  assert.equal(notificationResourceLabel("toString","9"),"업무 #9");
+});
+test("delegated access is exact and only asset/report grants are admitted",()=>{
+  const grant=(code,id)=>code==="ASSET_READ"&&id===4;
+  assert.equal(delegatedNotificationAccess(grant,4),true);
+  assert.equal(delegatedNotificationAccess(grant,5),false);
+  assert.equal(delegatedNotificationAccess((code,id)=>code==="REPORT_READ"&&id===null,null),true);
+  assert.equal(delegatedNotificationAccess(code=>code==="AI_DOCUMENT_READ",4),false);
+  assert.equal(delegatedNotificationAccess(undefined,4),false);
+});
+test("asset route is staff-only and does not guess unsupported routes",()=>{
+  assert.equal(assetNotificationLink("ASSET_REGISTERED","ADMIN"),"/asset");
+  assert.equal(assetNotificationLink("ASSET_REGISTERED","USER"),null);
+  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","ADMIN"),null);
+});
