@@ -2,17 +2,28 @@ import { Fragment } from "react";
 import { parseMessageLines } from "../util/messageFormat.js";
 
 function Inline({ text }) {
-  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, index) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-      <strong key={index}>{part.slice(2, -2)}</strong>
-    ) : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-      <code key={index} className="rounded bg-white px-1 break-all">
-        {part.slice(1, -1)}
-      </code>
-    ) : (
-      <Fragment key={index}>{part}</Fragment>
-    ),
-  );
+  // HTML을 삽입하지 않고 지원하는 인라인 문법만 React 요소로 렌더링한다.
+  const pattern = /(\x60[^\x60\n]+\x60|\*\*\*[^*\x60\n]+\*\*\*|\*\*[^*\x60\n]+\*\*|~~[^~\x60\n]+~~|(?<!\*)\*(?!\s|\*)[^*\x60\n]+(?<!\s)\*(?!\*)|(?<![\p{L}\p{N}_])_(?!\s|_)[^_\x60\n]+(?<!\s)_(?![\p{L}\p{N}_]))/gu;
+
+  return text.split(pattern).map((part, index) => {
+    if (index % 2 === 0) return <Fragment key={index}>{part}</Fragment>;
+    if (part.startsWith("\x60") && part.endsWith("\x60") && part.length > 2) {
+      return <code key={index} className="rounded bg-white px-1 break-all">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("***") && part.endsWith("***") && part.length > 6) {
+      return <strong key={index}><em>{part.slice(3, -3)}</em></strong>;
+    }
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("~~") && part.endsWith("~~") && part.length > 4) {
+      return <del key={index}>{part.slice(2, -2)}</del>;
+    }
+    if ((part.startsWith("*") && part.endsWith("*") || part.startsWith("_") && part.endsWith("_")) && part.length > 2) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    return <Fragment key={index}>{part}</Fragment>;
+  });
 }
 
 function MessageTable({ headers, rows, alignments }) {
@@ -87,19 +98,27 @@ export default function AssistantMessage({ content }) {
           );
         if (line.kind === "heading")
           return (
-            <p key={index} className="font-bold">
+            <div key={index} role="heading" aria-level={Math.min(6, line.level + 2)} className={line.level <= 2 ? "mt-3 font-bold text-base" : "mt-2 font-bold"}>
               <Inline text={line.text} />
-            </p>
+            </div>
           );
-        if (line.kind === "bullet")
+        if (line.kind === "bullet" || line.kind === "ordered")
           return (
-            <div key={index} className="flex gap-2">
-              <span aria-hidden="true">•</span>
+            <div key={index} className="flex gap-2" style={{ paddingInlineStart: `${line.depth * 0.75}rem` }}>
+              <span className="shrink-0">{line.kind === "ordered" ? line.marker : line.depth % 2 ? "◦" : "•"}</span>
               <span className="min-w-0">
                 <Inline text={line.text} />
               </span>
             </div>
           );
+        if (line.kind === "quote")
+          return (
+            <blockquote key={index} className="my-2 border-l-2 border-fixops-border pl-3 text-fixops-muted">
+              <Inline text={line.text} />
+            </blockquote>
+          );
+        if (line.kind === "divider")
+          return <hr key={index} className="my-3 border-0 border-t border-fixops-border" />;
 
         return (
           <div key={index}>

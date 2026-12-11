@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { listAssetCategories } from "./assetApi";
-import { flattenLocations, locationForest, locationPathMap } from "./locationRules";
+import { flattenLocations, locationForest, locationPathMap, LOCATION_LABELS } from "./locationRules";
 
 // 주민 신고에서 사용하는 집 내부 수리 유형을 거주시설 구역에 모은다.
 const USER_REPORT_CATEGORY_NAMES = new Set([
@@ -182,13 +182,12 @@ export default function AssetFormModal({
               <option value="">{categoriesLoading ? "카테고리 조회 중…" : "카테고리 선택"}</option>
               {kind === "BUILDING" ? (
                 <>
-                  <optgroup label="-- 아파트시설 --">
-                    {regularCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
-                  </optgroup>
-                  <optgroup label="-- 거주시설 --">
-                    {userReportCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
-                    {otherUserCategory && <option value={String(otherUserCategory.id)}>{otherUserCategory.name} ({otherUserCategory.code})</option>}
-                  </optgroup>
+                  {/* optgroup은 공통 SelectField를 브라우저 기본 선택창으로 전환하므로, 비활성 구분 행으로 그룹을 표시한다. */}
+                  <option value="__apartment_facilities" disabled>-- 아파트시설 --</option>
+                  {regularCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
+                  <option value="__residential_facilities" disabled>-- 거주시설 --</option>
+                  {userReportCategories.map(category => <option key={category.id} value={String(category.id)}>{category.name} ({category.code})</option>)}
+                  {otherUserCategory && <option value={String(otherUserCategory.id)}>{otherUserCategory.name} ({otherUserCategory.code})</option>}
                 </>
               ) : categories
                 .slice()
@@ -239,7 +238,10 @@ export default function AssetFormModal({
                   const id = String(location.id);
                   return <label key={id} className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-2 text-sm hover:bg-fixops-background">
                     <input type="checkbox" className="mt-0.5" checked={locationIds.includes(id)} disabled={busy} onChange={() => toggleLocation(id)} />
-                    <span className="min-w-0"><span className="block break-words">{locationPaths.get(id) || location.name}</span><span className="text-xs text-fixops-muted">코드 {location.code}</span></span>
+                    <span className="min-w-0">
+                      <span className="block break-words">{locationPaths.get(id) || location.name}</span>
+                      <span className="mt-0.5 block text-xs text-fixops-muted">{LOCATION_LABELS[location.locationType] || location.locationType} · {location.code}</span>
+                    </span>
                   </label>;
                 }) : <p className="px-2 py-4 text-center text-sm text-fixops-muted">검색 결과가 없습니다.</p>}
               </div>

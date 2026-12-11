@@ -85,7 +85,7 @@ public class BuildingUnitImportService {
                     boolean virtual=row.buildingName().isBlank();
                     String bc=virtual?BuildingRegisterClient.NO_DONG_CODE:BuildingRegisterClient.code(row.buildingName(),"동");
                     String uc=BuildingRegisterClient.code(row.unitName(),"호");
-                    String name=row.unitName().endsWith("호")?row.unitName():row.unitName()+"호";
+                    String name=BuildingRegisterClient.displayUnitName(row.unitName());
                     units.add(new BuildingRegisterClient.Unit(row.recordId(),bc,uc,virtual?BuildingRegisterClient.NO_DONG_NAME:row.buildingName(),name,"","",row.buildingLabel(),"",virtual));
                 }
             }
