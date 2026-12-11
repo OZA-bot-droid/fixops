@@ -13,12 +13,19 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Must participate in the authorized handler's transaction. */
+/** A receipt is committed in the same transaction as the inbox rows. */
 @Service
 class NotificationV4ReceiptService {
     enum Claim { NEW, DUPLICATE }
     private final JdbcTemplate db;
     NotificationV4ReceiptService(JdbcTemplate db){this.db=db;}
+
+    /** Read-only preflight: never reserves an event or treats a collision as a duplicate. */
+    boolean alreadyProcessed(NotificationEventV4Decoder.Event event){
+        if(TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Receipt preflight requires no transaction");
+        return verifyExisting(event,fingerprint(event),false);
+    }
 
     @Transactional(propagation=Propagation.MANDATORY)
     public Claim claim(NotificationEventV4Decoder.Event event){
@@ -30,20 +37,25 @@ class NotificationV4ReceiptService {
             VALUES (?,4,?,?) ON CONFLICT(event_id) DO NOTHING
             """,event.eventId(),event.type().source,digest);
         if(inserted==1)return Claim.NEW;
+        verifyExisting(event,digest,true);
+        return Claim.DUPLICATE;
+    }
+    private boolean verifyExisting(NotificationEventV4Decoder.Event event,byte[] digest,boolean required){
         var rows=db.query("""
             SELECT schema_version,source_service,payload_sha256
             FROM notification_event_receipts WHERE event_id=?
             """,(rs,i)->new Stored(rs.getObject("schema_version",Integer.class),rs.getString("source_service"),rs.getBytes("payload_sha256")),event.eventId());
+        if(rows.isEmpty()&&!required)return false;
         if(rows.size()!=1)throw new org.springframework.dao.TransientDataAccessResourceException("Receipt winner not visible");
         var existing=rows.getFirst();
         if(!Objects.equals(existing.version(),4)||!event.type().source.equals(existing.source())
             ||existing.digest()==null||!MessageDigest.isEqual(digest,existing.digest()))
             throw new IllegalArgumentException("NOTIFICATION_EVENT_ID_COLLISION");
-        return Claim.DUPLICATE;
+        return true;
     }
     private record Stored(Integer version,String source,byte[] digest){}
 
-    // Versioned length-prefixed semantic encoding, independent of JSON layout and broker headers.
+    // Keep the original versioned semantic fingerprint byte-for-byte compatible.
     static byte[] fingerprint(NotificationEventV4Decoder.Event e){
         try{
             var bytes=new ByteArrayOutputStream();
