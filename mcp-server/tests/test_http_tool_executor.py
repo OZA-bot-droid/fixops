@@ -48,6 +48,7 @@ async def test_execute_http_tool_success():
         (403, "ORG_ACCESS_DENIED", False),
         (404, "RESOURCE_NOT_FOUND", False),
         (503, "DEPENDENCY_UNAVAILABLE", True),
+         (504, "DEPENDENCY_TIMEOUT", True),
     ],
 )
 @pytest.mark.asyncio
@@ -80,12 +81,22 @@ async def test_execute_http_tool_status_error(
     assert result.error.retryable is retryable
 
 
+
 @pytest.mark.parametrize(
-    "error_type",
-    [httpx.ConnectError, httpx.ReadTimeout],
+    "error_type, expected_code",
+    [
+        (httpx.ConnectError, "DEPENDENCY_UNAVAILABLE"),
+        (httpx.ReadTimeout, "DEPENDENCY_TIMEOUT"),
+        (httpx.ConnectTimeout, "DEPENDENCY_TIMEOUT"),
+        (httpx.WriteTimeout, "DEPENDENCY_TIMEOUT"),
+        (httpx.PoolTimeout, "DEPENDENCY_TIMEOUT"),
+    ],
 )
 @pytest.mark.asyncio
-async def test_execute_http_tool_network_error(error_type):
+async def test_execute_http_tool_network_error(
+    error_type,
+    expected_code,
+):
     def handler(request: httpx.Request) -> httpx.Response:
         raise error_type(
             "Network failure",
@@ -106,9 +117,8 @@ async def test_execute_http_tool_network_error(error_type):
         )
 
     assert result.ok is False
-    assert result.error.code == "DEPENDENCY_UNAVAILABLE"
+    assert result.error.code == expected_code
     assert result.error.retryable is True
-
 
 @pytest.mark.asyncio
 async def test_execute_http_tool_unsupported_conflict():
