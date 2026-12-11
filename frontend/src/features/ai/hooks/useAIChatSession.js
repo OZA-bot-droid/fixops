@@ -1,0 +1,571 @@
+import { useEffect, useRef, useState } from "react";
+import { useToast } from "../../../components/ui/ToastProvider";
+import { useOrganization } from "../../member/OrganizationProvider.jsx";
+import { aiCapabilities } from "../aiPermissionPolicy.mjs";
+import {
+  startConversationStream,
+  fetchConversations,
+  fetchConversationDetail,
+  sendConversationMessageStream,
+  deleteConversation,
+  renameConversation,
+} from "../api/conversationApi.js";
+import { getAIErrorMessage } from "../util/errors.js";
+
+// 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
+export default function useAIChatSession() {
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+  useEffect(() => {
+    toastMounted.current = true;
+    return () => {
+      toastMounted.current = false;
+    };
+  }, []);
+  const {
+    activeOrganizationId, // Header에서 선택한 조직 ID
+    activeComplexId, // 선택한 단지 ID. 없으면 null
+    activeOrganizationKind, // FACTORY 또는 BUILDING
+    activeRole, // 현재 조직에서의 사용자 역할
+    hasAdminPermission,
+    adminPermissionsLoading,
+    adminPermissionsError,
+  } = useOrganization();
+
+  const organizationId = activeOrganizationId;
+  const complexId = activeComplexId;
+  const capabilities = aiCapabilities({
+    activeRole,
+    activeOrganizationId,
+    activeOrganizationKind,
+    activeComplexId,
+    hasAdminPermission,
+    adminPermissionsLoading,
+    adminPermissionsError,
+  });
+
+  const [conversations, setConversations] = useState([]);
+  const [conversationQuery, setConversationQuery] = useState("");
+  const [activeId, setActiveId] = useState(null);
+  const [historyMessages, setMessages] = useState([]);
+  const [requests, setRequests] = useState({});
+  const requestsRef = useRef({});
+  const activeKey = String(activeId ?? "draft");
+  const currentRequest = requests[activeKey];
+  const messages = currentRequest?.messages ?? historyMessages;
+
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [managingConversation, setManagingConversation] = useState(false); // 생성 및 삭제 중 화면 버튼 상태에 반영
+  const streamContent = currentRequest?.streamContent ?? "";
+  const statusText =
+    currentRequest?.statusText ?? "AI가 응답을 생성하고 있습니다...";
+  const activeSending = currentRequest?.sending === true;
+
+  const streamControllerRef = useRef(null);
+  const sendingRef = useRef(false); // 중복 요청 방지
+  const managingRef = useRef(false); // 새 대화 생성 및 삭제의 중복 실행을 즉시 차단
+  const skipInitialLoadRef = useRef(null); // 첫 메시지 전송으로 방금 생성된 대화방은 기존 메시지 조회를 생략해 임시 메시지가 사라지지 않도록 한다.
+  const activeIdRef = useRef(null);
+
+  const activeConversation = conversations.find(
+    (conversation) => conversation.id === activeId,
+  );
+
+  function updateRequest(key, update) {
+    const next = {
+      ...requestsRef.current,
+      [key]: update(requestsRef.current[key]),
+    };
+    requestsRef.current = next;
+    setRequests(next);
+  }
+  function clearRequest(key) {
+    const next = { ...requestsRef.current };
+    delete next[key];
+    requestsRef.current = next;
+    setRequests(next);
+  }
+
+  function selectConversation(id) {
+    if (activeIdRef.current !== id) {
+      setMessages([]);
+    }
+
+    activeIdRef.current = id;
+    setActiveId(id);
+  }
+
+  useEffect(
+    () => () => {
+      streamControllerRef.current?.abort(new Error("CHAT_SCOPE_CHANGED"));
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadHistory() {
+      setLoadingHistory(true);
+      setConversations([]);
+      selectConversation(null);
+      setMessages([]);
+
+      try {
+        const data = await fetchConversations({
+          organizationId: Number(organizationId),
+          complexId,
+        });
+
+        if (cancelled) return;
+
+        setConversations(data);
+      } catch (err) {
+        if (!cancelled) {
+          setError(getAIErrorMessage(err));
+        }
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    }
+
+    if (Number(organizationId) > 0) {
+      loadHistory();
+    } else {
+      setConversations([]);
+      selectConversation(null);
+      setMessages([]);
+      setLoadingHistory(false);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [organizationId, complexId]);
+
+  useEffect(() => {
+    if (!activeId) {
+      setMessages([]);
+      setLoadingMessages(false);
+      return;
+    }
+
+    const key = String(activeId);
+    if (
+      requestsRef.current[key]?.sending ||
+      requestsRef.current[key]?.messages.some((item) => item.failed)
+    ) {
+      setLoadingMessages(false);
+      return;
+    }
+    // 첫 메시지를 보내기 위해 방금 생성한 대화방이면
+    // 서버 조회로 임시 사용자 메시지를 덮어쓰지 않는다.
+    if (skipInitialLoadRef.current === activeId) {
+      skipInitialLoadRef.current = null;
+      setLoadingMessages(false);
+      return;
+    }
+
+    // API 요청 취소 및 오래된 응답 방지
+    // 오래된 응답이 React 상태를 변경하는 것을 방지하는 데 도움
+    const controller = new AbortController();
+    async function loadMessages() {
+      setLoadingMessages(true);
+      setMessages([]);
+
+      try {
+        const detail = await fetchConversationDetail({
+          organizationId: Number(organizationId),
+          conversationId: activeId,
+          signal: controller.signal,
+        });
+
+        if (!controller.signal.aborted && activeIdRef.current === activeId) {
+          setMessages(detail.messages ?? []);
+          clearRequest(key);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted && activeIdRef.current === activeId) {
+          setError(getAIErrorMessage(err));
+        }
+      } finally {
+        if (!controller.signal.aborted && activeIdRef.current === activeId) {
+          setLoadingMessages(false);
+        }
+      }
+    }
+
+    loadMessages();
+    return () => controller.abort();
+  }, [activeId, organizationId]);
+
+  function startNewChat() {
+    if (loadingHistory || managingConversation || managingRef.current) return false;
+
+    const orgId = organizationId == null ? null : Number(organizationId);
+
+    if (!Number.isSafeInteger(orgId) || orgId <= 0) {
+      setError("유효한 조직 ID가 필요합니다.");
+      return false;
+    }
+
+    // 아직 DB에 저장된 대화방을 생성하지 않는다.
+    // activeId === null 은 신규 대화 작성 상태를 뜻한다.
+    if (!sendingRef.current) clearRequest("draft");
+    setConversationQuery("");
+    selectConversation(null);
+    setMessages([]);
+    setMessage("");
+    setError("");
+
+    return true;
+  }
+
+  // 삭제 기능과 동일한 상태 잠금 구조를 사용
+  async function handleRenameConversation(conversation, title) {
+    if (managingRef.current || loadingHistory) {
+      throw new Error("다른 작업이 진행 중입니다.");
+    }
+
+    const trimmedTitle = title.trim();
+
+    if (!trimmedTitle || trimmedTitle.length > 200) {
+      throw new Error("대화 이름은 1~200자로 입력해 주세요.");
+    }
+
+    if (trimmedTitle === conversation.title) return;
+
+    managingRef.current = true;
+    setManagingConversation(true);
+
+    try {
+      const updated = await renameConversation({
+        organizationId: Number(organizationId),
+        conversationId: conversation.id,
+        title: trimmedTitle,
+      });
+
+      setConversations((previous) =>
+        previous
+          .map((item) => (item.id === updated.id ? updated : item))
+          .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at)),
+      );
+      if (toastMounted.current)
+        notify("대화 이름을 수정했습니다.", { tone: "success" });
+    } finally {
+      managingRef.current = false;
+      setManagingConversation(false);
+    }
+  }
+
+  async function handleDeleteConversation(conversationId) {
+    if (
+      loadingHistory ||
+      managingRef.current ||
+      requestsRef.current[String(conversationId)]?.sending
+    ) {
+      throw new Error("응답 생성 또는 대화 관리 작업이 진행 중입니다.");
+    }
+
+    managingRef.current = true;
+    setManagingConversation(true);
+
+    try {
+      await deleteConversation({
+        organizationId: Number(organizationId),
+        conversationId,
+      });
+
+      setConversations((previous) =>
+        previous.filter((conversation) => conversation.id !== conversationId),
+      );
+      clearRequest(String(conversationId));
+      if (toastMounted.current)
+        notify("대화를 삭제했습니다.", { tone: "success" });
+
+      if (activeIdRef.current === conversationId) {
+        selectConversation(null);
+        setMessages([]);
+      }
+    } finally {
+      managingRef.current = false;
+      setManagingConversation(false);
+    }
+  }
+
+  function handleSuggestedQuestion(question) {
+    if (
+      !capabilities.chat ||
+      loadingHistory ||
+      loadingMessages ||
+      sendingRef.current ||
+      managingRef.current
+    )
+      return false;
+
+    // 추천 질문은 입력창에만 채우고 실제 전송은 사용자가 결정한다.
+    setMessage(question);
+    return true;
+  }
+
+  async function sendMessage(content, failedMessageId = null) {
+    const text = content.trim();
+
+    if (
+      !text ||
+      sendingRef.current ||
+      managingRef.current ||
+      sending ||
+      managingConversation ||
+      loadingHistory ||
+      loadingMessages
+    )
+      return;
+
+    const orgId = Number(organizationId);
+
+    if (!Number.isSafeInteger(orgId) || orgId <= 0) {
+      setError("유효한 조직 ID가 필요합니다.");
+      return;
+    }
+
+    // 기존 대화방을 선택한 상태인데
+    // 대화 목록에서 찾을 수 없는 경우 전송하지 않는다.
+    if (activeId && !activeConversation) {
+      setError("대화방을 확인할 수 없습니다.");
+      return;
+    }
+
+    // 신규 대화일 때만 단지 범위를 검사한다.
+    let selectedComplexId = null;
+
+    if (!activeId) {
+      selectedComplexId = complexId == null ? null : Number(complexId);
+
+      if (
+        selectedComplexId !== null &&
+        (!Number.isSafeInteger(selectedComplexId) || selectedComplexId <= 0)
+      ) {
+        setError("유효한 단지 ID가 필요합니다.");
+        return;
+      }
+
+      if (activeOrganizationKind === "BUILDING" && selectedComplexId === null) {
+        setError("단지를 먼저 선택해 주세요.");
+        return;
+      }
+    }
+
+    // 서버 응답 전 사용자 메시지를 화면에 표시
+    const temporaryId = `pending-${crypto.randomUUID()}`;
+
+    // 서버가 응답하기 전에 화면에 먼저 표시할 메시지
+    const pendingMessage = {
+      id: temporaryId,
+      role: "user",
+      content: text,
+      sources: [],
+      pending: true,
+    };
+
+    const key = activeKey;
+    const failedItem = messages.find((item) => item.id === failedMessageId);
+    const requestKey = failedItem?.requestKey ?? crypto.randomUUID();
+    const streamController = new AbortController();
+    streamControllerRef.current = streamController;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+
+    if (failedMessageId === null) setMessage("");
+    updateRequest(key, () => ({
+      messages:
+        failedMessageId === null
+          ? [...messages, pendingMessage]
+          : messages.map((item) =>
+              item.id === failedMessageId ? pendingMessage : item,
+            ),
+      sending: true,
+      streamContent: "",
+      error: "",
+    }));
+
+    let conversationId = activeId;
+    const updateMessages = (update) =>
+      updateRequest(key, (previous) => ({
+        ...previous,
+        messages: update(previous.messages),
+      }));
+    const onDelta = (chunk) =>
+      updateRequest(key, (previous) => ({
+        ...previous,
+        streamContent: previous.streamContent + chunk,
+      }));
+
+    const onStatus = ({ stage, tool }) => {
+      const labels = {
+        search_parts: "부품을 검색하고 있습니다...",
+        get_part_stock: "재고 수량을 확인하고 있습니다...",
+        get_low_stock_parts: "부족한 재고를 확인하고 있습니다...",
+        search_assets: "설비를 검색하고 있습니다...",
+        get_asset_info: "설비 상세 정보를 확인하고 있습니다...",
+        search_facility_manuals: "관련 문서를 검색하고 있습니다...",
+        list_facility_documents: "등록된 문서를 확인하고 있습니다...",
+        get_available_slots: "방문 가능 시간 후보를 확인하고 있습니다...",
+      };
+      const statusText =
+        stage === "tool_running"
+          ? (labels[tool] ?? "업무 정보를 확인하고 있습니다...")
+          : stage === "generating_answer"
+            ? "조회 결과를 바탕으로 답변을 생성하고 있습니다..."
+            : "AI가 응답을 생성하고 있습니다...";
+      updateRequest(key, (previous) => ({ ...previous, statusText }));
+    };
+
+    try {
+      // 1. 신규 대화일 때만 채팅방 생성
+      if (!conversationId) {
+        const started = await startConversationStream({
+          onDelta,
+          onStatus,
+          signal: streamController.signal,
+          organizationId: orgId,
+          complexId: selectedComplexId,
+          message: text,
+          requestKey,
+        });
+
+        const created = started.conversation;
+        conversationId = created.id;
+
+        // 새 activeId에 대한 최초 조회가 이미 받은 메시지를 덮어쓰지 않도록 처리
+        if (activeIdRef.current === null)
+          skipInitialLoadRef.current = conversationId;
+
+        // 동일 멱등성 키의 완료 응답이 다시 온 경우도 대비
+        setConversations((previous) => [
+          created,
+          ...previous.filter((item) => item.id !== conversationId),
+        ]);
+
+        updateRequest(String(conversationId), () => ({
+          messages: [started.user_message, started.assistant_message],
+          sending: false,
+          streamContent: "",
+          error: "",
+        }));
+        if (activeIdRef.current === null) selectConversation(conversationId);
+        clearRequest(key);
+
+        // 신규 대화 처리를 완료했으므로
+        // 아래 기존 메시지 전송 로직은 실행하지 않음
+        return;
+      }
+
+      // 2. 기존 또는 새로 생성된 채팅방에 전송
+      const result = await sendConversationMessageStream({
+        onDelta,
+        onStatus,
+        signal: streamController.signal,
+        organizationId: orgId,
+        conversationId,
+        message: text,
+        requestKey,
+      });
+
+      // 3. 임시 메시지를 실제 서버 메시지로 교체
+      updateMessages((previous) => {
+        // 임시 메시지 제거
+        const withoutPending = previous.filter(
+          (item) => item.id !== temporaryId,
+        );
+
+        // 서버 메시지 ID를 기준으로 중복 제거
+        const knownIds = new Set(withoutPending.map((item) => item.id));
+
+        const newMessages = [
+          result.user_message,
+          result.assistant_message,
+        ].filter((item) => !knownIds.has(item.id));
+
+        return [...withoutPending, ...newMessages].sort(
+          (a, b) =>
+            (a.sequence_number ?? Infinity) - (b.sequence_number ?? Infinity),
+        );
+      });
+
+      // 4. 기존 서버의 자동 제목 정책과 목록 순서 유지
+      // 사용자 지정 제목 기능 구현 시 자동 변경 제거 예정
+      setConversations((previous) => {
+        const updated = previous.map((conversation) => {
+          if (conversation.id !== conversationId) {
+            return conversation;
+          }
+
+          return {
+            ...conversation,
+            title:
+              conversation.title === "새 대화"
+                ? text.slice(0, 200)
+                : conversation.title,
+            updated_at: new Date().toISOString(),
+          };
+        });
+
+        return updated.sort(
+          (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
+        );
+      });
+    } catch (requestError) {
+      if (streamController.signal.aborted) return;
+      // SSE 연결 실패만으로 DB 저장 여부를 판단하지 않는다.
+      // 재시도할 때 동일한 Idempotency Key를 사용한다.
+      updateMessages((previous) =>
+        previous.map((item) =>
+          item.id === temporaryId
+            ? {
+                ...item,
+                pending: false,
+                failed: true,
+                requestKey,
+              }
+            : item,
+        ),
+      );
+
+      updateRequest(key, (previous) => ({
+        ...previous,
+        error: getAIErrorMessage(requestError),
+      }));
+    } finally {
+      if (streamControllerRef.current === streamController)
+        streamControllerRef.current = null;
+      if (streamController.signal.aborted) {
+        sendingRef.current = false;
+      } else {
+        sendingRef.current = false;
+        setSending(false);
+        if (requestsRef.current[key])
+          updateRequest(key, (previous) => ({
+            ...previous,
+            sending: false,
+            streamContent: "",
+          }));
+      }
+    }
+  }
+
+  return {
+    organizationId, complexId, activeOrganizationKind, activeRole, capabilities,
+    conversations, conversationQuery, setConversationQuery,
+    activeId, messages, requests, currentRequest,
+    loadingHistory, loadingMessages, message, setMessage, sending,
+    error, setError, managingConversation, streamContent, statusText, activeSending,
+    selectConversation, startNewChat, handleRenameConversation,
+    handleDeleteConversation, handleSuggestedQuestion, sendMessage,
+  };
+}

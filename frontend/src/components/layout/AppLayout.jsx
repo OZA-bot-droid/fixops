@@ -5,7 +5,7 @@ import { canAccessInventory } from "../../features/inventory/inventoryPermission
 import NotificationBell from "./NotificationBell";
 import { canShowNotifications, toastProviderScope } from "../../api/notificationPolicy.mjs";
 import { ToastProvider } from "../ui/ToastProvider";
-import { canSeeNavigation, isHousehold } from "../../features/member/onboardingPolicy";
+import { canSeeNavigation, isHousehold, canUseOrganizationFeature } from "../../features/member/onboardingPolicy";
 import {
   OnboardingAccessProvider,
   useOnboardingAccess,
@@ -17,6 +17,7 @@ import { useOrganization } from "../../features/member/OrganizationProvider";
 import ComplexSelector from "./ComplexSelector";
 import { ContextIcon } from "./ContextSelector";
 import Sidebar from "./Sidebar";
+import AIChatDrawer from "../../features/ai/AIChatDrawer.jsx";
 import { nav } from "./sidebarNavigation";
 
 const roleLabels = {
@@ -67,7 +68,12 @@ function LayoutContent() {
     activeOrganizationKind,
     activeOrganizationName,
     memberships,
-    complexes, adminKind, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
+    complexes,
+    complexesError,
+    adminKind,
+    hasAdminPermission,
+    adminPermissionsLoading,
+    adminPermissionsError,
   } = useOrganization();
   const breadcrumbOrganization = user?.platformAdmin === true ? "FixOps" : memberships?.length > 1 ? "조직 소속 확인 필요" : activeOrganizationName?.trim() || "FixOps";
   const notificationProps = {user,organizationId:activeOrganizationId,membershipId:activeMembershipId,role:activeRole,kind:activeOrganizationKind,complexId:activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError};
@@ -83,6 +89,12 @@ function LayoutContent() {
       applications,
     ),
   );
+  const aiScope = { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId, hasAdminPermission, adminPermissionsLoading, adminPermissionsError };
+  // AI 경로와 동일한 계정·조직·단지·업무 권한을 확인한다.
+  const aiAllowed = canUseOrganizationFeature(user, aiScope, { roles: ["ADMIN", "TECHNICIAN"] }) &&
+    canAccessAI(aiScope) && !(activeOrganizationKind === "BUILDING" && complexesError);
+  const aiFullPage = /^\/ai\/*$/i.test(loc.pathname);
+
   return (
     <ToastProvider key={toastScope}>
     <div className="min-h-screen bg-fixops-background text-fixops-text">
@@ -141,6 +153,12 @@ function LayoutContent() {
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
           <Outlet />
+          {aiAllowed && (
+            <AIChatDrawer
+              key={JSON.stringify([user?.id, activeMembershipId, activeOrganizationId, activeComplexId, activeOrganizationKind, activeRole])}
+              fullPage={aiFullPage}
+            />
+          )}
         </main>
       </div>
     </div>

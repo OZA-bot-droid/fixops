@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Alert,
   Button,
@@ -89,7 +90,7 @@ export default function AIActionModal({
     }
   }
 
-  return (
+  return createPortal(
     <Modal
       open
       title={
@@ -169,6 +170,7 @@ export default function AIActionModal({
           </Button>
         </div>
       </form>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }
