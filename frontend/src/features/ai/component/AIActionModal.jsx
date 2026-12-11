@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  Alert,
-  Button,
-  Field,
-  Modal,
-} from "../../../components/ui/index.jsx";
-import {
-  getAIErrorMessage,
-  getDocumentErrorMessage,
-} from "../util/errors.js";
+import { Alert, Button, Field, Modal } from "../../../components/ui/index.jsx";
+import { getAIErrorMessage, getDocumentErrorMessage } from "../util/errors.js";
 
 export default function AIActionModal({
   action,
@@ -35,15 +27,7 @@ export default function AIActionModal({
   useEffect(() => {
     if (!isDelete) return;
 
-    const previousFocus = document.activeElement;
-
     cancelButtonRef.current?.focus();
-
-    return () => {
-      if (previousFocus?.isConnected) {
-        previousFocus.focus();
-      }
-    };
   }, [isDelete]);
 
   function close() {
@@ -57,10 +41,7 @@ export default function AIActionModal({
 
     if (pendingRef.current) return;
 
-    if (
-      !isDelete &&
-      (!trimmedTitle || trimmedTitle.length > 200)
-    ) {
+    if (!isDelete && (!trimmedTitle || trimmedTitle.length > 200)) {
       setError("대화 이름은 1~200자로 입력해 주세요.");
       return;
     }
@@ -70,19 +51,14 @@ export default function AIActionModal({
     setError("");
 
     try {
-      await onConfirm(
-        isDelete ? undefined : trimmedTitle
-      );
+      await onConfirm(isDelete ? undefined : trimmedTitle);
 
       onClose();
     } catch (err) {
       setError(
         isDocument
-          ? getDocumentErrorMessage(
-              err,
-              "문서 삭제에 실패했습니다."
-            )
-          : getAIErrorMessage(err)
+          ? getDocumentErrorMessage(err, "문서 삭제에 실패했습니다.")
+          : getAIErrorMessage(err),
       );
     } finally {
       pendingRef.current = false;
@@ -93,11 +69,7 @@ export default function AIActionModal({
   return createPortal(
     <Modal
       open
-      title={
-        isDelete
-          ? `${targetLabel} 삭제`
-          : "대화 이름 수정"
-      }
+      title={isDelete ? `${targetLabel} 삭제` : "대화 이름 수정"}
       description={
         isDelete
           ? isDocument
@@ -107,10 +79,7 @@ export default function AIActionModal({
       }
       onClose={close}
     >
-      <form
-        onSubmit={handleSubmit}
-        className="grid gap-5"
-      >
+      <form onSubmit={handleSubmit} className="grid gap-5">
         {isDelete ? (
           <div className="rounded-lg bg-fixops-background p-4">
             <p className="text-sm text-fixops-text">
@@ -127,9 +96,7 @@ export default function AIActionModal({
           <Field
             label="대화 이름"
             value={title}
-            onChange={(event) =>
-              setTitle(event.target.value)
-            }
+            onChange={(event) => setTitle(event.target.value)}
             maxLength={200}
             required
             disabled={busy}
@@ -137,9 +104,7 @@ export default function AIActionModal({
           />
         )}
 
-        {error && (
-          <Alert tone="error">{error}</Alert>
-        )}
+        {error && <Alert tone="error">{error}</Alert>}
 
         <div className="flex justify-end gap-2">
           <Button
@@ -157,16 +122,10 @@ export default function AIActionModal({
             type="submit"
             disabled={
               busy ||
-              (!isDelete &&
-                (!trimmedTitle ||
-                  trimmedTitle === targetName))
+              (!isDelete && (!trimmedTitle || trimmedTitle === targetName))
             }
           >
-            {busy
-              ? "처리 중..."
-              : isDelete
-                ? "삭제"
-                : "저장"}
+            {busy ? "처리 중..." : isDelete ? "삭제" : "저장"}
           </Button>
         </div>
       </form>
