@@ -369,10 +369,9 @@ export default function useAIChatSession(enabled) {
       }
     }
 
-    // 서버 응답 전 사용자 메시지를 화면에 표시
     const temporaryId = `pending-${crypto.randomUUID()}`;
 
-    // 서버가 응답하기 전에 화면에 먼저 표시할 메시지
+    // 서버 응답 전 사용자 메시지를 화면에 표시
     const pendingMessage = {
       id: temporaryId,
       role: "user",

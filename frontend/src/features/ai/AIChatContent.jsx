@@ -87,6 +87,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
   const messagesRef = useRef(null);
   const textareaRef = useRef(null);
   useEffect(() => {
+    if (!visible) return;
+
     const textarea = textareaRef.current;
     if (!textarea) return;
 
@@ -189,6 +191,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
   }, [visible, compact]);
 
   useEffect(() => {
+    if (!visible) return;
+
     const element = conversationListRef.current;
     if (!element) return;
 
@@ -224,6 +228,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
   // 새 메시지가 추가되었을 때 사용자가 하단에 있었던
   // 경우에만 자동으로 아래로 이동한다.
   useEffect(() => {
+    if (!visible) return;
+
     if (stickToBottomRef.current) {
       scrollMessagesToBottom("instant");
     } else {
@@ -232,10 +238,10 @@ export default function AIChatContent({ compact = false, visible = true }) {
   }, [messages.length, sending, activeId, visible, compact]);
 
   useEffect(() => {
-    if (activeSending && stickToBottomRef.current) {
+    if (visible && activeSending && stickToBottomRef.current) {
       scrollMessagesToBottom("instant");
     }
-  }, [streamContent, activeSending]);
+  }, [streamContent, activeSending, visible]);
 
   function updateMessagesScroll() {
     const element = messagesRef.current;
