@@ -75,6 +75,11 @@ public class BuildingRegisterClient {
         if(result.endsWith(suffix)) result=result.substring(0,result.length()-suffix.length()).trim();
         return result;
     }
+    static String displayUnitName(String value){
+        String name=value==null?"":value.trim();
+        // 공식 호명이 층수만 나타내면 '호'를 덧붙이지 않는다.
+        return name.endsWith("호")||name.endsWith("층")?name:name+"호";
+    }
     static String val(JsonNode row,String name){var n=row.path(name);return n.isNull()||n.isMissingNode()?"":n.asText("").trim();}
     static Optional<Unit> residential(JsonNode row){
         // ExposInfo does not supply official usage fields. Classification is a candidate only.
@@ -85,13 +90,14 @@ public class BuildingRegisterClient {
         String storedBuildingName=virtualBuilding?NO_DONG_NAME:building;
         if(id.isBlank()||id.length()>100||bc.isBlank()||uc.isBlank()||bc.length()>40||uc.length()>40)
             return Optional.empty();
-        return Optional.of(new Unit(id,bc,uc,storedBuildingName,unit.endsWith("호")?unit:unit+"호",val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo"),virtualBuilding));
+        return Optional.of(new Unit(id,bc,uc,storedBuildingName,displayUnitName(unit),val(row,"platPlc"),val(row,"newPlatPlc"),val(row,"bldNm"),val(row,"flrNo"),virtualBuilding));
     }
     public Preview preview(Parcel parcel){
         if(key.isBlank()||!slots.tryAcquire())throw unavailable();
         long deadline=System.nanoTime()+Duration.ofSeconds(35).toNanos();
         try{
             var units=new LinkedHashMap<String,Unit>();
+            var duplicateUnitKeys=new HashSet<String>();
             var ids=new HashSet<String>();
             int total=-1, nonResidential=0, review=0;
             var excludedUnits=new ArrayList<ExcludedUnit>();
@@ -121,7 +127,20 @@ public class BuildingRegisterClient {
                     }
                     Unit u=unit.get();
                     String k=u.buildingNo()+"\u0000"+u.unitNo();
-                    if(units.putIfAbsent(k,u)!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+                    if(duplicateUnitKeys.contains(k)){
+                        // 동·호가 같은 공식 자료는 자동 등록하지 않고, 관리자가 검토하도록 모두 보낸다.
+                        excludedUnits.add(duplicateReview(u));
+                        review++;
+                        continue;
+                    }
+                    Unit previous=units.putIfAbsent(k,u);
+                    if(previous!=null){
+                        units.remove(k);
+                        duplicateUnitKeys.add(k);
+                        excludedUnits.add(duplicateReview(previous));
+                        excludedUnits.add(duplicateReview(u));
+                        review+=2;
+                    }
                 }
                 if((long)page*SIZE>=total)return new Preview(List.copyOf(units.values()),nonResidential+review,total,nonResidential,review,List.copyOf(excludedUnits));
             }
@@ -149,6 +168,10 @@ public class BuildingRegisterClient {
             return root.path("body");
         }catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
         finally{if(!pending.isDone())pending.cancel(true);}
+    }
+    private static ExcludedUnit duplicateReview(Unit unit){
+        return new ExcludedUnit(unit.recordId(),unit.buildingLabel(),unit.virtualBuilding()?"":unit.buildingName(),unit.unitName(),
+            UnitClassification.REVIEW_REQUIRED,"중복 동·호 후보: 같은 동·호의 공식 자료가 여러 건입니다. 한 건을 주거 세대로 등록하면 나머지는 자동 제외됩니다.");
     }
     static class BoundedBody implements HttpResponse.BodySubscriber<byte[]>{
         private final CompletableFuture<byte[]> result=new CompletableFuture<>();

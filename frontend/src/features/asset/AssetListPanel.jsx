@@ -69,8 +69,8 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
     {locationsError && writable && <div className="mb-4"><Alert tone="error">위치 정보를 조회하지 못해 설비를 등록할 수 없습니다. {locationsError}</Alert></div>}
     {!locationsLoading && !locationsError && !hasActiveLocation && writable && <div className="mb-4"><Alert>설비 등록 전에 활성 위치를 먼저 등록해 주세요.</Alert></div>}
     <Card className="grid content-start gap-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() || statusFilter !== "ALL" ? `조건 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
-        <div className="flex gap-2"><Button variant="secondary" disabled={loading} onClick={() => { setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setForm({ asset: null }); }}>설비 등록</Button>}</div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() || statusFilter !== "ALL" ? `조건 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
+        <div className={`flex gap-2 ${writable?"flex-row-reverse":"flex-row"} sm:flex-row`}><Button variant="secondary" disabled={loading} onClick={() => { setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button className="flex-1 sm:flex-none" disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setForm({ asset: null }); }}>설비 등록</Button>}</div>
       </div>
       {assets.length > 0 && <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <form className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); setKeyword(keywordDraft); setPage(0); }}>
