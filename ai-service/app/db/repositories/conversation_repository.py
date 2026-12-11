@@ -255,12 +255,7 @@ def save_message_pair(
         cursor.execute(
             """
             UPDATE ai_conversations
-            SET updated_at = NOW(),
-                title = CASE
-                    WHEN title = '새 대화'
-                    THEN LEFT(%s, 200)
-                    ELSE title
-                END
+            SET updated_at = NOW()
             WHERE id = %s
             """,
             (message, conversation_id),
