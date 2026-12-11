@@ -24,7 +24,7 @@ const questions = [
   },
 ];
 
-export default function SuggestedQuestions({ onSelect }) {
+export default function SuggestedQuestions({ onSelect, compact = false }) {
   return (
     <div className="mx-auto my-auto w-full max-w-2xl py-4 sm:py-6">
       <div className="mb-5 text-center">
@@ -37,7 +37,7 @@ export default function SuggestedQuestions({ onSelect }) {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+      <div className={`grid grid-cols-1 gap-2 ${compact ? "" : "sm:grid-cols-2 sm:gap-3"}`}>
         {questions.map(({ title, icon, prompt }) => (
           <button
             key={title}
