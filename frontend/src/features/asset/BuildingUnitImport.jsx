@@ -6,6 +6,7 @@ import { VIRTUAL_NO_DONG_CODE, VIRTUAL_NO_DONG_LABEL } from "./locationRules";
 
 const order=(a,b)=>String(a).localeCompare(String(b),"ko",{numeric:true})||String(a).localeCompare(String(b),"ko");
 const buildingLabel=unit=>unit.virtualBuilding?VIRTUAL_NO_DONG_LABEL:(unit.buildingName||unit.buildingNo);
+const emptyParcel={sigunguCd:"",bjdongCd:"",platGbCd:"0",bun:"",ji:"0"};
 const matchesSearch=(value,query)=>query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(term=>String(value??"").toLowerCase().includes(term));
 const duplicateReviewKey=item=>item?.reason?.startsWith("중복 동·호 후보:")
   ? [item.buildingLabel,item.buildingName,item.unitName].join("\u0000")
@@ -16,6 +17,7 @@ function lookupErrorMessage(error){
   return explainError(error);
 }
 export default function BuildingUnitImport({organizationId,complexId,complex,roots,onImported,locationsLoading,locationsError,hasLocations}){
+  const [parcel,setParcel]=useState(emptyParcel);
   const [root,setRoot]=useState("");
   const [preview,setPreview]=useState(null);
   const [selected,setSelected]=useState([]);
@@ -91,6 +93,10 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   },[]);
   function start(name){if(inFlight.current)return false;inFlight.current=true;setOperation(name);return true;}
   function finish(){inFlight.current=false;setOperation("");}
+  function changeParcel(key,value){
+    setParcel(current=>({...current,[key]:value}));
+    setPreview(null);setSelected([]);setReviewChoices({});setTab("auto");setConfirmed(false);setLookedUp(null);setNotice("");setError("");
+  }
   function toggleGroup(group,checked){
     const ids=new Set(group.units.map(x=>x.recordId));
     setSelected(old=>checked?[...new Set([...old,...ids])]:old.filter(id=>!ids.has(id)));
@@ -119,15 +125,23 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     });
     setConfirmed(false);
   }
-  async function lookup(){
+  async function autoFill(){
+    if(!start("hint"))return;
+    setError("");setNotice("");setPreview(null);setSelected([]);setReviewChoices({});setTab("auto");setConfirmed(false);setLookedUp(null);
+    try{
+      const hint=await getBuildingRegisterHint(organizationId,complexId);
+      if(!hint?.available||!hint.parcel){setNotice("공식 지번을 자동 확인할 수 없습니다. 직접 입력해 주세요.");return;}
+      const {sigunguCd,bjdongCd,platGbCd,bun,ji,lotAddress}=hint.parcel;
+      setParcel({sigunguCd,bjdongCd,platGbCd,bun,ji});
+      setNotice(`K-apt 지번 후보: ${lotAddress} · 실제 단지 및 복수 필지 여부를 확인해 주세요.`);
+    }catch(e){setError(explainError(e));}finally{finish();}
+  }
+  async function lookup(event){
+    event.preventDefault();
     if(!start("lookup"))return;
     setError("");setNotice("");setPreview(null);setSelected([]);setReviewChoices({});setTab("auto");setConfirmed(false);setLookedUp(null);setPage(0);setExcludedPage(0);setBuildingFilter("");
     try{
-      // 단지의 K-apt 공식 지번을 먼저 확인하고, 확인된 지번으로 전유부 후보까지 한 번에 조회한다.
-      const hint=await getBuildingRegisterHint(organizationId,complexId);
-      if(!hint?.available||!hint.parcel){setError("선택한 단지의 공식 지번을 확인할 수 없습니다. 단지의 K-apt 정보를 확인해 주세요.");return;}
-      const {sigunguCd,bjdongCd,platGbCd,bun,ji}=hint.parcel;
-      const params={sigunguCd,bjdongCd,platGbCd,bun:String(bun).padStart(4,"0"),ji:String(ji).padStart(4,"0")};
+      const params={...parcel,bun:String(parcel.bun).padStart(4,"0"),ji:String(parcel.ji).padStart(4,"0")};
       const data=await previewBuildingUnits(organizationId,complexId,params);
       setPreview(data);setLookedUp(params);setSelected(data.units.map(x=>x.recordId));
     }catch(e){setError(lookupErrorMessage(e));}finally{finish();}
@@ -157,10 +171,15 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     <div className={`grid transition-[grid-template-rows,opacity] duration-250 ease-in-out motion-reduce:transition-none md:block md:opacity-100 md:transition-none ${hasLocations&&!expanded?"grid-rows-[0fr] opacity-0":"grid-rows-[1fr] opacity-100"}`} inert={hasLocations&&!expanded&&mobileViewport} aria-hidden={hasLocations&&!expanded&&mobileViewport}>
     <div className="min-h-0 overflow-hidden md:overflow-visible">
     <div className="grid gap-3">
-    {!preview&&<Alert>선택 단지: {complex?.display_name} · {complex?.road_address || "주소 확인 필요"}. 조회를 누르면 K-apt 공식 지번을 먼저 확인한 뒤 전유부를 가져옵니다. 조회 결과가 실제 단지와 일치하는지 확인하세요.</Alert>}
+    {!preview&&<Alert>선택 단지: {complex?.display_name} · {complex?.road_address || "주소 확인 필요"}. K-apt 공식 지번을 가져온 뒤, 조회 주소와 단지가 일치하는지 확인하고 전유부를 조회하세요. 복수 필지는 각각 조회합니다.</Alert>}
+    <Button type="button" variant="secondary" disabled={busy||!complex?.kapt_code} onClick={autoFill}>K-apt 공식 지번 가져오기</Button>
     {!roots.length && <Alert>먼저 아래 위치 계층에서 COMPLEX 루트 위치를 등록하세요.</Alert>}
-    <Button type="button" disabled={busy||locationsLoading||!!locationsError||!roots.length} onClick={lookup}>공식 전유부 조회</Button>
-    {busy&&<Alert>{operation==="commit"?"등록 중: 공식 데이터 재조회 및 DB 저장 중입니다.":"K-apt 지번 확인 후 전유부 자료를 조회하고 있습니다."}</Alert>}
+    <form className="grid gap-3 lg:grid-cols-6 lg:items-end" onSubmit={lookup}>
+      {[['sigunguCd','시군구코드',5],['bjdongCd','법정동코드 뒤 5자리',5],['bun','지번 본번',4],['ji','지번 부번',4]].map(([key,label,length])=><Field key={key} label={label} value={parcel[key]} disabled={busy} required inputMode="numeric" maxLength={length} pattern={length===5?'[0-9]{5}':'[0-9]{1,4}'} onChange={event=>changeParcel(key,event.target.value.replace(/[^0-9]/g,''))}/>)}
+      <Field label="대지 구분" as="select" value={parcel.platGbCd} disabled={busy} onChange={event=>changeParcel("platGbCd",event.target.value)}><option value="0">대지</option><option value="1">산</option><option value="2">블록</option></Field>
+      <Button type="submit" disabled={busy||locationsLoading||!!locationsError||!roots.length}>공식 전유부 조회</Button>
+    </form>
+    {busy&&<Alert>{operation==="commit"?"등록 중: 공식 데이터 재조회 및 DB 저장 중입니다.":operation==="hint"?"K-apt 공식 지번을 확인하고 있습니다.":"입력한 지번으로 전유부 자료를 조회하고 있습니다."}</Alert>}
     {error&&<Alert tone="error">{error}</Alert>}
     {notice&&<Alert tone="success">{notice}</Alert>}
     {preview&&<>
