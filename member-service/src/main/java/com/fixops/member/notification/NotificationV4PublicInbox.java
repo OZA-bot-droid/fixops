@@ -34,7 +34,33 @@ public class NotificationV4PublicInbox {
         this.db=db;this.legacy=legacy;this.candidates=candidates;this.source=source;this.sessions=sessions;
         this.tx=new TransactionTemplate(manager);this.enabled=enabled;
     }
-    public boolean enabled(){return enabled;}
+    @org.springframework.beans.factory.annotation.Autowired
+    private NotificationV4InventoryBatchClient inventorySource;
+    @Value("${FIXOPS_V4_INVENTORY_ENABLED:false}")
+    private boolean inventoryEnabled;
+    public boolean enabled(){return enabled||inventoryEnabled;}
+    private static NotificationV4InventoryBatchClient.Item inventoryItem(NotificationV4CandidateInbox.Row r){
+        return new NotificationV4InventoryBatchClient.Item(r.eventId(),r.resourceId(),r.eventType());
+    }
+    private List<NotificationV4CandidateInbox.Row> verifiedInventory(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,List<NotificationV4CandidateInbox.Row> rows,boolean unreadOnly){
+        if(!inventoryEnabled||scope==null||rows.isEmpty())return List.of();
+        if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("V4_SOURCE_VERIFICATION_REQUIRES_NO_TRANSACTION");
+        var allowed=inventorySource.verify("Bearer "+auth.getToken().getTokenValue(),scope,rows.stream().map(NotificationV4PublicInbox::inventoryItem).distinct().toList());
+        var result=new ArrayList<NotificationV4CandidateInbox.Row>();
+        for(var row:rows){
+            if(!allowed.contains(inventoryItem(row)))continue;
+            var current=candidates.findInventory(scope,row.id());
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+        }
+        return List.copyOf(result);
+    }
+    private List<NotificationV4CandidateInbox.Row> scanInventory(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,Long before,boolean unreadOnly,int needed){
+        if(!inventoryEnabled||scope==null)return List.of();
+        var rows=candidates.inventoryCandidates(scope,before,MAX_SCAN,unreadOnly);
+        var valid=verifiedInventory(auth,scope,rows,unreadOnly);
+        if(rows.size()==MAX_SCAN&&valid.size()<needed&&!candidates.inventoryCandidates(scope,rows.getLast().id(),1,unreadOnly).isEmpty())throw NotificationV4InventoryBatchClient.unavailable();
+        return valid;
+    }
     private void session(JwtAuthenticationToken auth,long member) {
         var token=auth.getToken();
         try {
@@ -74,7 +100,7 @@ public class NotificationV4PublicInbox {
     }
     private List<NotificationV4CandidateInbox.Row> scan(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,
         Long before,boolean unreadOnly,int needed) {
-        if(scope==null)return List.of();
+        if(!enabled||scope==null)return List.of();
         var rows=candidates.assetCandidates(scope,before,MAX_SCAN,unreadOnly);
         var valid=verified(auth,scope,rows,unreadOnly);
         // Fail closed rather than return a partial exact count or read-all result.
@@ -92,7 +118,8 @@ public class NotificationV4PublicInbox {
         session(auth,member);
         var old=legacy.list(member,org,complex,before,size,unreadOnly);
         var rows=scan(auth,scope(member,org,complex),before,unreadOnly,size+1);
-        var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));
+        var inventory=scanInventory(auth,scope(member,org,complex),before,unreadOnly,size+1);
+        var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));inventory.forEach(r->all.add(itemMap(r)));
         all.sort(Comparator.comparingLong((Map<String,Object> r)->Long.parseLong((String)r.get("id"))).reversed());
         boolean more=all.size()>size||old.nextCursor()!=null;
         var result=List.copyOf(all.subList(0,Math.min(size,all.size())));
@@ -102,6 +129,7 @@ public class NotificationV4PublicInbox {
     public long count(JwtAuthenticationToken auth,long member,long org,Long complex) {
         session(auth,member);
         long count=legacy.unread(member,org,complex)+scan(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
+        count+=scanInventory(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
         session(auth,member);return count;
     }
     public void read(JwtAuthenticationToken auth,long member,long org,Long complex,long id) {
@@ -110,8 +138,14 @@ public class NotificationV4PublicInbox {
         try{legacy.markRead(member,org,complex,id);return;}
         catch(ResponseStatusException ex){if(ex.getStatusCode().value()!=404)throw ex;}
         var s=scope(member,org,complex);
-        var row=s==null?null:candidates.findAsset(s,id);
-        if(row==null)throw missing();
+        var row=s==null||!enabled?null:candidates.findAsset(s,id);
+        if(row==null){
+            var inventory=s==null||!inventoryEnabled?null:candidates.findInventory(s,id);
+            if(inventory==null)throw missing();
+            var checked=verifiedInventory(auth,s,List.of(inventory),false);
+            if(checked.isEmpty())throw missing();
+            session(auth,member);candidates.markVerifiedInventory(s,checked,true);return;
+        }
         var rows=verified(auth,s,List.of(row),false);
         if(rows.isEmpty())throw missing();
         session(auth,member);
@@ -121,16 +155,17 @@ public class NotificationV4PublicInbox {
         session(auth,member);
         var s=scope(member,org,complex);
         var rows=scan(auth,s,null,true,MAX_SCAN+1);
+        var inventory=scanInventory(auth,s,null,true,MAX_SCAN+1);
         session(auth,member);
         // Source calls have ended. One local transaction for both sets of rows.
         return Objects.requireNonNull(tx.execute(status->{
             session(auth,member);
-            if(!rows.isEmpty()) {
+            if(!rows.isEmpty()||!inventory.isEmpty()) {
                 db.queryForList("SELECT id FROM organizations WHERE id=? FOR UPDATE",org);
                 if(complex!=null)db.queryForList("SELECT id FROM apartment_complexes WHERE id=? FOR UPDATE",complex);
             }
             int changed=legacy.markAllRead(member,org,complex);
-            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false));
+            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false))+(inventory.isEmpty()?0:candidates.markVerifiedInventory(s,inventory,false));
         }));
     }
 }

@@ -51,6 +51,10 @@ class NotificationV4PersonalRecipientPolicy {
                     select 1 from complex_managements cm join apartment_complexes c
                       on c.id=cm.complex_id and c.verification_status='VERIFIED'
                     where cm.organization_id=o.id and cm.complex_id=ctx.complex_id and cm.status='ACTIVE')))
+                or (ctx.inventory and ctx.complex_id is null and om.role='TECHNICIAN' and exists(
+                    select 1 from member_complex_access a join complex_managements cm on cm.organization_id=o.id and cm.complex_id=a.complex_id and cm.status='ACTIVE'
+                    join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                    where a.organization_member_id=om.id and a.status='ACTIVE' and a.access_scope='TECHNICIAN'))
                 or (om.role in ('ADMIN','TECHNICIAN') and exists(
                     select 1 from member_complex_access a
                     join complex_managements cm on cm.organization_id=o.id and cm.complex_id=a.complex_id and cm.status='ACTIVE'

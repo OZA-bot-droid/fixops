@@ -30,7 +30,6 @@ public class InventoryNotificationPublisher {
         if(!messaging||user.isBlank()||"guest".equals(user)||password.length()<32)
             throw new IllegalStateException("Inventory notification publisher requires messaging and strong RabbitMQ credentials");
         this.db=db;this.rabbit=rabbit;
-        throw new IllegalStateException("Inventory notification publishing is staged: Member admission and read ACL are not yet implemented");
     }
 
     @Scheduled(fixedDelayString="${FIXOPS_INVENTORY_OUTBOX_DELAY_MS:5000}")

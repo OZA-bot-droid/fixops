@@ -9,11 +9,14 @@ const labels=Object.freeze({
 });
 export function v4EventTitle(type){return Object.hasOwn(labels,type)?labels[type][0]:null;}
 export function notificationResourceLabel(type,id){return `${Object.hasOwn(labels,type)?labels[type][1]:"업무"} #${id}`;}
-// Only the currently integrated Asset read path is eligible for expanded bell access.
+// Exact domain grants; backend still decides current inbox visibility.
 export function delegatedNotificationAccess(hasPermission,complexId){
-  return typeof hasPermission==="function"&&["REPORT_READ","ASSET_READ"].some(code=>hasPermission(code,complexId??null)===true);
+  return typeof hasPermission==="function"&&(["REPORT_READ","ASSET_READ"].some(code=>hasPermission(code,complexId??null)===true)||hasPermission("PART_REQUEST_READ",null)===true);
 }
 // The existing Asset route enforces its own permission guard. Do not invent detail URLs.
 export function assetNotificationLink(type,role){
-  return type==="ASSET_REGISTERED"&&["ADMIN","TECHNICIAN"].includes(role)?"/asset":null;
+  if(!["ADMIN","TECHNICIAN"].includes(role))return null;
+  if(type==="ASSET_REGISTERED")return "/asset";
+  if(["INVENTORY_REQUESTED","INVENTORY_REQUEST_DECIDED"].includes(type))return `/inventory?tab=${role==="ADMIN"?"requests":"request"}`;
+  return null;
 }

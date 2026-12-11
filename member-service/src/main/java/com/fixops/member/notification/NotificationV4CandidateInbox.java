@@ -77,6 +77,18 @@ class NotificationV4CandidateInbox {
         """;
     private static final String ASSET = " AND v.event_type='ASSET_REGISTERED' AND v.location_id IS NOT NULL";
 
+    private static final String INVENTORY = " AND v.event_type IN ('INVENTORY_REQUESTED','INVENTORY_REQUEST_DECIDED') AND v.complex_id IS NULL AND v.location_id IS NULL";
+    List<Row> inventoryCandidates(Scope scope, Long before, int size, boolean unreadOnly) {
+        if(size<1||size>MAX_PAGE||(before!=null&&before<=0))throw new IllegalArgumentException("INVALID_NOTIFICATION_PAGE");
+        return db.query(SELECT+SCOPE+INVENTORY+(unreadOnly?" AND v.read_at IS NULL":"")
+            +" AND (CAST(:before AS bigint) IS NULL OR v.id<CAST(:before AS bigint)) ORDER BY v.id DESC LIMIT :limit",
+            params(scope).addValue("before",before).addValue("limit",size),(rs,i)->map(rs));
+    }
+    Row findInventory(Scope scope,long id) {
+        if(id<=0)throw new IllegalArgumentException("INVALID_NOTIFICATION_ID");
+        var rows=db.query(SELECT+SCOPE+INVENTORY+" AND v.id=:id",params(scope).addValue("id",id),(rs,i)->map(rs));
+        return rows.isEmpty()?null:rows.getFirst();
+    }
     List<Row> candidates(Scope scope, Long before, int size, boolean unreadOnly) {
         return page(scope, before, size, unreadOnly, false);
     }
@@ -136,6 +148,36 @@ class NotificationV4CandidateInbox {
                 """ + SCOPE + ASSET + " AND v.id=n.id AND v.event_id=:event"
                 + " AND v.resource_id=:resource AND v.location_id=:location)", p);
             if (single && updated == 0 && !row.sameIdentity(findAsset(scope,row.id())))
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
+            changed += updated;
+        }
+        if (changed > 0) signals.publishEvent(new NotificationSignals.Changed(scope.memberId()));
+        return changed;
+    }
+
+    @Transactional
+    public int markVerifiedInventory(Scope scope, List<Row> verified, boolean single) {
+        if (verified.size() > MAX_PAGE || (single && verified.size() != 1))
+            throw new IllegalArgumentException("INVALID_NOTIFICATION_BATCH");
+        if (verified.isEmpty()) return 0;
+        // Match existing ingress/policy lock order, then recheck the live view.
+        db.queryForList("SELECT id FROM organizations WHERE id=:organization FOR UPDATE", params(scope));
+        if (scope.selectedComplexId() != null)
+            db.queryForList("SELECT id FROM apartment_complexes WHERE id=:complex FOR UPDATE", params(scope));
+        int changed = 0;
+        for (Row row : verified) {
+            if (!("INVENTORY_REQUESTED".equals(row.eventType())||"INVENTORY_REQUEST_DECIDED".equals(row.eventType())) || row.locationId()!=null || row.complexId()!=null)
+                throw new IllegalArgumentException("INVALID_VERIFIED_INVENTORY");
+            var p = params(scope).addValue("id",row.id()).addValue("event",row.eventId())
+                .addValue("resource",row.resourceId()).addValue("type",row.eventType());
+            int updated = db.update("""
+                UPDATE member_notifications n SET read_at=GREATEST(now(),n.created_at)
+                WHERE n.id=:id AND n.read_at IS NULL AND EXISTS (
+                  SELECT 1 FROM candidate_notification_v4_visibility v WHERE
+                """ + SCOPE + INVENTORY + " AND v.id=n.id AND v.event_id=:event"
+                + " AND v.resource_id=:resource AND v.event_type=:type)", p);
+            if (single && updated == 0 && !row.sameIdentity(findInventory(scope,row.id())))
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
             changed += updated;
