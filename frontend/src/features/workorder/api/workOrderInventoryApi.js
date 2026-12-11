@@ -181,3 +181,19 @@ export async function returnWorkOrderPartUsage(scope, body, operationKey) {
     ),
   );
 }
+
+export async function fetchWorkOrderPartImage(scope, partId, signal) {
+  const id = Number(partId);
+
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error("유효하지 않은 부품입니다.");
+  }
+
+  const response = await api.get(`/inventory/parts/${id}/image`, {
+    params: scopeParams(scope),
+    responseType: "blob",
+    signal,
+  });
+
+  return response.data;
+}

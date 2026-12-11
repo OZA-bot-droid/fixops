@@ -425,6 +425,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     `${w.id}`
                   }
                   workOrder={w}
+                  actor={ctx.actor}
+                  inventoryCaps={inventoryCaps}
                   scope={{
                     organizationId: inventoryScope.activeOrganizationId,
 

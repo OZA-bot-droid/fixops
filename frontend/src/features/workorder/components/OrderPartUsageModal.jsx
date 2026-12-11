@@ -11,7 +11,9 @@ import {
 
 import { inventoryErrorMessage } from "../../inventory/inventoryApi";
 
-import { PartImage } from "../../inventory/inventoryImages";
+import { WorkOrderPartImage } from "./WorkOrderPartImage";
+
+import { RegisteredPartUsages } from "./RegisteredPartUsages";
 
 const MAX_ITEMS = 20;
 const PAGE_SIZE = 100;
@@ -36,7 +38,14 @@ function newRow() {
  * Inventory의 기존 부품 사용 등록 방식을 따르되,
  * 작업지시는 현재 작업지시로 고정한다.
  */
-export function OrderPartUsageModal({ workOrder, scope, onClose, onSuccess }) {
+export function OrderPartUsageModal({
+  workOrder,
+  actor, // 현재 로그인한 기술자 ID
+  inventoryCaps, // 기존 Inventory 권한 정보
+  scope,
+  onClose,
+  onSuccess,
+}) {
   const organizationId = scope.organizationId;
   const complexId = scope.complexId;
 
@@ -368,6 +377,14 @@ export function OrderPartUsageModal({ workOrder, scope, onClose, onSuccess }) {
         readOnly
       />
 
+      {/* 기존 부품 사용 등록 내역 */}
+      <RegisteredPartUsages
+        workOrderId={workOrder.id}
+        actor={actor}
+        inventoryCaps={inventoryCaps}
+        scope={scope}
+      />
+
       {error && <Alert tone="error">{error}</Alert>}
 
       {loading && (
@@ -390,6 +407,7 @@ export function OrderPartUsageModal({ workOrder, scope, onClose, onSuccess }) {
           {rows.map((row, index) => (
             <UsageRow
               key={row.rowId}
+              scope={scope}
               row={row}
               index={index}
               parts={parts}
@@ -445,6 +463,7 @@ export function OrderPartUsageModal({ workOrder, scope, onClose, onSuccess }) {
  * WorkOrder 전용 컴포넌트에서 사용한다.
  */
 function UsageRow({
+  scope,
   row,
   index,
   parts,
@@ -541,7 +560,7 @@ function UsageRow({
     <div className={`${box} flex items-center gap-2`}>
       {/* 부품 이미지 */}
       <div className="h-10 w-10 shrink-0 overflow-hidden max-[359px]:hidden rounded-lg border border-fixops-border bg-white">
-        <PartImage part={part} className="h-10 w-10 !border-0 !rounded-none" />
+        <WorkOrderPartImage part={part} scope={scope} />{" "}
       </div>
 
       {/* 부품 이름을 누르면 변경 가능 */}

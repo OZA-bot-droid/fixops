@@ -69,10 +69,9 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
     status: "",
     priority: "",
     locationId: "",
-    assignedTo: "",
   });
+
   const [locationKeyword, setLocationKeyword] = useState("");
-  const [technicianKeyword, setTechnicianKeyword] = useState("");
   const [searchError, setSearchError] = useState("");
   const [filter, setFilter] = useState({});
   const [page, setPage] = useState(0);
@@ -111,26 +110,13 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
       return;
     }
 
-    // 기술자 검색 결과 선택 여부
-    if (
-      role === "ADMIN" &&
-      !report &&
-      technicianKeyword.trim() &&
-      !draft.assignedTo
-    ) {
-      setSearchError("검색할 기술자를 선택해 주세요.");
-
-      return;
-    }
-
     const f = {};
 
     for (const [k, v] of Object.entries(draft)) {
       if (
         v.trim() &&
-        (!report || !["priority", "assignedTo"].includes(k)) &&
-        (role !== "USER" || ["title", "status"].includes(k)) &&
-        (role === "ADMIN" || k !== "assignedTo")
+        (!report || k !== "priority") &&
+        (role !== "USER" || ["title", "status"].includes(k))
       ) {
         f[k] = v.trim();
       }
@@ -153,14 +139,6 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
         sensitivity: "base",
       }),
     );
-
-  // 기술자 검색 후보
-  const technicianOptions = (ctx.members ?? [])
-    .filter((item) => item.role === "TECHNICIAN")
-    .map((item) => ({
-      id: item.member_id,
-      label: item.display_name || "이름 확인 불가",
-    }));
 
   return (
     <div className="grid gap-4">
@@ -198,12 +176,11 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
         </div>
 
         {technicianReport && (
-          <Alert>
+          <p className="text-sm text-fixops-muted">
             아직 담당자가 지정되지 않은 신고를 확인할 수 있습니다. 신고 상세에서
             작업지시를 생성하면 본인에게 자동 배정됩니다.
-          </Alert>
+          </p>
         )}
-
         <form
           className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
           onSubmit={search}
@@ -282,26 +259,6 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
             </Field>
           )}
 
-          {/* 담당 기술자 ID 검색란 */}
-          {!report && role === "ADMIN" && (
-            <NameSearchField
-              label="담당 기술자 이름"
-              placeholder="기술자 이름 검색"
-              options={technicianOptions}
-              keyword={technicianKeyword}
-              value={draft.assignedTo}
-              onKeywordChange={setTechnicianKeyword}
-              onChange={(value) =>
-                setDraft((v) => ({
-                  ...v,
-                  assignedTo: value,
-                }))
-              }
-              loading={ctx.membersLoading}
-              error={ctx.membersError}
-            />
-          )}
-
           <div className="flex self-end items-end gap-2">
             <Button type="submit">검색</Button>
             <Button
@@ -312,12 +269,11 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
                   status: "",
                   priority: "",
                   locationId: "",
-                  assignedTo: "",
                 });
+
                 setFilter({});
                 setPage(0);
                 setLocationKeyword("");
-                setTechnicianKeyword("");
                 setSearchError("");
               }}
             >

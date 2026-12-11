@@ -364,6 +364,27 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           disabled={followUp}
         />
       )}
+
+      {/* 작업지시 설비 선택 */}
+      {!isReport && isStaff && (
+        <AssetField
+          ctx={ctx}
+          locationId={loc}
+          value={assetId}
+          onChange={setAssetId}
+        />
+      )}
+
+      {/* 연관 작업지시가 있는 경우에만 표시 */}
+      {!isReport && followUp && item?.id && (
+        <Field
+          label="연관 작업지시"
+          value={item.title || `WO-${item.id}`}
+          disabled
+          className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+        />
+      )}
+
       <Field
         label="제목"
         name="title"
@@ -485,23 +506,6 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               );
             })}
           </Field>
-
-          {isStaff && (
-            <AssetField
-              ctx={ctx}
-              locationId={loc}
-              value={assetId}
-              onChange={setAssetId}
-            />
-          )}
-
-          <Field
-            label="연관 작업지시"
-            value={followUp ? item.title : ""}
-            placeholder="미지정"
-            disabled
-            className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
-          />
         </>
       )}
     </ActionModal>
