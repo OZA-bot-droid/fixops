@@ -41,10 +41,11 @@ async function streamAdapter(config) {
 }
 
 // 대화방 목록 조회
-export async function fetchConversations({ organizationId, complexId }) {
+export async function fetchConversations({ organizationId, complexId, signal }) {
   const response = await api.get(BASE, {
     headers: orgHeaders(organizationId),
     params: complexId == null ? {} : { complex_id: complexId },
+    signal,
   });
 
   return unwrap(response);

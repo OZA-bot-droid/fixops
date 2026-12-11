@@ -110,7 +110,8 @@ export default function useAIChatSession(enabled) {
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
+
+    const controller = new AbortController();
 
     async function loadHistory() {
       setLoadingHistory(true);
@@ -122,17 +123,18 @@ export default function useAIChatSession(enabled) {
         const data = await fetchConversations({
           organizationId: Number(organizationId),
           complexId,
+          signal: controller.signal,
         });
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
 
         setConversations(data);
       } catch (err) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(getAIErrorMessage(err));
         }
       } finally {
-        if (!cancelled) setLoadingHistory(false);
+        if (!controller.signal.aborted) setLoadingHistory(false);
       }
     }
 
@@ -145,9 +147,7 @@ export default function useAIChatSession(enabled) {
       setLoadingHistory(false);
     }
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [enabled, organizationId, complexId]);
 
   useEffect(() => {
