@@ -3,6 +3,7 @@ import { Button, Field, CustomSelect } from "../../../components/ui/index.jsx";
 import { getDocumentErrorMessage } from "../util/errors.js";
 import { validatePdfFile } from "../util/pdfValidation.js";
 import AIActionModal from "./AIActionModal.jsx";
+import { useToast } from "../../../components/ui/ToastProvider.jsx"
 
 import {
   getRagDocuments,
@@ -24,6 +25,7 @@ export default function RagDocumentPanel({
   canRead = false,
   canWrite = false,
 }) {
+
   const [file, setFile] = useState(null);
   const [validatingFile, setValidatingFile] = useState(false);
   const [fileError, setFileError] = useState("");
@@ -65,6 +67,23 @@ export default function RagDocumentPanel({
   const canView = role === "ADMIN" && canRead;
   const canManage = canView && canWrite;
   const busy = uploading || processingId !== null || loadingDocuments;
+
+  const { notify } = useToast();
+  const toastMounted = useRef();
+
+  useEffect(() => {
+    toastMounted.current = true;
+
+    return () => {
+      toastMounted.current = false;
+    }
+  }, []);
+
+  function success(text) {
+    if (toastMounted.current) {
+      notify(text, { tone: "success" });
+    }
+  }
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
@@ -235,14 +254,17 @@ export default function RagDocumentPanel({
     setUploading(true);
     setActionError("");
 
+    let result;
+
     // 1. PDF 업로드
     try {
-      await uploadRagDocument({
+      result = await uploadRagDocument({
         file,
         organizationId,
         complexId,
         visibility,
       });
+      console.log(result);
     } catch (error) {
       console.error("[AI] PDF 업로드 실패");
 
@@ -255,6 +277,9 @@ export default function RagDocumentPanel({
     }
 
     // 2. 업로드 성공 처리
+    success(
+      `${result.filename} 등록 완료 (${result.page_count}페이지, ${result.chunk_count}청크)`
+    );
 
     setFile(null);
     setFileError("");
@@ -300,6 +325,11 @@ export default function RagDocumentPanel({
             : item,
         ),
       );
+
+      success(
+        `${document.filename}의 공개 범위를 ` +
+        `${result.visibility}로 변경했습니다.`
+      );
     } catch (error) {
       setActionError(
         getDocumentErrorMessage(error, "문서 공개 범위 변경에 실패했습니다."),
@@ -330,6 +360,8 @@ export default function RagDocumentPanel({
       setDocuments((previous) =>
         previous.filter((item) => item.document_id !== document.document_id),
       );
+
+      success(`${document.filename} 문서를 삭제했습니다.`);
 
       try {
         await refreshDocuments();
