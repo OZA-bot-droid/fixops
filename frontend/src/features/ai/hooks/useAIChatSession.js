@@ -206,7 +206,7 @@ export default function useAIChatSession(enabled) {
 
     loadMessages();
     return () => controller.abort();
-  }, [enabled, enabled, organizationId]);
+  }, [enabled, activeId, organizationId]);
 
   function startNewChat() {
     if (loadingHistory || managingConversation || managingRef.current) return false;
@@ -526,6 +526,7 @@ export default function useAIChatSession(enabled) {
       });
     } catch (requestError) {
       if (streamController.signal.aborted) return;
+
       // SSE 연결 실패만으로 DB 저장 여부를 판단하지 않는다.
       // 재시도할 때 동일한 Idempotency Key를 사용한다.
       updateMessages((previous) =>
@@ -535,6 +536,8 @@ export default function useAIChatSession(enabled) {
                 ...item,
                 pending: false,
                 failed: true,
+                // !== false : 네트워크 연결 종료나 Frontend 자체의 시간 초과처럼 서버에서 retryable 값을 받지 못하는 오류에서도 기존 재전송 기능 유지를 위함
+                retryable: requestError.retryable !== false,
                 requestKey,
               }
             : item,

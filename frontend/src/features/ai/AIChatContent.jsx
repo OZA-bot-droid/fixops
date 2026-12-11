@@ -631,7 +631,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
                     )}
                   </div>
 
-                  {item.failed && (
+                  {/* 서버가 재전송 불가능하다고 명시한 오류에 대해서는 재전송 버튼을 표시하지 않음 */}
+                  {item.failed && item.retryable !== false && (
                     <button
                       type="button"
                       disabled={
