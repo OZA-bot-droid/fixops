@@ -26,7 +26,8 @@ class NotificationV4PersistencePostgresTest {
     @BeforeAll static void start(){
         postgres.start();
         var ds=new DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());
-        Flyway.configure().dataSource(ds).load().migrate();
+        // Historical V34 closed-gate regression fixture; V37 is covered separately.
+        Flyway.configure().dataSource(ds).target("36").load().migrate();
         db=new JdbcTemplate(ds);tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
     }
     @AfterAll static void stop(){postgres.stop();}
