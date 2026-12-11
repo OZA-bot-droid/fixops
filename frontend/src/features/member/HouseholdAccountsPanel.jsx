@@ -1,3 +1,4 @@
+import HouseholdBatchPanel from "./HouseholdBatchPanel";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useOrganization } from "./OrganizationProvider";
 import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
@@ -39,22 +40,21 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   useEffect(()=>{
     const controller=new AbortController();
     setLoading(true);setRows([]);setLookupError("");setSummary(null);
-    api.get(base+"/search",{params:{page,size:20,q:query,status},signal:controller.signal}).then(unwrap).then(v=>{
+    api.get(base+"/search",{params:{page,size:50,q:query,status},signal:controller.signal}).then(unwrap).then(v=>{
       if(!Array.isArray(v?.items)||!Number.isSafeInteger(v?.total)||v.total<0||!v.summary)throw new Error("INVALID_RESPONSE");
-      if(!controller.signal.aborted){setRows(v.items);setTotal(v.total);setSummary(v.summary);setLoading(false);if(page>0&&page*20>=v.total)setPage(Math.max(0,Math.ceil(v.total/20)-1));}
+      if(!controller.signal.aborted){setRows(v.items);setTotal(v.total);setSummary(v.summary);setLoading(false);if(page>0&&page*50>=v.total)setPage(Math.max(0,Math.ceil(v.total/50)-1));}
     }).catch(e=>{if(!controller.signal.aborted){setLookupError(explainError(e));setLoading(false);}});
     return ()=>controller.abort();
   },[base,page,revision,query,status]);
   async function run(path,issue=false,body={}){
-    const code=path==="/generate"?"HOUSEHOLD_GENERATE":path.endsWith("/activation-code")?"HOUSEHOLD_ISSUE":path.endsWith("/reset")?"HOUSEHOLD_RESET":path.endsWith("/profile/roster")?"HOUSEHOLD_PROFILE_WRITE":null;
+    const code=path.endsWith("/activation-code")?"HOUSEHOLD_ISSUE":path.endsWith("/reset")?"HOUSEHOLD_RESET":path.endsWith("/profile/roster")?"HOUSEHOLD_PROFILE_WRITE":null;
     if(lock.current||uncertain||!code||!has(code))return false;
     lock.current=true;setBusy(true);setError("");setCredential(null);
     try{
-      const v=unwrap(await api.post(base+path,body,path==="/generate"?{timeout:120000}:{}));
+      const v=unwrap(await api.post(base+path,body));
       if(issue){setCredential(v);setRosterTarget(null);}
       else if(path.endsWith("/profile/roster")) {notify("입주자 명부 연결 완료",{tone:"success"});setLinkTarget(null);}
       else if(path.endsWith("/reset")) {notify("세대 계정 초기화 완료",{tone:"success"});setResetTarget(null);}
-      else notify(`신규 ${v.created}개 · 기존 ${v.skipped}개`,{tone:"success"});
       setRevision(x=>x+1);return true;
     }catch(e){
       if(["ECONNABORTED","ETIMEDOUT","ERR_NETWORK"].includes(e?.code)||[408,502,503,504].includes(e?.response?.status)){
@@ -74,7 +74,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       <Field label="입주 상태" as="select" value={status} disabled={busy} onChange={e=>{setCredential(null);setPage(0);setStatus(e.target.value);}}><option value="ALL">전체</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</Field>
       <Button type="submit" variant="secondary" disabled={busy} className="self-end">검색</Button>
     </form>
-    <Button disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_GENERATE")} onClick={()=>run("/generate")}>세대 계정 일괄 생성</Button>
+    {has("HOUSEHOLD_GENERATE")&&<HouseholdBatchPanel key={base} base={base} disabled={busy||!!uncertain} onChanged={()=>setRevision(x=>x+1)}/>}
     {error&&<Alert tone="error">{error}</Alert>}
     {uncertain&&<div role="status" className="grid gap-2 rounded-md border border-fixops-border p-3"><p>{uncertain}</p><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button><Button variant="secondary" disabled={busy||loading||!!lookupError} onClick={()=>setUncertain("")}>목록 확인 완료</Button></div></div>}
     {lookupError&&<div className="grid gap-2"><Alert tone="error">목록 조회 실패: {lookupError}</Alert><Button variant="secondary" disabled={busy||loading} onClick={()=>setRevision(x=>x+1)}>목록 다시 조회</Button></div>}
@@ -98,7 +98,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
         }catch(e){setError("세대 정보가 변경되었습니다. 목록을 다시 조회해 주세요.");setRevision(x=>x+1);}
       }}>{row.occupancy_status==="PENDING_ACTIVATION"?"활성화 코드 재발급":"활성화 코드 발급"}</Button><Button variant="danger" disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_RESET")||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
-    <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/20))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*20>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
+    <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/50))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*50>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
     {has("HOUSEHOLD_ISSUE")&&rosterTarget&&<HouseholdRosterCandidateModal key={`${base}:${rosterTarget.member_id}`} base={base} target={rosterTarget} onClose={()=>{if(!lock.current){setRosterTarget(null);setRevision(x=>x+1);}}} busy={busy} issueError={error} onIssue={body=>run(`/${householdId(rosterTarget.member_id)}/activation-code`,true,body)}/> }
     {has("HOUSEHOLD_PROFILE_READ")&&profileTarget&&<HouseholdProfileReadModal key={`${base}:${profileTarget.member_id}`} base={base} target={profileTarget} onClose={()=>setProfileTarget(null)}/>}
     {has("HOUSEHOLD_PROFILE_WRITE")&&has("ROSTER_READ")&&linkTarget&&<HouseholdProfileLinkModal key={`${base}:${linkTarget.member_id}`} base={base} target={linkTarget} busy={busy} issueError={error} onClose={()=>{if(!lock.current){setLinkTarget(null);setRevision(x=>x+1);}}} onLink={body=>run(`/${householdId(linkTarget.member_id)}/profile/roster`,false,body)}/>}

@@ -90,9 +90,16 @@ public class HouseholdAccountService {
         if(units.isEmpty())throw conflict();
         int created=0,skipped=0;
         for(var u:units){
+            if("CREATED".equals(createBatchUnit(org,complex,u)))created++;else skipped++;
+        }
+        audit(actor,org,complex,"HOUSEHOLD_GENERATE");
+        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
+    }
+    // Caller must hold the organization and complex locks in a transaction.
+    String createBatchUnit(long org,long complex,AssetUnitClient.DirectUnit u){
             long location=u.locationId();
             if(exists("select exists(select 1 from household_accounts where location_id=? and (organization_id<>? or complex_id<>?))",location,org,complex))throw conflict();
-            if(exists("select exists(select 1 from household_accounts where location_id=?)",location)){skipped++;continue;}
+            if(exists("select exists(select 1 from household_accounts where location_id=?)",location))return "SKIPPED";
             String login="hh-"+org+"-"+complex+"-"+location;
             Long member=db.queryForObject("""
                 insert into members(email,password_hash,display_name,email_verified,platform_admin,account_type,login_id,must_change_password)
@@ -103,10 +110,7 @@ public class HouseholdAccountService {
                 insert into household_accounts(member_id,organization_id,complex_id,location_id,building_no,unit_no)
                 values (?,?,?,?,?,?)
                 """,member,org,complex,location,u.buildingNo(),u.unitNo());
-            created++;
-        }
-        audit(actor,org,complex,"HOUSEHOLD_GENERATE");
-        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
+        return "CREATED";
     }
     public record IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
                                String profileSource,String rosterVersion,String rosterEntryId,
