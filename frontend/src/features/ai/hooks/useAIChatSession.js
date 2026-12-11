@@ -508,10 +508,6 @@ export default function useAIChatSession() {
 
           return {
             ...conversation,
-            title:
-              conversation.title === "새 대화"
-                ? text.slice(0, 200)
-                : conversation.title,
             updated_at: new Date().toISOString(),
           };
         });
