@@ -13,15 +13,7 @@ import {
 import { getAIErrorMessage } from "../util/errors.js";
 
 // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
-export default function useAIChatSession() {
-  const { notify } = useToast();
-  const toastMounted = useRef(false);
-  useEffect(() => {
-    toastMounted.current = true;
-    return () => {
-      toastMounted.current = false;
-    };
-  }, []);
+export default function useAIChatSession(enabled) {
   const {
     activeOrganizationId, // Header에서 선택한 조직 ID
     activeComplexId, // 선택한 단지 ID. 없으면 null
@@ -75,6 +67,15 @@ export default function useAIChatSession() {
     (conversation) => conversation.id === activeId,
   );
 
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+  useEffect(() => {
+    toastMounted.current = true;
+    return () => {
+      toastMounted.current = false;
+    };
+  }, []);
+
   function updateRequest(key, update) {
     const next = {
       ...requestsRef.current,
@@ -93,6 +94,7 @@ export default function useAIChatSession() {
   function selectConversation(id) {
     if (activeIdRef.current !== id) {
       setMessages([]);
+      setLoadingMessages(id !== null);
     }
 
     activeIdRef.current = id;
@@ -107,6 +109,7 @@ export default function useAIChatSession() {
   );
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     async function loadHistory() {
@@ -145,9 +148,11 @@ export default function useAIChatSession() {
     return () => {
       cancelled = true;
     };
-  }, [organizationId, complexId]);
+  }, [enabled, organizationId, complexId]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (!activeId) {
       setMessages([]);
       setLoadingMessages(false);
@@ -201,7 +206,7 @@ export default function useAIChatSession() {
 
     loadMessages();
     return () => controller.abort();
-  }, [activeId, organizationId]);
+  }, [enabled, enabled, organizationId]);
 
   function startNewChat() {
     if (loadingHistory || managingConversation || managingRef.current) return false;
@@ -299,7 +304,9 @@ export default function useAIChatSession() {
 
   function handleSuggestedQuestion(question) {
     if (
+      !enabled ||
       !capabilities.chat ||
+      activeIdRef.current !== activeId ||
       loadingHistory ||
       loadingMessages ||
       sendingRef.current ||
@@ -316,7 +323,9 @@ export default function useAIChatSession() {
     const text = content.trim();
 
     if (
+      !enabled ||
       !text ||
+      activeIdRef.current !== activeId ||
       sendingRef.current ||
       managingRef.current ||
       sending ||
@@ -498,8 +507,7 @@ export default function useAIChatSession() {
         );
       });
 
-      // 4. 기존 서버의 자동 제목 정책과 목록 순서 유지
-      // 사용자 지정 제목 기능 구현 시 자동 변경 제거 예정
+      // 4. 대화 수정 시간 및 목록 순서 갱신
       setConversations((previous) => {
         const updated = previous.map((conversation) => {
           if (conversation.id !== conversationId) {
