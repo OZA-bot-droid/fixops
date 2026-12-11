@@ -27,7 +27,12 @@ public class BuildingUnitImportService {
         Map<Long,Location> byId=new HashMap<>();
         all.forEach(location->byId.put(location.getId(),location));
         Set<String> existingUnitKeys=new HashSet<>();
+        Set<String> existingCommonAreaCodes=new HashSet<>();
         for(var location:all){
+            if(location.getLocationType()==LocationType.COMMON_AREA){
+                existingCommonAreaCodes.add(location.getCode());
+                continue;
+            }
             if(location.getLocationType()!=LocationType.UNIT||location.getParentId()==null)continue;
             var building=byId.get(location.getParentId());
             if(building==null||building.getLocationType()!=LocationType.BUILDING)continue;
@@ -36,9 +41,22 @@ public class BuildingUnitImportService {
         var newUnits=official.units().stream()
             .filter(unit->!existingUnitKeys.contains(unitKey(unit.buildingNo(),unit.unitNo())))
             .toList();
-        // 이미 같은 단지에 등록된 세대는 다시 선택하거나 생성할 수 없도록 미리보기에서 제외한다.
-        return new Preview(newUnits,official.excludedCount(),official.sourceCount(),official.nonResidentialCount(),
-            official.reviewCount(),official.excludedUnits(),official.units().size()-newUnits.size());
+        // 이미 반영한 공용 위치는 사람이 확인하는 이름 코드로 대조해 검토 목록에서 숨긴다.
+        var newReviewItems=official.excludedUnits().stream()
+            .filter(item->!existingCommonAreaCodes.contains(commonAreaCode(item)))
+            .toList();
+        int nonResidentialCount=(int)newReviewItems.stream()
+            .filter(item->item.classification()==BuildingRegisterClient.UnitClassification.NON_RESIDENTIAL_CANDIDATE)
+            .count();
+        int reviewCount=newReviewItems.size()-nonResidentialCount;
+        // 이미 같은 단지에 등록된 세대와 공용 위치는 다시 선택하거나 생성할 수 없도록 미리보기에서 제외한다.
+        return new Preview(newUnits,newReviewItems.size(),official.sourceCount(),nonResidentialCount,
+            reviewCount,newReviewItems,official.units().size()-newUnits.size());
+    }
+    private static String commonAreaCode(BuildingRegisterClient.ExcludedUnit row){
+        String name=String.join(" ",row.buildingName(),row.unitName()).trim();
+        if(name.isBlank())name=row.buildingLabel();
+        return name;
     }
     private static String unitKey(String buildingCode,String unitCode){
         return normalizeCode(buildingCode,"동")+"\u0000"+normalizeCode(unitCode,"호");
@@ -75,6 +93,7 @@ public class BuildingUnitImportService {
                 case EXCLUDE -> excluded++;
                 case COMMON_AREA -> {
                     if(row.unitName().isBlank()&&row.buildingLabel().isBlank())throw bad();
+                    if(commonAreaCode(row).length()>100)throw bad();
                     common.add(row);
                 }
                 case UNIT -> {
@@ -124,15 +143,14 @@ public class BuildingUnitImportService {
             int createdCommon=0,existingCommon=0;
             var rootChildren=children.computeIfAbsent(rootId,k->new HashMap<>());
             for(var row:common){
-                // Stable, bounded identifier scoped to the root and the official record.
-                String code="BR-"+java.util.UUID.nameUUIDFromBytes(row.recordId().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                // 위치 코드도 화면에서 바로 알아볼 수 있도록 공용 위치 이름을 사용한다.
+                String code=commonAreaCode(row);
                 var old=rootChildren.get(code);
                 if(old!=null){
                     if(old.getLocationType()!=LocationType.COMMON_AREA||old.getStatus()!=LocationStatus.ACTIVE)throw conflict();
                     existingCommon++;continue;
                 }
-                String name=String.join(" ",row.buildingName(),row.unitName()).trim();
-                if(name.isBlank())name=row.buildingLabel();
+                String name=commonAreaCode(row);
                 if(name.length()>200)throw bad();
                 var added=locations.save(new Location(org,complex,root,LocationType.COMMON_AREA,code,name));
                 rootChildren.put(code,added);createdCommon++;
