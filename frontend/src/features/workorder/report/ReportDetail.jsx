@@ -151,7 +151,7 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       {/* 기술자 */}
                       {isTechnician && (
                         <Button onClick={() => setAction("convert")}>
-                          신고 접수 및 작업지시 생성
+                          신고 접수
                         </Button>
                       )}
                     </>

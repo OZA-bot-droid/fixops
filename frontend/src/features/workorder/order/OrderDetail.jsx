@@ -25,6 +25,9 @@ import { useOrganization } from "../../member/OrganizationProvider";
 import { usageCapabilities } from "../../inventory/inventoryPermissionPolicy.mjs";
 import { OrderCompleteModal } from "../components/OrderCompleteModal";
 
+// 작업지시 첨부 사진 조회
+import RecordPhotos from "../components/RecordPhotos";
+
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
@@ -198,6 +201,14 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   <p className="whitespace-pre-wrap break-words text-sm">
                     {w.description || "내용 없음"}
                   </p>
+
+                  {/* 작업지시 첨부 사진 및 원본 신고 사진 */}
+                  <RecordPhotos
+                    key={`${w.id}:${w.updatedAt}`}
+                    kind="workorder"
+                    id={w.id}
+                    title="첨부 사진"
+                  />
                 </>
               ) : (
                 <OrderHistory
@@ -396,7 +407,9 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   onSuccess={(result) => {
                     setAction(null);
 
-                    notify("후속 작업지시를 등록했습니다.", { tone: "success" });
+                    notify("후속 작업지시를 등록했습니다.", {
+                      tone: "success",
+                    });
                     onOrder(result.id);
                   }}
                 />

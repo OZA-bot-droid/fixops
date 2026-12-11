@@ -65,7 +65,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           ? "신고 수정"
           : conversion
             ? technicianAccept
-              ? "신고 접수 및 작업지시 생성"
+              ? "신고 접수"
               : "신고 기반 작업지시 생성"
             : followUp
               ? "후속 작업지시 등록"

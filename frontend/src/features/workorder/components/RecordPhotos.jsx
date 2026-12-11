@@ -50,7 +50,6 @@ function PhotoViewer({ photos, selectedIndex, onChange, onClose }) {
           <span className="text-sm font-medium">
             첨부 사진 {selectedIndex + 1} / {photos.length}
           </span>
-
           <button
             type="button"
             onClick={onClose}
@@ -160,10 +159,24 @@ export default function RecordPhotos({
           throw new Error("사진 목록 응답 형식이 올바르지 않습니다.");
         }
 
-        // 2. 표시 순서 정렬
-        const sortedPhotos = [...result].sort(
-          (a, b) => a.position - b.position,
-        );
+        // 2. 사진 출처 및 표시 순서 정렬
+        const sourceOrder = {
+          REPORT: 0,
+          WORK_ORDER: 1,
+        };
+
+        const sortedPhotos = [...result].sort((a, b) => {
+          const sourceA = sourceOrder[a.source] ?? 99;
+          const sourceB = sourceOrder[b.source] ?? 99;
+
+          // 사진 출처 기준 정렬
+          if (sourceA !== sourceB) {
+            return sourceA - sourceB;
+          }
+
+          // 동일한 출처에서는 position 기준 정렬
+          return a.position - b.position;
+        });
 
         // 3. 개별 이미지 병렬 조회
         const loadedPhotos = await Promise.all(
@@ -327,16 +340,17 @@ export default function RecordPhotos({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((photo, index) => (
             <div key={photo.id}>
+              {/* 사진 조회 실패 */}
               {photo.failed ? (
                 <div
                   className="
-                    flex aspect-square items-center
-                    justify-center rounded-lg
-                    border border-fixops-border
-                    bg-fixops-background
-                    p-2 text-center text-xs
-                    text-fixops-muted
-                  "
+              flex aspect-square items-center
+              justify-center rounded-lg
+              border border-fixops-border
+              bg-fixops-background
+              p-2 text-center text-xs
+              text-fixops-muted
+            "
                 >
                   사진을 불러오지 못했습니다.
                 </div>
@@ -345,12 +359,12 @@ export default function RecordPhotos({
                   type="button"
                   onClick={() => openPhoto(photo.id)}
                   className="
-                    block aspect-square w-full
-                    overflow-hidden rounded-lg
-                    border border-fixops-border
-                    bg-fixops-background
-                    hover:opacity-90
-                  "
+              block aspect-square w-full
+              overflow-hidden rounded-lg
+              border border-fixops-border
+              bg-fixops-background
+              hover:opacity-90
+            "
                 >
                   <img
                     src={photo.url}
@@ -361,6 +375,7 @@ export default function RecordPhotos({
                 </button>
               )}
 
+              {/* 사진 표시 번호 */}
               <p className="mt-1 text-center text-xs text-fixops-muted">
                 사진 {index + 1}
               </p>
