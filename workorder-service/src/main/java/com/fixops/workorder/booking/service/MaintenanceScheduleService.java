@@ -19,6 +19,8 @@ import com.fixops.workorder.workorder.domain.WorkOrder;
 import com.fixops.workorder.workorder.domain.WorkOrderStatus;
 import com.fixops.workorder.workorder.repository.WorkOrderRepository;
 import com.fixops.workorder.booking.dto.ScheduleCancelDTO;
+import com.fixops.workorder.grpc.security.BookingConfirmationVerifier;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -55,9 +57,44 @@ public class MaintenanceScheduleService {
 
     private final Clock clock;
 
-    // 최초 예약 요청
+    private final BookingConfirmationVerifier confirmationVerifier;
+
+
+    // 기존 REST 방문 예약 등록
     public BookingIdempotencyService.StoredResponse createSchedule(ScheduleSaveDTO dto, String bearer,
                                                                    String requestKey) {
+
+        return createScheduleInternal(dto, bearer, requestKey, null, null, null, false);
+    }
+
+
+    // gRPC 방문 예약 등록
+    public BookingIdempotencyService.StoredResponse createScheduleForScope(ScheduleSaveDTO dto, String bearer,
+                                                                           String requestKey, Long organizationId,
+                                                                           Long complexId, String confirmationToken) {
+
+        // 1. 인증 범위 검증
+        if (organizationId == null || organizationId <= 0 || (complexId != null && complexId <= 0)) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // 2. 사용자 최종 확인 증표 필수
+        if (confirmationToken == null || confirmationToken.isBlank()) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+        // 3. 기존 등록 로직 호출
+        return createScheduleInternal(dto, bearer, requestKey, organizationId, complexId, confirmationToken, true);
+    }
+
+
+    // 공통 방문 예약 등록 로직
+    private BookingIdempotencyService.StoredResponse createScheduleInternal(ScheduleSaveDTO dto, String bearer,
+                                                                            String requestKey, Long organizationId,
+                                                                            Long complexId, String confirmationToken,
+                                                                            boolean enforceScope) {
 
         // 1. 기본 입력값 검증
         validateCreateInput(dto);
@@ -69,25 +106,46 @@ public class MaintenanceScheduleService {
         WorkOrder workOrder = workOrderRepository.findByIdForUpdate(dto.getWorkOrderId()).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // 3. Member 인증·인가 및 예약 요청 권한 검증
+
+        // 3. gRPC 조직 및 단지 인증 범위 검증
+        if (enforceScope) {
+
+            if (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
+                                                                                                  workOrder.getComplexId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+
+        // 4. 기존 Member 인증·인가 및 예약 요청 권한 검증
         Long userId = accessPolicy.requireCreateSchedule(bearer, workOrder);
 
-        // 4. 요청 해시 계산
+
+        // 5. 요청 해시 계산
         String requestHash = hashGenerator.generateScheduleHash(dto);
 
 
-        // 5. 멱등성 요청 키 등록
+        // 6. gRPC 사용자 최종 확인 증표 검증
+        if (enforceScope) {
+
+            confirmationVerifier.verify(confirmationToken, BookingIdempotencyService.CREATE_SCHEDULE, userId,
+                                        workOrder.getOrganizationId(), workOrder.getComplexId(), workOrder.getId(),
+                                        requestKey, requestHash, clock.instant());
+        }
+
+
+        // 7. 멱등성 요청 키 등록
         BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(),
                                                                                workOrder.getOrganizationId(), userId,
                                                                                BookingIdempotencyService.CREATE_SCHEDULE,
                                                                                requestKey, requestHash,
                                                                                clock.instant());
 
-
         BookingIdempotency idempotency = claim.idempotency();
 
 
-        // 6. 기존 요청이면 최초 응답 반환
+        // 8. 기존 요청이면 최초 응답 반환
         if (!claim.newlyCreated()) {
 
             return new BookingIdempotencyService.StoredResponse(idempotency.getResponseStatus(),
@@ -95,20 +153,19 @@ public class MaintenanceScheduleService {
         }
 
 
-        // 7. 대기 시간이 발생할 수 있기 때문에 잠금 및 요청 키 처리 이후 기준 시각 결정
+        // 9. 잠금 및 요청 키 처리 이후 기준 시각 결정
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
 
-        // 8. WorkOrder 예약 가능 상태 검증
+        // 10. WorkOrder 예약 가능 상태 검증
         validateBookableWorkOrder(workOrder);
 
 
-        // 9. 담당 기술자 확인
+        // 11. 담당 기술자 확인
         Long technicianId = workOrder.getAssignedTo();
 
 
-        // 10. 방문 희망 시간 검증
-        // 서버에 저장된 예상 방문 소요시간
+        // 12. 서버에 저장된 예상 방문 소요시간 조회
         Integer durationMinutes = workOrder.getEstimatedDurationMinutes();
 
         if (durationMinutes == null) {
@@ -117,60 +174,59 @@ public class MaintenanceScheduleService {
         }
 
 
-        // 실제 예약 종료 시각 계산
+        // 13. 실제 예약 종료 시각 계산
         Instant expectedEndAt = dto.getStartAt().plus(durationMinutes, ChronoUnit.MINUTES);
 
 
-        // 요청 종료 시각이 서버 계산 결과와 일치하는지 확인
+        // 요청 종료 시각과 서버 계산 결과 비교
         if (!expectedEndAt.equals(dto.getEndAt())) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
 
-        // 방문 시간 정책 검증
+        // 14. 방문 시간 정책 검증
         deadlinePolicy.validateProposedTime(dto.getStartAt(), expectedEndAt, now);
 
 
-        // 11. 동일 WorkOrder 활성 예약 확인
+        // 15. 동일 WorkOrder 활성 예약 확인
         validateNoActiveSchedule(workOrder.getId());
 
 
-        // 12. 기술자 점유 시간 충돌 검사
+        // 16. 기술자 점유 시간 충돌 검사
         validateNoTimeConflict(technicianId, dto.getStartAt(), dto.getEndAt());
 
-        // 13. 즉시 확정 예약 생성
+
+        // 17. 즉시 확정 예약 생성
         MaintenanceSchedule schedule = MaintenanceSchedule.builder().workOrderId(workOrder.getId()).technicianId(
                 technicianId).requestedBy(userId).startAt(dto.getStartAt()).endAt(expectedEndAt).status(
                 MaintenanceScheduleStatus.CONFIRMED).confirmedAt(now).negotiationExpiresAt(null).currentProposalId(
                 null).requestReason(hashGenerator.normalizeReason(dto.getReason())).build();
 
 
-        // 14. 예약 저장 및 DB 제약조건 검증
-        // saveAndFlush - 최초 Schedule을 저장한 후 Schedule ID 발급뿐 아니라 DB 제약 위반을 해당 작업 중 명확하게 확인하기 위함
-        // 만약 saveAndFlush()한 이후 Proposal 생성에 실패하면 Schedule INSERT도 롤백
+        // 18. 예약 저장 및 DB 제약조건 검증
         scheduleRepository.saveAndFlush(schedule);
 
 
-        // 15. 응답 DTO 생성
+        // 19. 응답 DTO 생성
         ScheduleResponseDTO responseDTO = ScheduleResponseDTO.fromEntity(schedule);
 
 
-        // 16. 공통 API 응답 생성
+        // 20. 공통 API 응답 생성
         ApiResponse<ScheduleResponseDTO> response = ApiResponse.success(responseDTO);
 
 
-        // 17. JSON 응답 생성
+        // 21. JSON 응답 생성
         String responseBody = jsonMapper.writeValueAsString(response);
 
         int responseStatus = HttpStatus.CREATED.value();
 
 
-        // 18. 최초 응답 저장
+        // 22. 최초 응답 저장
         idempotencyService.saveResponse(idempotency, responseStatus, responseBody);
 
 
-        // 19. 응답 반환
+        // 23. 응답 반환
         return new BookingIdempotencyService.StoredResponse(responseStatus, responseBody);
     }
 

@@ -17,6 +17,9 @@ from app.tools.dev import register_dev_tools
 from app.tools.inventory import register as register_inventory_tools
 from app.tools.asset import register as register_asset_tools
 
+from app.tools.workorder import register as register_workorder_tools
+from app.tools.booking import register as register_booking_tools
+
 @asynccontextmanager
 async def lifespan(server):
     """MCP Server의 Lifecycle에 맞춰 Inventory HTTP Client를 생성하고 정리"""
@@ -37,6 +40,12 @@ register_inventory_tools(mcp)
 
 # Asset Service 조회 Tool 등록
 register_asset_tools(mcp)
+
+# WorkOrder Service REST 조회 Tool
+register_workorder_tools(mcp)
+
+# Booking Service gRPC 조회 Tool
+register_booking_tools(mcp)
 
 def main() -> None:
     """로그 보호 및 OpenTelemetry를 초기화하고 MCP Server를 실행"""

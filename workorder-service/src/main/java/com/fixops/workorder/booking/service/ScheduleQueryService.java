@@ -80,6 +80,9 @@ public class ScheduleQueryService {
 
     private final MemberAuthorizationClient memberAuthorizationClient;
 
+    // gRPC 예약 이력 최대 조회 건수
+    private static final int MAX_GRPC_HISTORY_SIZE = 100;
+
     // 관리자 예약 목록
     public Page<ScheduleReadDTO> getSchedules(ScheduleSearchDTO dto, String bearer) {
 
@@ -159,8 +162,33 @@ public class ScheduleQueryService {
     }
 
 
-    // 예약 상세 조회
+    // 기존 REST 예약 상세 조회
     public ScheduleReadDTO getSchedule(Long scheduleId, String bearer) {
+
+        return querySchedule(scheduleId, bearer, null, null, false);
+    }
+
+    // gRPC 인증 범위 기반 예약 상세 조회
+    public ScheduleReadDTO getScheduleForScope(Long scheduleId, String bearer, Long organizationId, Long complexId) {
+
+        // 1. 필수 ID 검증
+        validateRequiredId(scheduleId);
+
+        validateRequiredId(organizationId);
+
+        // 2. 선택적 단지 ID 검증
+        if (complexId != null) {
+
+            validateRequiredId(complexId);
+        }
+
+        // 3. 공통 예약 상세 조회
+        return querySchedule(scheduleId, bearer, organizationId, complexId, true);
+    }
+
+    // 공통 방문 예약 상세 조회
+    private ScheduleReadDTO querySchedule(Long scheduleId, String bearer, Long organizationId, Long complexId,
+                                          boolean enforceScope) {
 
         // 1. 예약 조회
         MaintenanceSchedule schedule = findSchedule(scheduleId);
@@ -168,22 +196,31 @@ public class ScheduleQueryService {
         // 2. 연결된 작업지시 조회
         WorkOrder workOrder = findWorkOrder(schedule.getWorkOrderId());
 
-        // 3. 예약 조회 권한 검증
+        // 3. gRPC 조직 및 단지 범위 검증
+        if (enforceScope) {
+
+            if (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId, workOrder.getComplexId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+        // 4. 기존 예약 조회 권한 검증
         Long userId = accessPolicy.requireViewSchedule(bearer, workOrder, schedule);
 
-        // 4. 현재 일정 협의 정보 조회
+        // 5. 현재 일정 협의 정보 조회
         ScheduleProposal proposal = findCurrentProposal(schedule);
 
-        // 5. 동일한 기준 시각 사용
+        // 6. 동일한 기준 시각 사용
         Instant now = clock.instant();
 
-        // 6. 이전 미완료 예약 조회
+        // 7. 이전 미완료 예약 조회
         Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(List.of(schedule), now);
 
-        // 7. 담당 기술자 및 예약 요청자 이름 조회
+        // 8. 담당 기술자 및 예약 요청자 이름 조회
         Map<Long, String> memberNames = resolveScheduleMemberNames(bearer, workOrder, schedule);
 
-        // 8. 회원 이름을 포함한 DTO 반환
+        // 9. 회원 이름을 포함한 DTO 반환
         return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes, memberNames);
     }
 
@@ -201,25 +238,81 @@ public class ScheduleQueryService {
                 ScheduleProposalResponseDTO::fromEntity).toList();
     }
 
-
-    // WorkOrder별 전체 예약 이력 조회
+    // 기존 REST 작업지시별 예약 이력 조회
     public List<ScheduleReadDTO> getWorkOrderSchedules(Long workOrderId, String bearer) {
 
+        return queryWorkOrderSchedules(workOrderId, bearer, null, null, false, null);
+    }
+
+
+    // gRPC 작업지시별 예약 이력 조회
+    public List<ScheduleReadDTO> getWorkOrderSchedulesForScope(Long workOrderId, String bearer, Long organizationId,
+                                                               Long complexId, int limit) {
+
+        // 1. 필수 ID 검증
+        validateRequiredId(workOrderId);
+        validateRequiredId(organizationId);
+
+        // 2. 선택적 단지 ID 검증
+        validateOptionalId(complexId);
+
+        // 3. 조회 건수 검증
+        if (limit < 1 || limit > MAX_GRPC_HISTORY_SIZE) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // 4. 공통 조회
+        return queryWorkOrderSchedules(workOrderId, bearer, organizationId, complexId, true, limit);
+    }
+
+
+    // 공통 작업지시별 예약 이력 조회
+    private List<ScheduleReadDTO> queryWorkOrderSchedules(Long workOrderId, String bearer, Long organizationId,
+                                                          Long complexId, boolean enforceScope, Integer limit) {
+
+        // 1. 작업지시 조회
         WorkOrder workOrder = findWorkOrder(workOrderId);
 
+        // 2. gRPC 조직 및 단지 범위 검증
+        if (enforceScope) {
+
+            if (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
+                                                                                                  workOrder.getComplexId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+        // 3. 기존 작업지시별 예약 이력 조회 권한 검증
         Long userId = accessPolicy.requireWorkOrderSchedules(bearer, workOrder);
 
-        List<MaintenanceSchedule> schedules = scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(
-                workOrderId);
+        // 4. 방문 예약 이력 조회
+        List<MaintenanceSchedule> schedules;
 
-        // 현재 Proposal 일괄 조회
+        if (limit == null) {
+
+            // 기존 REST 전체 조회 유지
+            schedules = scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrderId);
+
+        } else {
+
+            // gRPC 최대 조회 건수 + 1건 조회
+            // 추가 1건은 truncated 판단에 사용
+            schedules = scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrderId, PageRequest.of(0,
+                                                                                                                   limit + 1)).getContent();
+        }
+
+        // 5. 현재 Proposal 일괄 조회
         Map<Long, ScheduleProposal> proposals = loadProposals(schedules);
 
+        // 6. 동일한 기준 시각 사용
         Instant now = clock.instant();
 
-        // 이전 미완료 예약 일괄 조회
+        // 7. 이전 미완료 예약 일괄 조회
         Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(schedules, now);
 
+        // 8. 기존 DTO 변환 로직 유지
         return schedules.stream().map(
                 schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId, now,
                                       overdueEndTimes)).toList();
@@ -227,7 +320,29 @@ public class ScheduleQueryService {
 
 
     // 내 신고 상세의 방문 예약 정보 조회
+    // REST 신고 기반 방문 예약 정보 조회
     public ReportBookingContextDTO getReportBookingContext(Long reportId, String bearer) {
+
+        return queryReportBookingContext(reportId, bearer, null, null, false);
+    }
+
+
+    // gRPC 신고 기반 방문 예약 정보 조회
+    public ReportBookingContextDTO getReportBookingContextForScope(Long reportId, String bearer, Long organizationId,
+                                                                   Long complexId) {
+
+        // gRPC 인증 범위 검증
+        if (organizationId == null || organizationId <= 0 || (complexId != null && complexId <= 0)) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        return queryReportBookingContext(reportId, bearer, organizationId, complexId, true);
+    }
+
+    // 공통 신고 기반 방문 예약 정보 조회
+    private ReportBookingContextDTO queryReportBookingContext(Long reportId, String bearer, Long organizationId,
+                                                              Long complexId, boolean scoped) {
 
         validateRequiredId(reportId);
 
@@ -235,10 +350,19 @@ public class ScheduleQueryService {
         Report report = reportRepository.findById(reportId).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
+
         // 2. 신고 소유권 및 일반 사용자 역할 검증
         AuthorizationDecision decision = reportAuthorization.requireOwner(bearer, report);
 
         if (decision.role() != MemberRole.USER) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+
+        // 3. gRPC 조직 및 단지 범위 검증
+        if (scoped && (!Objects.equals(organizationId, report.getOrganizationId()) || !Objects.equals(complexId,
+                                                                                                      report.getComplexId()))) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
@@ -441,7 +565,33 @@ public class ScheduleQueryService {
     }
 
     // 일반 사용자 본인 신고의 전체 예약 이력 조회
+    // 기존 REST 신고별 예약 이력 조회
     public Page<ReportBookingHistoryDTO> getReportBookingHistory(Long reportId, String bearer, int page, int size) {
+
+        return queryReportBookingHistory(reportId, bearer, page, size, null, null, false);
+    }
+
+    // gRPC 신고별 예약 이력 조회
+    public Page<ReportBookingHistoryDTO> getReportBookingHistoryForScope(Long reportId, String bearer,
+                                                                         Long organizationId, Long complexId, int page,
+                                                                         int size) {
+
+        // 1. 필수 ID 검증
+        validateRequiredId(reportId);
+        validateRequiredId(organizationId);
+
+        // 2. 선택적 단지 ID 검증
+        validateOptionalId(complexId);
+
+        // 3. 공통 예약 이력 조회
+        return queryReportBookingHistory(reportId, bearer, page, size, organizationId, complexId, true);
+    }
+
+
+    // 공통 신고별 예약 이력 조회
+    private Page<ReportBookingHistoryDTO> queryReportBookingHistory(Long reportId, String bearer, int page, int size,
+                                                                    Long organizationId, Long complexId,
+                                                                    boolean enforceScope) {
 
         // 1. 신고 ID 검증
         validateRequiredId(reportId);
@@ -456,7 +606,7 @@ public class ScheduleQueryService {
         Report report = reportRepository.findById(reportId).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        // 4. 신고 소유권 및 역할 검증
+        // 4. 기존 신고 소유권 및 역할 검증
         AuthorizationDecision decision = reportAuthorization.requireOwner(bearer, report);
 
         if (decision.role() != MemberRole.USER) {
@@ -464,27 +614,35 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }
 
-        // 5. 페이지 설정
+        // 5. gRPC 조직 및 단지 범위 검증
+        if (enforceScope) {
+
+            if (!Objects.equals(organizationId, report.getOrganizationId()) || !Objects.equals(complexId,
+                                                                                               report.getComplexId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+        // 6. 페이지 설정
         Pageable pageable = PageRequest.of(page, size);
 
-        // 6. 연결된 작업지시가 없는 경우
+        // 7. 연결된 작업지시가 없는 경우
         if (report.getWorkOrderId() == null) {
 
             return Page.empty(pageable);
         }
 
-        // 7. 연결된 작업지시의 업무 범위 검증
+        // 8. 연결된 작업지시 업무 범위 검증
         WorkOrder workOrder = findScopedReportWorkOrder(report);
 
-        // 8. 해당 작업지시의 예약 이력 페이지 조회
+        // 9. 해당 작업지시의 예약 이력 페이지 조회
         return scheduleRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId(), pageable).map(
                 ReportBookingHistoryDTO::fromEntity);
     }
 
-    // =====================================
-    // 8. 검색 조건 및 페이지네이션 검증
-    // =====================================
 
+    // 8. 검색 조건 및 페이지네이션 검증
     private Pageable validateSearch(ScheduleSearchDTO dto) {
 
         if (dto == null) {
@@ -510,7 +668,6 @@ public class ScheduleQueryService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-
         // 시작 시각과 종료 시각이 모두 존재하는 경우
         // 반드시 시작 < 종료 조건 만족
         if (dto.getFromAt() != null && dto.getToAt() != null && !dto.getFromAt().isBefore(dto.getToAt())) {
@@ -521,7 +678,6 @@ public class ScheduleQueryService {
 
         // 정렬 규칙 검증
         Sort sort = parseSort(dto.getSort());
-
 
         return PageRequest.of(dto.getPage(), dto.getSize(), sort);
     }
