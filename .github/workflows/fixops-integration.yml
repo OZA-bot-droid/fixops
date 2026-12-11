@@ -1,0 +1,76 @@
+name: FixOps Integration
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main, develop, 'release/**']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: fixops-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-fixture
+      - name: Build images
+        run: docker compose build
+      - name: Start infrastructure and services
+        run: docker compose up -d --wait --wait-timeout 240
+      - name: Verify migration and database extensions
+        shell: bash
+        run: |
+          cid=$(docker compose ps -aq ai-migrate)
+          test -n "$cid"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$cid")" = 0
+          test "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited
+          docker compose exec -T postgres psql -U postgres -d ai_db -v ON_ERROR_STOP=1 -Atc "SELECT extversion FROM pg_extension WHERE extname='vector'" | grep -E '^[0-9]'
+          docker compose exec -T redis sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -q PONG'
+          docker compose exec -T rabbitmq rabbitmq-diagnostics -q check_running
+      - name: Verify internal service HTTP readiness
+        shell: bash
+        run: |
+          docker compose exec -T ai python - <<'PYTHON'
+          import urllib.request, urllib.error, time, json
+          endpoints = { 'member':'http://member:8081/actuator/health', 'asset':'http://asset:8082/actuator/health', 'workorder':'http://workorder:8083/actuator/health', 'inventory':'http://inventory:8084/actuator/health', 'gateway':'http://gateway:8080/actuator/health', 'ai':'http://ai:8085/health/ready' }
+          pending=dict(endpoints)
+          deadline=time.monotonic()+180
+          while pending and time.monotonic()<deadline:
+              for name,url in list(pending.items()):
+                  try:
+                      with urllib.request.urlopen(url, timeout=3) as r:
+                          body=json.load(r)
+                          if r.status==200 and str(body.get('status','')).upper() in ('UP','READY','OK','HEALTHY'):
+                              print(name, 'ready', flush=True); pending.pop(name)
+                  except (OSError,ValueError): pass
+              if pending: time.sleep(3)
+          if pending: raise SystemExit('Readiness failed: '+', '.join(pending))
+          PYTHON
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:8088/ -o /dev/null
+      - name: Verify MCP protocol and tools
+        run: |
+          docker compose exec -T ai python - <<'PYTHON'
+          import asyncio
+          from mcp import Client
+          from mcp.client.streamable_http import streamable_http_client
+          async def main():
+              async with asyncio.timeout(45):
+                  async with Client(streamable_http_client('http://mcp:8090/mcp')) as client:
+                      result=await client.list_tools()
+                      names={t.name for t in getattr(result,'tools',result)}
+                      required={'get_work_order','search_work_orders','get_my_work_orders','get_available_slots'}
+                      missing=required-names
+                      if missing: raise RuntimeError('Missing MCP tools: '+', '.join(sorted(missing)))
+          asyncio.run(main())
+          PYTHON
+      - name: Collect safe container state
+        if: always()
+        run: docker compose ps -a
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v --remove-orphans
