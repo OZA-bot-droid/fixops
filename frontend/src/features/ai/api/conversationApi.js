@@ -40,6 +40,32 @@ async function streamAdapter(config) {
   }
 }
 
+// 대화방 생성
+export async function createConversation({
+  organizationId,
+  complexId,
+  title,
+  requestKey,
+  signal,
+}) {
+  const response = await api.post(
+    BASE,
+    {
+      complex_id: complexId,
+      title,
+    },
+    {
+      headers: {
+        ...orgHeaders(organizationId),
+        "Idempotency-Key": requestKey,
+      },
+      signal,
+    },
+  );
+
+  return unwrap(response);
+}
+
 // 대화방 목록 조회
 export async function fetchConversations({ organizationId, complexId, signal }) {
   const response = await api.get(BASE, {
