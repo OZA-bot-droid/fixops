@@ -42,12 +42,12 @@ class NotificationSourceVerificationClient {
     }
     boolean verify(NotificationEventV4Decoder.Event e){
         if(e.type()==NotificationEventV4Decoder.Type.MEMBER_JOIN_DECIDED)return joins.verify(e);
-        Map<String,Object> request=request(e);
+        Map<String,Object> request=proofRequest(e);
         if(request==null)return false;
         Endpoint ep=endpoints.get(e.type().source);
         if(ep==null||ep.key().length()<43)throw unavailable();
         try{
-            var response=ep.client().post().uri(ep.path()).headers(h->h.setBearerAuth(ep.key()))
+            var response=ep.client().post().uri("INVENTORY".equals(e.type().source)?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
                 .body(request).retrieve()
                 .onStatus(status->!status.is2xxSuccessful()&&!status.isError(),(req,res)->{throw unavailable();})
                 .body(tools.jackson.databind.JsonNode.class);
@@ -56,6 +56,15 @@ class NotificationSourceVerificationClient {
             if(ex.getStatusCode().value()==404||ex.getStatusCode().value()==400||ex.getStatusCode().value()==422)return false;
             throw unavailable();
         }catch(RestClientException ex){throw unavailable();}
+    }
+    static Map<String,Object> proofRequest(NotificationEventV4Decoder.Event e){
+        var r=request(e);
+        if(r==null||!"INVENTORY".equals(e.type().source))return r;
+        if(e.actorMemberId()==null||e.actorMemberId()<=0||e.operationId()!=null)return null;
+        r.put("eventId",e.eventId().toString());
+        r.put("actorMemberId",e.actorMemberId());
+        r.put("occurredAt",e.occurredAt().toString());
+        return r;
     }
     static Map<String,Object> request(NotificationEventV4Decoder.Event e){
         Map<String,Object> r=new LinkedHashMap<>();
