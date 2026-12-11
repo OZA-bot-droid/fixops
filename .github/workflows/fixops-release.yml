@@ -1,0 +1,32 @@
+name: FixOps Release
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+# Release gate only: no cloud credentials, image push or deployment.
+jobs:
+  ci:
+    uses: ./.github/workflows/fixops-ci.yml
+  integration:
+    uses: ./.github/workflows/fixops-integration.yml
+  security:
+    uses: ./.github/workflows/fixops-security.yml
+  release-gate:
+    needs: [ci, integration, security]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every validation to succeed
+        env:
+          CI_RESULT: ${{ needs.ci.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+        run: |
+          printf 'CI=%s Integration=%s Security=%s\n' "$CI_RESULT" "$INTEGRATION_RESULT" "$SECURITY_RESULT"
+          test "$CI_RESULT" = success
+          test "$INTEGRATION_RESULT" = success
+          test "$SECURITY_RESULT" = success
+          printf 'Release validation passed for %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
