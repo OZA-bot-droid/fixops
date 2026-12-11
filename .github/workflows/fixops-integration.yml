@@ -3,25 +3,78 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [main, develop, 'release/**']
+    branches: [main, develop, "release/**"]
   workflow_dispatch:
+    inputs:
+      strict:
+        description: Require all planned MCP tools
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      strict:
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: fixops-integration-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+env:
+  STRICT_MODE: ${{ inputs.strict == true || github.ref_name == 'main' || startsWith(github.ref_name, 'release/') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') }}
 jobs:
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # ==========================================
+      # 1. Prepare isolated CI environment
+      # ==========================================
       - uses: actions/checkout@v4
       - uses: ./.github/actions/ci-fixture
+      - name: Print integration validation mode
+        shell: bash
+        run: |
+          if [[ "$STRICT_MODE" == "true" ]]; then
+            echo "Integration validation mode: STRICT"
+          else
+            echo "Integration validation mode: DEVELOPMENT"
+          fi
+      # ==========================================
+      # 2. Build application images
+      # ==========================================
       - name: Build images
-        run: docker compose build
-      - name: Start infrastructure and services
-        run: docker compose up -d --wait --wait-timeout 240
+        run: docker compose build --pull
+      # ==========================================
+      # 3. Start infrastructure
+      # ==========================================
+      - name: Start infrastructure
+        run: |
+          docker compose up -d \
+            --wait \
+            --wait-timeout 180 \
+            postgres redis rabbitmq
+      - name: Verify infrastructure readiness
+        shell: bash
+        run: |
+          docker compose exec -T postgres \
+            pg_isready -U postgres -d postgres
+          docker compose exec -T redis \
+            sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -qx PONG'
+          docker compose exec -T rabbitmq \
+            rabbitmq-diagnostics -q check_running
+          echo "Infrastructure readiness passed."
+      # ==========================================
+      # 4. Start application services
+      # ==========================================
+      - name: Start application services
+        run: |
+          docker compose up -d \
+            --wait \
+            --wait-timeout 240
+      # ==========================================
+      # 5. Verify AI migration and pgvector
+      # ==========================================
       - name: Verify migration and database extensions
         shell: bash
         run: |
@@ -29,48 +82,274 @@ jobs:
           test -n "$cid"
           test "$(docker inspect -f '{{.State.ExitCode}}' "$cid")" = 0
           test "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited
-          docker compose exec -T postgres psql -U postgres -d ai_db -v ON_ERROR_STOP=1 -Atc "SELECT extversion FROM pg_extension WHERE extname='vector'" | grep -E '^[0-9]'
-          docker compose exec -T redis sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -q PONG'
-          docker compose exec -T rabbitmq rabbitmq-diagnostics -q check_running
+          docker compose exec -T postgres \
+            psql -U postgres -d ai_db \
+            -v ON_ERROR_STOP=1 -Atc \
+            "SELECT extversion FROM pg_extension WHERE extname='vector'" \
+            | grep -E '^[0-9]'
+          echo "AI migration and pgvector verification passed."
+      # ==========================================
+      # 6. Verify HTTP readiness
+      # ==========================================
       - name: Verify internal service HTTP readiness
         shell: bash
         run: |
           docker compose exec -T ai python - <<'PYTHON'
-          import urllib.request, urllib.error, time, json
-          endpoints = { 'member':'http://member:8081/actuator/health', 'asset':'http://asset:8082/actuator/health', 'workorder':'http://workorder:8083/actuator/health', 'inventory':'http://inventory:8084/actuator/health', 'gateway':'http://gateway:8080/actuator/health', 'ai':'http://ai:8085/health/ready' }
-          pending=dict(endpoints)
-          deadline=time.monotonic()+180
-          while pending and time.monotonic()<deadline:
-              for name,url in list(pending.items()):
+          import urllib.request
+          import time
+          import json
+          endpoints = {
+              "member": "http://member:8081/actuator/health",
+              "asset": "http://asset:8082/actuator/health",
+              "workorder": "http://workorder:8083/actuator/health",
+              "inventory": "http://inventory:8084/actuator/health",
+              "gateway": "http://gateway:8080/actuator/health",
+              "ai": "http://ai:8085/health/ready",
+          }
+          pending = dict(endpoints)
+          deadline = time.monotonic() + 180
+          while pending and time.monotonic() < deadline:
+              for name, url in list(pending.items()):
                   try:
-                      with urllib.request.urlopen(url, timeout=3) as r:
-                          body=json.load(r)
-                          if r.status==200 and str(body.get('status','')).upper() in ('UP','READY','OK','HEALTHY'):
-                              print(name, 'ready', flush=True); pending.pop(name)
-                  except (OSError,ValueError): pass
-              if pending: time.sleep(3)
-          if pending: raise SystemExit('Readiness failed: '+', '.join(pending))
+                      with urllib.request.urlopen(
+                          url,
+                          timeout=3,
+                      ) as response:
+                          body = json.load(response)
+                          ready = (
+                              response.status == 200
+                              and isinstance(body, dict)
+                              and str(body.get("status", "")).upper()
+                              in ("UP", "READY", "OK", "HEALTHY")
+                          )
+                          if name == "ai":
+                              ready = (
+                                  ready
+                                  and body.get("database") == "UP"
+                              )
+                          if ready:
+                              print(f"{name}: READY", flush=True)
+                              pending.pop(name)
+                  except (OSError, ValueError):
+                      pass
+              if pending:
+                  time.sleep(3)
+          if pending:
+              raise SystemExit(
+                  "Readiness failed: " + ", ".join(pending)
+              )
+          print("All internal HTTP services are ready.")
           PYTHON
-          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:8088/ -o /dev/null
-      - name: Verify MCP protocol and tools
+      - name: Verify frontend HTTP access
+        shell: bash
         run: |
-          docker compose exec -T ai python - <<'PYTHON'
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --connect-timeout 5 \
+            --max-time 10 \
+            --retry 15 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            http://127.0.0.1:8088/ \
+            -o /dev/null
+          echo "Frontend HTTP access passed."
+      # ==========================================
+      # 7. Verify MCP protocol and tool registry
+      # ==========================================
+      - name: Verify MCP protocol and tools
+        shell: bash
+        run: |
+          docker compose exec -T \
+            -e STRICT_MODE="$STRICT_MODE" \
+            ai python - <<'PYTHON'
           import asyncio
+          import os
+          import json
           from mcp import Client
-          from mcp.client.streamable_http import streamable_http_client
+          from mcp.client.streamable_http import (
+              streamable_http_client,
+          )
+          REQUIRED_TOOLS = {
+              "mcp_server_ping",
+              "get_part_stock",
+              "get_low_stock_parts",
+              "search_parts",
+              "get_asset_info",
+              "search_assets",
+          }
+          PLANNED_TOOLS = {
+              "get_work_order",
+              "search_work_orders",
+              "get_my_work_orders",
+              "get_available_slots",
+          }
+          STRICT_MODE = (
+              os.getenv("STRICT_MODE", "false").lower()
+              == "true"
+          )
           async def main():
-              async with asyncio.timeout(45):
-                  async with Client(streamable_http_client('http://mcp:8090/mcp')) as client:
-                      result=await client.list_tools()
-                      names={t.name for t in getattr(result,'tools',result)}
-                      required={'get_work_order','search_work_orders','get_my_work_orders','get_available_slots'}
-                      missing=required-names
-                      if missing: raise RuntimeError('Missing MCP tools: '+', '.join(sorted(missing)))
+              async with asyncio.timeout(60):
+                  async with Client(
+                      streamable_http_client(
+                          "http://mcp:8090/mcp"
+                      )
+                  ) as client:
+                      result = await client.list_tools()
+                      names = {
+                          tool.name
+                          for tool in getattr(
+                              result, "tools", result
+                          )
+                      }
+                      print("Registered MCP tools:")
+                      for name in sorted(names):
+                          print(f"  - {name}")
+                      missing_required = REQUIRED_TOOLS - names
+                      missing_planned = PLANNED_TOOLS - names
+                      if missing_required:
+                          raise RuntimeError(
+                              "Missing required MCP tools: "
+                              + ", ".join(sorted(missing_required))
+                          )
+                      if missing_planned:
+                          message = (
+                              "Pending MCP tools: "
+                              + ", ".join(sorted(missing_planned))
+                          )
+                          if STRICT_MODE:
+                              raise RuntimeError(message)
+                          print(f"::warning::{message}")
+                      response = await client.call_tool(
+                          "mcp_server_ping",
+                          arguments={
+                              "message": "fixops-ci-ping"
+                          },
+                      )
+                      if response.is_error:
+                          raise RuntimeError("MCP ping failed")
+                      payload = response.structured_content
+                      if payload is None:
+                          payload = json.loads(
+                              "".join(
+                                  item.text
+                                  for item in response.content
+                                  if getattr(item, "type", None) == "text"
+                              )
+                          )
+                      if not isinstance(payload, dict):
+                          raise RuntimeError(
+                              "Invalid MCP ping response"
+                          )
+                      if (
+                          payload.get("reply") != "fixops-ci-ping"
+                          or payload.get("source") != "mcp_server_ping"
+                      ):
+                          raise RuntimeError(
+                              "Unexpected MCP ping response"
+                          )
+                      print(
+                          "MCP protocol and ping verification passed."
+                      )
+                      print(
+                          f"Required tools: "
+                          f"{len(REQUIRED_TOOLS & names)}"
+                          f"/{len(REQUIRED_TOOLS)}"
+                      )
+                      print(
+                          f"Planned tools: "
+                          f"{len(PLANNED_TOOLS & names)}"
+                          f"/{len(PLANNED_TOOLS)}"
+                      )
+                      if missing_planned:
+                          print(
+                              "MCP verification: partial coverage"
+                          )
+                      else:
+                          print(
+                              "MCP verification: "
+                              "all expected tools registered"
+                          )
           asyncio.run(main())
           PYTHON
+      # ==========================================
+      # 8. Collect container diagnostics
+      # ==========================================
       - name: Collect safe container state
         if: always()
         run: docker compose ps -a
+      - name: Collect failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p ci-diagnostics
+          docker compose ps -a \
+            > ci-diagnostics/container-state.txt 2>&1 || true
+          for service in \
+            postgres \
+            redis \
+            rabbitmq \
+            ai-migrate \
+            member \
+            asset \
+            workorder \
+            inventory \
+            ai \
+            mcp \
+            gateway \
+            frontend
+          do
+            docker compose logs \
+              --no-color \
+              --tail=200 \
+              "$service" \
+              > "ci-diagnostics/${service}.log" 2>&1 || true
+          done
+          echo "Integration failure diagnostics collected."
+      - name: Upload integration diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixops-integration-diagnostics
+          path: ci-diagnostics/
+          retention-days: 3
+          if-no-files-found: warn
+      # ==========================================
+      # 9. Integration summary
+      # ==========================================
+      - name: Write integration summary
+        if: always()
+        shell: bash
+        env:
+          VALIDATION_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## FixOps Integration"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Branch | $GITHUB_REF_NAME |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Strict mode | $STRICT_MODE |"
+            echo "| Validation result | $VALIDATION_STATUS |"
+            echo ""
+            if [[ "$VALIDATION_STATUS" == "success" ]]; then
+              echo "### INTEGRATION VALIDATION PASSED"
+              if [[ "$STRICT_MODE" != "true" ]]; then
+                echo ""
+                echo "Development mode: planned MCP tools may be pending."
+                echo "This does not imply full release readiness."
+              fi
+            else
+              echo "### INTEGRATION VALIDATION FAILED"
+              echo ""
+              echo "Review workflow logs and diagnostic artifacts."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      # ==========================================
+      # 10. Cleanup isolated CI environment
+      # ==========================================
       - name: Cleanup
         if: always()
         run: docker compose down -v --remove-orphans

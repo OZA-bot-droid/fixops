@@ -3,7 +3,7 @@ on:
   push:
     branches: [develop]
   pull_request:
-    branches: [main, develop, 'release/**']
+    branches: [main, develop, "release/**"]
   workflow_dispatch:
   workflow_call:
 permissions:
@@ -12,11 +12,16 @@ concurrency:
   group: fixops-security-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # ==========================================
+  # 1. Repository Security Scan
+  # ==========================================
   source:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Repository dependency, secret and configuration scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -24,26 +29,49 @@ jobs:
           scan-ref: .
           scanners: vuln,secret,misconfig
           severity: HIGH,CRITICAL
-          exit-code: '1'
+          exit-code: "1"
           format: table
           output: trivy-source.txt
+      - name: Source security report status
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f trivy-source.txt ]]; then
+            echo "Source security report generated."
+            echo "Review the uploaded artifact."
+          else
+            echo "::warning::Source security report not found."
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: trivy-source
           path: trivy-source.txt
+          retention-days: 14
+          if-no-files-found: warn
+  # ==========================================
+  # 2. Application Image Security Scan
+  # ==========================================
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        service: [member, asset, workorder, inventory, gateway, ai, mcp, frontend]
+        service:
+          - member
+          - asset
+          - workorder
+          - inventory
+          - gateway
+          - ai
+          - mcp
+          - frontend
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/ci-fixture
       - name: Build target image
-        run: docker compose build ${{ matrix.service }}
+        run: docker compose build --pull ${{ matrix.service }}
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -51,11 +79,72 @@ jobs:
           image-ref: fixops-${{ matrix.service }}:latest
           scanners: vuln
           severity: HIGH,CRITICAL
-          exit-code: '1'
+          exit-code: "1"
           format: table
           output: trivy-image.txt
+      - name: Print image security report
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f trivy-image.txt ]]; then
+            echo "::group::Security report - ${{ matrix.service }}"
+            cat trivy-image.txt
+            echo "::endgroup::"
+          else
+            echo "::warning::Image security report not found."
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: trivy-image-${{ matrix.service }}
           path: trivy-image.txt
+          retention-days: 14
+          if-no-files-found: warn
+  # ==========================================
+  # 3. Infrastructure Image Security Scan
+  # ==========================================
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: postgres
+            image: pgvector/pgvector:0.8.2-pg16-bookworm
+          - service: redis
+            image: redis:7.4-alpine
+          - service: rabbitmq
+            image: rabbitmq:4.2.9-management
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull infrastructure image
+        run: docker pull "${{ matrix.image }}"
+      - name: Scan infrastructure image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+          output: trivy-infrastructure.txt
+      - name: Print infrastructure security report
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f trivy-infrastructure.txt ]]; then
+            echo "::group::Security report - ${{ matrix.service }}"
+            cat trivy-infrastructure.txt
+            echo "::endgroup::"
+          else
+            echo "::warning::Infrastructure security report not found."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-infrastructure-${{ matrix.service }}
+          path: trivy-infrastructure.txt
+          retention-days: 14
+          if-no-files-found: warn
