@@ -5,12 +5,12 @@ import logging
 from fastapi import HTTPException
 from langchain.agents.middleware import AgentMiddleware
 
-from app.conversations.history import _get_token_encoding
+from app.conversations.history import get_token_encoding
 
 logger = logging.getLogger(__name__)
 
 def estimate_input_tokens(messages, tools, system_message, model_name):
-    encoding = _get_token_encoding(model_name)
+    encoding = get_token_encoding(model_name)
     def count(value):
         return len(
             encoding.encode(

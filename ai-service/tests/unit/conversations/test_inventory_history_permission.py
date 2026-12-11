@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from app.conversations.access import (
     referenced_document_ids, message_is_accessible, mask_inaccessible_messages,
     filter_history_messages, require_inventory_sources, require_document_sources,
-    _INVENTORY_READ,
+    INVENTORY_READ,
 )
 from app.conversations import access
 from app.schemas.auth import VerifiedUserContext
@@ -14,11 +14,11 @@ USER=VerifiedUserContext(member_id=1,organization_id=2,role="ADMIN")
 
 def test_inventory_history_is_conservatively_hidden():
     message={"role":"assistant","content":"private stock","sources":[MARKER]}
-    assert referenced_document_ids([message])=={_INVENTORY_READ}
+    assert referenced_document_ids([message])=={INVENTORY_READ}
     assert not message_is_accessible(message,set())
     assert filter_history_messages([{"role":"user","content":"stock"},message],set())==[]
     assert "private stock" not in mask_inaccessible_messages([message],set())[0]["content"]
-    assert mask_inaccessible_messages([message],{_INVENTORY_READ})[0]["sources"]==[]
+    assert mask_inaccessible_messages([message],{INVENTORY_READ})[0]["sources"]==[]
 
 @pytest.mark.asyncio
 async def test_inventory_marker_requires_only_inventory_permission(monkeypatch):
@@ -41,7 +41,7 @@ async def test_live_inventory_capability_independent_of_document_role(monkeypatc
     monkeypatch.setattr(access,"authorize_inventory_read",check)
     assert await effective_inventory_access(USER,3,"fixture") is True
     message={"role":"assistant","content":"stock","sources":[MARKER]}
-    allowed=get_allowed_document_ids(None, document_ids={_INVENTORY_READ},
+    allowed=get_allowed_document_ids(None, document_ids={INVENTORY_READ},
         member_id=1,organization_id=2,complex_id=3,role="USER",inventory_allowed=True)
     assert message_is_accessible(message,allowed)
     check.side_effect=HTTPException(status_code=403)

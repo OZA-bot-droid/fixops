@@ -27,8 +27,8 @@ from app.conversations.access import (
     effective_inventory_access,
     effective_asset_access,
     require_asset_sources,
-    _ASSET_READ,
-    _INVENTORY_READ,
+    ASSET_READ,
+    INVENTORY_READ,
     message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
@@ -638,8 +638,8 @@ async def require_stream_document_access(user, complex_id, access_token, sources
             organization_id=user.organization_id,
             complex_id=complex_id,
             role=user.role,
-            inventory_allowed=_INVENTORY_READ in document_ids,
-            asset_allowed=_ASSET_READ in document_ids,
+            inventory_allowed=INVENTORY_READ in document_ids,
+            asset_allowed=ASSET_READ in document_ids,
         )
 
         if any(i > 0 for i in document_ids):

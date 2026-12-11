@@ -85,7 +85,7 @@ def build_conversation_history(
     return history
 
 
-def _get_token_encoding(model_name: str):
+def get_token_encoding(model_name: str):
     """LLM Model에 맞는 Tokenizer를 반환"""
     try:
         return tiktoken.encoding_for_model(model_name)
@@ -114,7 +114,7 @@ def trim_history_by_tokens(
     if token_budget <= 0:
         raise ValueError("Token budget must be positive")
 
-    encoding = _get_token_encoding(model_name)
+    encoding = get_token_encoding(model_name)
 
     # 완전한 user -> assistant 쌍만 대상으로 한다.
     # 정상적인 저장 구조에서는 항상 쌍으로 저장된다.
@@ -166,7 +166,7 @@ def count_history_tokens(
     model_name: str,
 ) -> int:
     """선택된 전체 대화 이력의 예상 Token 수를 계산"""
-    encoding = _get_token_encoding(model_name)
+    encoding = get_token_encoding(model_name)
 
     return sum(
         _count_turn_tokens(turn, encoding)
