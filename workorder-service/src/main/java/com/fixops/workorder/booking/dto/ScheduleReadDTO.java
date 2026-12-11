@@ -26,7 +26,13 @@ public record ScheduleReadDTO(
 
         Long technicianId,
 
+        // 담당 기술자 이름
+        String technicianName,
+
         Long requestedBy,
+
+        // 예약 요청자 이름
+        String requestedByName,
 
         // 방문 예약 요청 사항
         String requestReason,

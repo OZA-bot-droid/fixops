@@ -102,9 +102,8 @@ export function ReportBooking({ item, goBooking }) {
                 items={[
                   [
                     "담당 기술자",
-
                     c.technicianId
-                      ? c.technicianName || `#${c.technicianId}`
+                      ? c.technicianName || "이름 확인 불가"
                       : "미배정",
                   ],
 

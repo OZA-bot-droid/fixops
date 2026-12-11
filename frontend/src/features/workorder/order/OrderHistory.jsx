@@ -30,7 +30,7 @@ export function OrderHistory({ id, tab, ctx, goBooking }) {
 
           ["변경 후", (r) => <State value={r.toStatus} />],
 
-          ["변경자", (r) => r.changedByName || memberName(ctx, r.changedBy)],
+          ["변경자", (r) => memberName(ctx, r.changedBy, r.changedByName)],
 
           ["시각", (r) => formatDate(r.createdAt)],
         ]

@@ -108,7 +108,7 @@ async def test_execute_grpc_tool_empty_slots():
         ),
         (
             grpc.StatusCode.DEADLINE_EXCEEDED,
-            "DEPENDENCY_UNAVAILABLE",
+            "DEPENDENCY_TIMEOUT",
             True,
         ),
     ],

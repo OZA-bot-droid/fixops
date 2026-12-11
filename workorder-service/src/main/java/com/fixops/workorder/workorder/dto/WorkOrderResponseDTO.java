@@ -32,8 +32,19 @@ public class WorkOrderResponseDTO {
 
     private String title;
     private String description;
+
+    // 작업지시 등록자 ID
     private Long reportedBy;
+
+    // 작업지시 등록자 이름
+    private String reportedByName;
+
+    // 담당 기술자 ID
     private Long assignedTo;
+
+    // 담당 기술자 이름
+    private String assignedToName;
+
     private WorkOrderPriority priority;
 
     // 예상 방문 소요시간
@@ -77,56 +88,46 @@ public class WorkOrderResponseDTO {
         return fromEntity(workOrder, relatedWorkOrderTitle, canStartWork, workStartUnavailableReason, null);
     }
 
-    // 방문 예약 요약까지 포함한 DTO 생성
+    // 기존 방문 예약 요약을 포함한 DTO 생성 방식 유지
     public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder, String relatedWorkOrderTitle,
                                                   Boolean canStartWork, String workStartUnavailableReason,
                                                   WorkOrderBookingSummary bookingSummary) {
 
+        return fromEntity(workOrder, relatedWorkOrderTitle, canStartWork, workStartUnavailableReason, bookingSummary,
+                          null, null);
+    }
+
+
+    // 회원 이름까지 포함한 DTO 생성
+    public static WorkOrderResponseDTO fromEntity(WorkOrder workOrder, String relatedWorkOrderTitle,
+                                                  Boolean canStartWork, String workStartUnavailableReason,
+                                                  WorkOrderBookingSummary bookingSummary, String reportedByName,
+                                                  String assignedToName) {
+
         return WorkOrderResponseDTO.builder()
-
                 .id(workOrder.getId())
-
                 .organizationId(workOrder.getOrganizationId())
-
                 .complexId(workOrder.getComplexId())
-
                 .locationId(workOrder.getLocationId())
-
                 .assetId(workOrder.getAssetId())
-
                 .relatedWorkOrderId(workOrder.getRelatedWorkOrderId())
-
                 .relatedWorkOrderTitle(relatedWorkOrderTitle)
-
                 .title(workOrder.getTitle())
-
                 .description(workOrder.getDescription())
-
                 .reportedBy(workOrder.getReportedBy())
-
+                .reportedByName(reportedByName)
                 .assignedTo(workOrder.getAssignedTo())
-
+                .assignedToName(assignedToName)
                 .priority(workOrder.getPriority())
-
                 .estimatedDurationMinutes(workOrder.getEstimatedDurationMinutes())
-
                 .bookingOwnerRole(workOrder.getBookingOwnerRole())
                 .bookingSummary(bookingSummary)
-
                 .status(workOrder.getStatus())
-
-                // 작업 시작 가능 여부
                 .canStartWork(canStartWork)
-
-                // 작업 시작 불가 사유
                 .workStartUnavailableReason(workStartUnavailableReason)
-
                 .version(workOrder.getVersion())
-
                 .createdAt(workOrder.getCreatedAt())
-
                 .updatedAt(workOrder.getUpdatedAt())
-
                 .build();
     }
 }

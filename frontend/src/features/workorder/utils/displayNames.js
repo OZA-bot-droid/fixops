@@ -79,33 +79,72 @@ export function locationName(ctx, locationId) {
 }
 
 // 회원 이름 표시
-export function memberName(ctx, memberId) {
+export function memberName(ctx, memberId, displayName = null) {
+  // 1. 표시 대상 회원이 없는 경우
   if (memberId == null) {
     return "—";
   }
 
-  // 1. 로그인한 본인의 이름
-  if (sameId(ctx.actor, memberId) && ctx.actorName) {
+  // 2. 백엔드에서 반환한 회원 이름 우선 사용
+  if (typeof displayName === "string" && displayName.trim()) {
+    return displayName.trim();
+  }
+
+  // 3. 로그인한 본인의 이름
+  if (sameId(ctx?.actor, memberId) && ctx?.actorName) {
     return ctx.actorName;
   }
 
-  // 2. 조직 구성원 목록에서 조회
-  const member = ctx.members?.find((item) => sameId(item.member_id, memberId));
+  // 4. 조직 구성원 목록에서 조회
+  const member = ctx?.members?.find((item) => sameId(item.member_id, memberId));
 
   if (member) {
-    return member.display_name || member.name || "이름 확인 불가";
+    const name = member.display_name || member.name;
+
+    if (typeof name === "string" && name.trim()) {
+      return name.trim();
+    }
   }
 
-  // 3. 회원 정보 조회 중
-  if (ctx.membersLoading) {
+  // 5. 회원 정보 조회 중
+  if (ctx?.membersLoading) {
     return "이름 조회 중…";
   }
 
-  // 4. 회원 정보 조회 실패
-  if (ctx.membersError) {
+  // 6. 회원 정보 조회 실패
+  if (ctx?.membersError) {
     return "이름 조회 실패";
   }
 
-  // 5. 조회 가능한 회원 정보가 없는 경우
+  // 7. 조회 가능한 회원 정보가 없는 경우
   return "이름 확인 불가";
+}
+
+/**
+ * 작업지시의 방문 예약 주체 표시
+ */
+export function bookingOwnerName(ctx, workOrder) {
+  // 서버에서 예약 주체 이름을 제공하는 경우 우선 사용
+  if (workOrder.bookingOwnerName) {
+    return workOrder.bookingOwnerName;
+  }
+
+  // 예약 주체별 이름 또는 역할 표시
+  switch (workOrder.bookingOwnerRole) {
+    case "ADMIN":
+      return workOrder.reportedByName || memberName(ctx, workOrder.reportedBy);
+
+    case "TECHNICIAN":
+      return workOrder.assignedTo != null
+        ? workOrder.assignedToName || memberName(ctx, workOrder.assignedTo)
+        : "미배정";
+
+    case "USER":
+      // 작업지시 등록자와 원본 신고자는 다를 수 있으므로
+      // 확인되지 않은 회원 이름을 표시하지 않는다.
+      return "신고자 (입주민)";
+
+    default:
+      return "미설정";
+  }
 }

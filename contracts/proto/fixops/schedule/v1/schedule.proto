@@ -1,4 +1,3 @@
-
 syntax = "proto3";
 
 package fixops.schedule.v1;
@@ -7,16 +6,74 @@ option java_package = "com.fixops.workorder.grpc.v1";
 option java_multiple_files = true;
 
 
-// 예약 가능 시간 조회 RPC
+// =====================================
+// 1. 방문 예약 조회 서비스
+// =====================================
+
 service ScheduleQueryService {
 
+  // 예약 가능 시간 조회
   rpc GetAvailableSlots(AvailabilityRequest)
       returns (AvailabilityResponse);
+
+  // 관리자 예약 목록 조회
+  rpc ListSchedules(ScheduleSearchRequest)
+      returns (SchedulePageResponse);
+
+  // 기술자 본인 예약 목록 조회
+  rpc ListMySchedules(ScheduleSearchRequest)
+      returns (SchedulePageResponse);
+
+  // 요청자 본인 예약 목록 조회
+  rpc ListRequestedSchedules(ScheduleSearchRequest)
+      returns (SchedulePageResponse);
+
+  // 방문 예약 상세 조회
+  rpc GetSchedule(GetScheduleRequest)
+      returns (ScheduleResponse);
+
+  // 작업지시별 방문 예약 이력 조회
+  rpc GetWorkOrderSchedules(WorkOrderSchedulesRequest)
+      returns (WorkOrderSchedulesResponse);
+
+  // 입주민 본인 신고의 예약 가능 여부 조회
+  rpc GetReportBookingContext(ReportBookingContextRequest)
+      returns (ReportBookingContextResponse);
+
+  // 입주민 본인 신고의 예약 이력 조회
+  rpc GetReportBookingHistory(ReportBookingHistoryRequest)
+      returns (ReportBookingHistoryResponse);
+
+  // 월별 방문 예약 제한 날짜 조회
+  rpc GetClosedDays(ClosedDaysRequest)
+      returns (ClosedDaysResponse);
 
 }
 
 
-// 예약 가능 시간 조회 요청
+// =====================================
+// 2. 방문 예약 변경 서비스
+// 사용자 최종 확인 검증 필수
+// =====================================
+
+service ScheduleCommandService {
+
+  // 방문 예약 등록
+  rpc CreateSchedule(CreateScheduleRequest)
+      returns (ScheduleCommandResponse);
+
+  // 방문 예약 취소
+  rpc CancelSchedule(CancelScheduleRequest)
+      returns (ScheduleCommandResponse);
+
+}
+
+
+// =====================================
+// 3. 예약 가능 시간 조회
+// 기존 계약 유지
+// =====================================
+
 message AvailabilityRequest {
 
   // 기존 계약의 필드 번호 재사용 방지
@@ -32,7 +89,6 @@ message AvailabilityRequest {
 }
 
 
-// 예약 가능 시간 조회 응답
 message AvailabilityResponse {
 
   // 예약 가능 시간 후보 목록
@@ -44,7 +100,7 @@ message AvailabilityResponse {
   // 대상 작업지시 ID
   int64 work_order_id = 3;
 
-  // 담당 기술자 ID
+  // 담당 기술자 ID 비노출
   reserved 4;
   reserved "technician_id";
 
@@ -66,7 +122,6 @@ message AvailabilityResponse {
 }
 
 
-// 개별 방문 시간 후보
 message AvailableSlot {
 
   // 시간 후보 식별값 (실제 예약 ID가 아님)
@@ -77,5 +132,456 @@ message AvailableSlot {
 
   // 방문 가능 종료 시각 (UTC)
   string end_at = 3;
+
+}
+
+
+// =====================================
+// 4. 방문 예약 목록 조회
+// =====================================
+
+message ScheduleSearchRequest {
+
+  // 조직 및 단지 ID는 인증 Metadata에서 가져온다.
+
+  // 작업 위치 ID
+  optional int64 location_id = 1;
+
+  // 설비 ID
+  optional int64 asset_id = 2;
+
+  // 담당 기술자 ID
+  // 관리자 목록 조회에서만 사용 가능
+  optional int64 technician_id = 3;
+
+  // 예약 상태
+  optional string status = 4;
+
+  // 조회 시작 시각 (UTC)
+  optional string from_at = 5;
+
+  // 조회 종료 시각 (UTC)
+  optional string to_at = 6;
+
+  // 페이지 번호
+  // 미입력 시 0
+  optional int32 page = 7;
+
+  // 페이지 크기
+  // 미입력 시 10
+  optional int32 size = 8;
+
+  // 정렬 조건
+  // 미입력 시 startAt,asc
+  optional string sort = 9;
+
+}
+
+
+message SchedulePageResponse {
+
+  // 방문 예약 목록
+  repeated ScheduleItem schedules = 1;
+
+  // 현재 페이지 번호
+  int32 page = 2;
+
+  // 페이지 크기
+  int32 size = 3;
+
+  // 전체 예약 건수
+  int64 total_elements = 4;
+
+  // 전체 페이지 수
+  int32 total_pages = 5;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 6;
+
+}
+
+
+// =====================================
+// 5. 방문 예약 상세 조회
+// =====================================
+
+message GetScheduleRequest {
+
+  // 방문 예약 ID
+  int64 schedule_id = 1;
+
+}
+
+
+message ScheduleResponse {
+
+  // 방문 예약 상세 정보
+  ScheduleItem schedule = 1;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 2;
+
+}
+
+
+// =====================================
+// 6. 공통 방문 예약 정보
+// =====================================
+
+message ScheduleItem {
+
+  // 방문 예약 ID
+  int64 schedule_id = 1;
+
+  // 작업지시 ID
+  int64 work_order_id = 2;
+
+  // 작업지시 제목
+  string work_order_title = 3;
+
+  // 조직 ID
+  int64 organization_id = 4;
+
+  // 단지 ID
+  optional int64 complex_id = 5;
+
+  // 작업 위치 ID
+  int64 location_id = 6;
+
+  // 설비 ID
+  optional int64 asset_id = 7;
+
+  // 작업지시 상태
+  string work_order_status = 8;
+
+  // 방문 시작 시각 (UTC)
+  string start_at = 9;
+
+  // 방문 종료 시각 (UTC)
+  string end_at = 10;
+
+  // 방문 예약 상태
+  string status = 11;
+
+  // 예약 확정 시각
+  optional string confirmed_at = 12;
+
+  // 예약 취소 시각
+  optional string cancelled_at = 13;
+
+  // 방문 완료 시각
+  optional string completed_at = 14;
+
+  // 예약 생성 시각
+  string created_at = 15;
+
+  // 예약 수정 시각
+  string updated_at = 16;
+
+  // 현재 사용자의 예약 취소 가능 여부
+  bool can_cancel = 17;
+
+  // 예정 종료 시각 경과 여부
+  bool overdue = 18;
+
+  // 이전 예약으로 인한 지연 가능성
+  bool delay_risk = 19;
+
+  // 방문 예약 요청사항
+  optional string request_reason = 20;
+
+  // 예약 취소 사유
+  optional string cancellation_reason = 21;
+
+}
+
+
+// =====================================
+// 7. 작업지시별 방문 예약 이력
+// =====================================
+
+message WorkOrderSchedulesRequest {
+
+  // 대상 작업지시 ID
+  int64 work_order_id = 1;
+
+  // 최대 조회 건수
+  // 미입력 시 20
+  optional int32 limit = 2;
+
+}
+
+
+message WorkOrderSchedulesResponse {
+
+  // 대상 작업지시 ID
+  int64 work_order_id = 1;
+
+  // 방문 예약 이력
+  repeated ScheduleItem schedules = 2;
+
+  // 반환된 예약 건수
+  int32 count = 3;
+
+  // 최대 조회 건수 초과 여부
+  bool truncated = 4;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 5;
+
+}
+
+
+// =====================================
+// 8. 본인 신고의 방문 예약 정보
+// =====================================
+
+message ReportBookingContextRequest {
+
+  // 신고 ID
+  int64 report_id = 1;
+
+}
+
+
+message ReportBookingContextResponse {
+
+  // 신고 ID
+  int64 report_id = 1;
+
+  // 신고 상태
+  string report_status = 2;
+
+  // 연결된 작업지시 ID
+  optional int64 work_order_id = 3;
+
+  // 작업지시 제목
+  optional string work_order_title = 4;
+
+  // 작업지시 상태
+  optional string work_order_status = 5;
+
+  // 예상 방문 소요시간
+  optional int32 estimated_duration_minutes = 6;
+
+  // 예약 생성 주체
+  optional string booking_owner_role = 7;
+
+  // 현재 활성 예약 존재 여부
+  bool has_active_schedule = 8;
+
+  // 사용자에게 조회 권한이 있는 활성 예약 ID
+  optional int64 active_schedule_id = 9;
+
+  // 신규 방문 예약 가능 여부
+  bool can_request_booking = 10;
+
+  // 예약 불가 사유
+  optional string unavailable_reason = 11;
+
+  // 화면 및 AI 표시용 예약 상태
+  string booking_state = 12;
+
+  // 현재 또는 최근 표시 대상 예약 ID
+  optional int64 display_schedule_id = 13;
+
+  // 현재 또는 최근 예약 상태
+  optional string display_schedule_status = 14;
+
+  // 현재 또는 최근 방문 시작 시각
+  optional string display_schedule_start_at = 15;
+
+  // 현재 또는 최근 방문 종료 시각
+  optional string display_schedule_end_at = 16;
+
+  // 전체 예약 이력 건수
+  int64 schedule_history_count = 17;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 18;
+
+}
+
+
+// =====================================
+// 9. 본인 신고의 방문 예약 이력
+// =====================================
+
+message ReportBookingHistoryRequest {
+
+  // 신고 ID
+  int64 report_id = 1;
+
+  // 페이지 번호
+  // 미입력 시 0
+  optional int32 page = 2;
+
+  // 페이지 크기
+  // 미입력 시 5
+  optional int32 size = 3;
+
+}
+
+
+message ReportBookingHistoryItem {
+
+  // 방문 예약 ID
+  int64 schedule_id = 1;
+
+  // 방문 예약 상태
+  string status = 2;
+
+  // 방문 시작 시각
+  string start_at = 3;
+
+  // 방문 종료 시각
+  string end_at = 4;
+
+}
+
+
+message ReportBookingHistoryResponse {
+
+  // 신고 ID
+  int64 report_id = 1;
+
+  // 방문 예약 이력 목록
+  repeated ReportBookingHistoryItem schedules = 2;
+
+  // 현재 페이지 번호
+  int32 page = 3;
+
+  // 페이지 크기
+  int32 size = 4;
+
+  // 전체 예약 이력 건수
+  int64 total_elements = 5;
+
+  // 전체 페이지 수
+  int32 total_pages = 6;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 7;
+
+}
+
+
+// =====================================
+// 10. 방문 예약 제한 날짜 조회
+// =====================================
+
+message ClosedDaysRequest {
+
+  // 조직 및 단지 ID는 인증 Metadata에서 가져온다.
+
+  // 조회 연도
+  int32 year = 1;
+
+  // 조회 월 (1 ~ 12)
+  int32 month = 2;
+
+  // 작업 위치 ID
+  optional int64 location_id = 3;
+
+}
+
+
+message ClosedDay {
+
+  // 예약 제한 날짜 (YYYY-MM-DD)
+  string date = 1;
+
+  // 예약 제한 사유
+  string reason = 2;
+
+  // 공휴일 명칭
+  optional string name = 3;
+
+}
+
+
+message ClosedDaysResponse {
+
+  // 조회 연도
+  int32 year = 1;
+
+  // 조회 월
+  int32 month = 2;
+
+  // 공휴일 데이터 사용 가능 여부
+  bool calendar_ready = 3;
+
+  // 공휴일 데이터 마지막 수집 성공 시각
+  optional string last_success_at = 4;
+
+  // 예약 제한 날짜 목록
+  repeated ClosedDay closed_days = 5;
+
+  // 조회 기준 시각 (UTC)
+  string checked_at = 6;
+
+}
+
+
+// =====================================
+// 11. 방문 예약 등록
+// =====================================
+
+message CreateScheduleRequest {
+
+  // 대상 작업지시 ID
+  int64 work_order_id = 1;
+
+  // 희망 방문 시작 시각 (UTC)
+  string start_at = 2;
+
+  // 희망 방문 종료 시각 (UTC)
+  string end_at = 3;
+
+  // 방문 예약 요청사항
+  optional string reason = 4;
+
+  // 중복 실행 방지를 위한 멱등성 키
+  string idempotency_key = 5;
+
+  // 서버가 발급한 사용자 최종 확인 증표
+  // AI 모델에서 직접 생성할 수 없음
+  string confirmation_token = 6;
+
+}
+
+
+// =====================================
+// 12. 방문 예약 취소
+// =====================================
+
+message CancelScheduleRequest {
+
+  // 대상 방문 예약 ID
+  int64 schedule_id = 1;
+
+  // 예약 취소 사유
+  string reason = 2;
+
+  // 중복 실행 방지를 위한 멱등성 키
+  string idempotency_key = 3;
+
+  // 서버가 발급한 사용자 최종 확인 증표
+  string confirmation_token = 4;
+
+}
+
+
+// =====================================
+// 13. 방문 예약 변경 공통 응답
+// =====================================
+
+message ScheduleCommandResponse {
+
+  // 등록 또는 취소 처리된 방문 예약
+  ScheduleItem schedule = 1;
+
+  // 처리 결과의 기준 시각 (UTC)
+  string processed_at = 2;
 
 }

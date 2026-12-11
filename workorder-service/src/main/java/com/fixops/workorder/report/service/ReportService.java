@@ -21,7 +21,8 @@ import com.fixops.workorder.booking.domain.ReportBookingState;
 import com.fixops.workorder.booking.policy.ReportBookingDisplayPolicy;
 import com.fixops.workorder.booking.repository.MaintenanceScheduleRepository;
 import com.fixops.workorder.common.client.AssetClient;
-
+import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
+import com.fixops.workorder.common.security.client.MemberAuthorizationClient.MemberNameContext;
 
 import org.springframework.transaction.annotation.Isolation;
 import java.util.Map;
@@ -51,6 +52,9 @@ public class ReportService {
     private final MaintenanceScheduleRepository scheduleRepository;
     private final ReportBookingDisplayPolicy reportBookingDisplayPolicy;
     private final AssetClient assetClient;
+
+    // 회원 이름 조회 Client
+    private final MemberAuthorizationClient memberAuthorizationClient;
 
     // 유저 신고 등록
     public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
@@ -249,15 +253,15 @@ public class ReportService {
         validateId(reportId);
 
         // 1. Report 조회
-        Report report = reportRepository.findById(reportId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        Report report = reportRepository.findById(reportId).orElseThrow(
+                () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
 
         // 2. Member 인증·인가 및 신고 소유권 검증
         reportAuthorization.requireOwner(bearer, report);
 
-
-        return toReadDTO(report);
+        // 3. 회원 이름을 포함한 신고 상세 반환
+        return toReadDTO(report, bearer, MemberNameContext.REPORT_OWNER);
     }
 
     // 신고 반려
@@ -294,30 +298,47 @@ public class ReportService {
         validateId(reportId);
 
 
-        // 신고 조회
+        // 1. 신고 조회
         Report report = reportRepository.findById(reportId).orElseThrow(
                 () -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
 
-        // 관리자 또는 접수 가능한 신고를 조회하는 기술자
+        // 2. 관리자 또는 기술자의 신고 조회 권한 검증
         reportAuthorization.requireStaffRead(bearer, report);
 
 
-        return toReadDTO(report);
+        // 3. 관련 회원 이름을 포함한 DTO 반환
+        return toReadDTO(report, bearer, MemberNameContext.REPORT_STAFF);
     }
 
-    // 신고 단건 조회용 메서드
-    private ReportResponseDTO toReadDTO(Report report) {
+    // 관련 회원 이름을 포함한 신고 단건 조회용 메서드
+    private ReportResponseDTO toReadDTO(Report report, String bearer, MemberNameContext context) {
 
         String workOrderTitle = null;
 
+
+        // 1. 연결된 작업지시 제목 조회
         if (report.getWorkOrderId() != null) {
 
             workOrderTitle = workOrderRepository.findById(report.getWorkOrderId()).filter(
                     order -> matchesScope(report, order)).map(WorkOrder::getTitle).orElse(null);
         }
 
-        return ReportResponseDTO.fromEntity(report, workOrderTitle);
+
+        // 2. 신고자 및 검토자 이름 조회
+        Map<Long, String> names = resolveReportMemberNames(report, bearer, context);
+
+
+        // 3. 신고자 이름 확인
+        String reportedByName = report.getReportedBy() != null ? names.get(report.getReportedBy()) : null;
+
+
+        // 4. 검토자 이름 확인
+        String reviewedByName = report.getReviewedBy() != null ? names.get(report.getReviewedBy()) : null;
+
+
+        // 5. 이름을 포함한 DTO 반환
+        return ReportResponseDTO.fromEntity(report, workOrderTitle, null, reportedByName, reviewedByName);
     }
 
     // 방문 예약 상태를 포함하지 않는 신고 목록 조회
@@ -539,6 +560,37 @@ public class ReportService {
             throw new BusinessException(
                     ErrorCode.INVALID_STATE_TRANSITION
             );
+        }
+    }
+
+
+    // 신고 상세 표시용 회원 이름 조회
+    private Map<Long, String> resolveReportMemberNames(Report report, String bearer, MemberNameContext context) {
+
+        try {
+
+            return memberAuthorizationClient.getMemberNames(
+                    bearer,
+                    report.getOrganizationId(),
+                    report.getComplexId(),
+                    report.getLocationId(),
+                    context,
+                    report.getReportedBy(),
+                    report.getReviewedBy());
+
+        } catch (BusinessException ex) {
+
+            // 이름 조회 서비스 장애 시 기존 신고 상세 조회 유지
+            if (ex.getErrorCode() == ErrorCode.DEPENDENCY_UNAVAILABLE) {
+
+                log.warn("신고 관련 회원 이름 조회 실패. reportId={}", report.getId());
+
+                return Map.of();
+            }
+
+
+            // 인증·인가 및 입력값 오류는 기존 방식으로 처리
+            throw ex;
         }
     }
 

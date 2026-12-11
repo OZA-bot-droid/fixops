@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
-
+import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -133,8 +133,19 @@ class BookingHttpAuthorizationTest {
             var auth = new MemberAuthorizationService(new MemberAuthorizationClient(memberUrl, KEY));
             var policy = new BookingAccessPolicy(reports, auth);
             var clock = Clock.systemUTC();
-            var query = new ScheduleQueryService(schedules, proposals, orders, reports, policy, clock,
-                auth, mock(ReportAuthorization.class), mock(BookingProperties.class), mock(ReportBookingDisplayPolicy.class));
+            var query = new ScheduleQueryService(
+                    schedules,
+                    proposals,
+                    orders,
+                    reports,
+                    policy,
+                    clock,
+                    auth,
+                    mock(ReportAuthorization.class),
+                    mock(BookingProperties.class),
+                    mock(ReportBookingDisplayPolicy.class),
+                    mock(MemberAuthorizationClient.class)
+            );
             var mutation = new MaintenanceScheduleService(schedules, proposals, orders,
                 new BookingIdempotencyService(idempotency), new BookingLockService(orders, schedules, proposals),
                 hashes, mock(BookingDeadlinePolicy.class), policy, JsonMapper.builder().build(), clock);

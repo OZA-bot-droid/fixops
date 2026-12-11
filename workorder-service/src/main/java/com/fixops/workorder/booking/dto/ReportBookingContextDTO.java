@@ -25,6 +25,8 @@ public record ReportBookingContextDTO(
 
         Long technicianId,
 
+        // 담당 기술자 이름
+        String technicianName,
 
         // 예상 방문 소요시간
         Integer estimatedDurationMinutes,

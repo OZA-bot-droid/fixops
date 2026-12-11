@@ -65,11 +65,11 @@ export function BookingDetail({ id, ctx, onBack }) {
                     ["방문 종료 (KST)", formatDate(b.endAt)],
                     [
                       "예약 요청자",
-                      b.requestedByName || memberName(ctx, b.requestedBy),
+                      memberName(ctx, b.requestedBy, b.requestedByName),
                     ],
                     [
                       "담당 기술자",
-                      b.technicianName || memberName(ctx, b.technicianId),
+                      memberName(ctx, b.technicianId, b.technicianName),
                     ],
                     ["확정 시각", formatDate(b.confirmedAt)],
                     ["취소 사유", b.cancellationReason],

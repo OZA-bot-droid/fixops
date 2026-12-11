@@ -41,6 +41,9 @@ public class ReportResponseDTO {
     // 신고자(user) id
     private Long reportedBy;
 
+    // 신고자 이름
+    private String reportedByName;
+
     // 신고 상태
     private ReportStatus status;
 
@@ -55,6 +58,9 @@ public class ReportResponseDTO {
 
     // 신고를 검토한 관리자 ID
     private Long reviewedBy;
+
+    // 신고 검토자 이름
+    private String reviewedByName;
 
     // 관리자 검토 일시
     private Instant reviewedAt;
@@ -71,14 +77,24 @@ public class ReportResponseDTO {
         return fromEntity(report, null);
     }
 
+
     // 기존 작업지시 제목을 포함한 호출 방식 유지
     public static ReportResponseDTO fromEntity(Report report, String workOrderTitle) {
 
         return fromEntity(report, workOrderTitle, null);
     }
 
-    // 방문 예약 상태를 포함한 DTO 반환
+
+    // 기존 방문 예약 상태를 포함한 호출 방식 유지
     public static ReportResponseDTO fromEntity(Report report, String workOrderTitle, ReportBookingState bookingState) {
+
+        return fromEntity(report, workOrderTitle, bookingState, null, null);
+    }
+
+
+    // 회원 이름을 포함한 DTO 반환
+    public static ReportResponseDTO fromEntity(Report report, String workOrderTitle, ReportBookingState bookingState,
+                                               String reportedByName, String reviewedByName) {
 
         return ReportResponseDTO.builder()
                 .id(report.getId())
@@ -88,11 +104,13 @@ public class ReportResponseDTO {
                 .title(report.getTitle())
                 .description(report.getDescription())
                 .reportedBy(report.getReportedBy())
+                .reportedByName(reportedByName)
                 .status(report.getStatus())
                 .bookingState(bookingState)
                 .workOrderId(report.getWorkOrderId())
                 .workOrderTitle(workOrderTitle)
                 .reviewedBy(report.getReviewedBy())
+                .reviewedByName(reviewedByName)
                 .reviewedAt(report.getReviewedAt())
                 .rejectionReason(report.getRejectionReason())
                 .createdAt(report.getCreatedAt())

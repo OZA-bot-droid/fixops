@@ -19,6 +19,9 @@ import com.fixops.workorder.workorder.policy.BookingOwnerPolicy;
 import com.fixops.workorder.booking.service.WorkOrderBookingSummaryService;
 import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
 import com.fixops.workorder.common.client.AssetClient;
+import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
+import com.fixops.workorder.common.security.client.MemberAuthorizationClient.MemberNameContext;
+import lombok.extern.slf4j.Slf4j;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Isolation;
@@ -32,8 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Objects;
 import java.util.Map;
+import java.util.HashMap;
 
-
+@Slf4j
 @Service
 @Transactional
 @RequiredArgsConstructor
@@ -48,6 +52,7 @@ public class WorkOrderService {
     private final BookingOwnerPolicy bookingOwnerPolicy;
     private final WorkOrderBookingSummaryService bookingSummaryService;
     private final AssetClient assetClient;
+    private final MemberAuthorizationClient memberAuthorizationClient;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -245,24 +250,34 @@ public class WorkOrderService {
         // 1. 작업지시 조회
         WorkOrder workOrder = findWorkOrder(id);
 
-
         // 2. ADMIN 또는 해당 작업 담당 TECHNICIAN
         workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
-
         // 3. 연관 작업지시 제목 조회
         String relatedWorkOrderTitle = findRelatedWorkOrderTitle(workOrder);
-
 
         // 4. 작업 시작 가능 여부 확인
         BookingLifecycleService.WorkStartDecision startDecision = bookingLifecycleService.getWorkStartDecision(
                 workOrder);
 
+        // 5. 등록자 및 담당 기술자 이름 조회
+        Map<Long, String> memberNames = resolveWorkOrderMemberNames(bearer, workOrder);
 
-        // 5. 작업지시 상세 응답 반환
-        return WorkOrderResponseDTO.fromEntity(workOrder, relatedWorkOrderTitle, startDecision.allowed(),
+        // 6. 등록자 이름
+        String reportedByName = workOrder.getReportedBy() != null ? memberNames.get(workOrder.getReportedBy()) : null;
+
+        // 7. 담당 기술자 이름
+        String assignedToName = workOrder.getAssignedTo() != null ? memberNames.get(workOrder.getAssignedTo()) : null;
+
+        // 8. 작업지시 상세 응답 반환
+        return WorkOrderResponseDTO.fromEntity(
+                workOrder,
+                relatedWorkOrderTitle,
+                startDecision.allowed(),
                 startDecision.unavailableReason(),
-                bookingSummaryService.getSummaries(List.of(workOrder)).get(workOrder.getId()));
+                bookingSummaryService.getSummaries(List.of(workOrder)).get(workOrder.getId()),
+                reportedByName,
+                assignedToName);
     }
 
     // 작업자 배정 또는 재배정
@@ -410,15 +425,36 @@ public class WorkOrderService {
         return WorkOrderResponseDTO.fromEntity(workOrder);
     }
 
-    // 작업 상태 변경 이력 조회
+    // 작업지시 상태 변경 이력 조회
     @Transactional(readOnly = true)
     public List<WorkOrderHistoryResponseDTO> getWorkOrderHistory(Long id, String bearer) {
+
+        // 1. 작업지시 조회
         WorkOrder workOrder = findWorkOrder(id);
 
-        // 작업지시 조회 권한 검증
+        // 2. 작업지시 조회 권한 검증
         workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
-        return workOrderHistoryRepository.findByWorkOrderIdOrderByCreatedAtAscIdAsc(workOrder.getId()).stream().map(WorkOrderHistoryResponseDTO::fromEntity).toList();
+        // 3. 상태 변경 이력 조회
+        List<WorkOrderHistory> histories = workOrderHistoryRepository.findByWorkOrderIdOrderByCreatedAtAscIdAsc(
+                workOrder.getId());
+
+        // 4. 상태 변경자 ID 수집
+        List<Long> memberIds = histories.stream()
+                .map(WorkOrderHistory::getChangedBy)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+
+        // 5. 상태 변경자 이름 일괄 조회
+        Map<Long, String> memberNames = resolveHistoryMemberNames(bearer, workOrder, memberIds);
+
+        // 6. 변경자 이름을 포함한 DTO 반환
+        return histories.stream().map(history -> {
+                    Long changedBy = history.getChangedBy();
+                    String changedByName = changedBy != null ? memberNames.get(changedBy) : null;
+                    return WorkOrderHistoryResponseDTO.fromEntity(history, changedByName);
+                }).toList();
     }
 
     // 상태 동기화 용
@@ -516,6 +552,85 @@ public class WorkOrderService {
 
         return page.map(
                 order -> WorkOrderResponseDTO.fromEntity(order, null, null, null, summaries.get(order.getId())));
+    }
+
+    // 작업지시 상세 표시용 관련 회원 이름 조회
+    private Map<Long, String> resolveWorkOrderMemberNames(String bearer, WorkOrder workOrder) {
+
+        try {
+
+            return memberAuthorizationClient.getMemberNames(
+                    bearer,
+                    workOrder.getOrganizationId(),
+                    workOrder.getComplexId(),
+                    workOrder.getLocationId(),
+                    MemberNameContext.WORKORDER,
+                    workOrder.getReportedBy(),
+                    workOrder.getAssignedTo());
+
+        } catch (BusinessException ex) {
+
+            // 이름 조회 서비스 장애 시 기존 작업지시 상세 유지
+            if (ex.getErrorCode() == ErrorCode.DEPENDENCY_UNAVAILABLE) {
+
+                log.warn("작업지시 관련 회원 이름 조회 실패. workOrderId={}", workOrder.getId());
+
+                return Map.of();
+            }
+
+            // 인증·인가 및 입력값 오류는 기존 방식으로 처리
+            throw ex;
+        }
+    }
+
+    // 작업지시 상태 이력 관련 회원 이름 조회
+    private Map<Long, String> resolveHistoryMemberNames(String bearer, WorkOrder workOrder, List<Long> memberIds) {
+
+        // 1. 조회할 회원이 없는 경우
+        if (memberIds.isEmpty()) {
+
+            return Map.of();
+        }
+
+        Map<Long, String> names = new HashMap<>();
+
+        // Member API 최대 조회 건수
+        final int batchSize = 50;
+
+        try {
+            // 2. 최대 50명 단위로 일괄 조회
+            for (int i = 0; i < memberIds.size(); i += batchSize) {
+
+                int end = Math.min(i + batchSize, memberIds.size());
+
+                Long[] batch = memberIds.subList(i, end).toArray(Long[]::new);
+
+                // 3. 회원 이름 조회 결과 병합
+                names.putAll(memberAuthorizationClient.getMemberNames(
+                                bearer,
+                                workOrder.getOrganizationId(),
+                                workOrder.getComplexId(),
+                                workOrder.getLocationId(),
+                                MemberNameContext.WORKORDER,
+                                batch));
+            }
+
+        } catch (BusinessException ex) {
+
+            // 이름 조회 서비스 장애 시 기존 상태 이력 유지
+            if (ex.getErrorCode() == ErrorCode.DEPENDENCY_UNAVAILABLE) {
+
+                log.warn("상태 변경자 이름 조회 실패. workOrderId={}", workOrder.getId());
+
+                return Map.of();
+            }
+
+            // 기존 인증·인가 오류 처리 유지
+            throw ex;
+        }
+
+        // 4. 조회 결과 반환
+        return Map.copyOf(names);
     }
 
 

@@ -146,7 +146,7 @@ async def test_mcp_grpc_empty_slots():
         ),
         (
             grpc.StatusCode.DEADLINE_EXCEEDED,
-            "DEPENDENCY_UNAVAILABLE",
+            "DEPENDENCY_TIMEOUT",
             True,
         ),
     ],

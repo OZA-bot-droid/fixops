@@ -62,7 +62,7 @@ export function RequestForm({ ctx, target, onOpen }) {
         <h2 className="text-xl font-bold">{target.title}</h2>
         <p className="mt-2 text-sm text-fixops-muted">
           담당 기술자{" "}
-          {target.assignedToName || memberName(ctx, target.assignedTo)}
+          {memberName(ctx, target.assignedTo, target.assignedToName)}
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
