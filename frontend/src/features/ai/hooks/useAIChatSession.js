@@ -3,7 +3,7 @@ import { useToast } from "../../../components/ui/ToastProvider";
 import { useOrganization } from "../../member/OrganizationProvider.jsx";
 import { aiCapabilities } from "../aiPermissionPolicy.mjs";
 import {
-  startConversationStream,
+  createConversation,
   fetchConversations,
   fetchConversationDetail,
   sendConversationMessageStream,
@@ -13,15 +13,7 @@ import {
 import { getAIErrorMessage } from "../util/errors.js";
 
 // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
-export default function useAIChatSession() {
-  const { notify } = useToast();
-  const toastMounted = useRef(false);
-  useEffect(() => {
-    toastMounted.current = true;
-    return () => {
-      toastMounted.current = false;
-    };
-  }, []);
+export default function useAIChatSession(enabled = true) {
   const {
     activeOrganizationId, // Header에서 선택한 조직 ID
     activeComplexId, // 선택한 단지 ID. 없으면 null
@@ -68,12 +60,20 @@ export default function useAIChatSession() {
   const streamControllerRef = useRef(null);
   const sendingRef = useRef(false); // 중복 요청 방지
   const managingRef = useRef(false); // 새 대화 생성 및 삭제의 중복 실행을 즉시 차단
-  const skipInitialLoadRef = useRef(null); // 첫 메시지 전송으로 방금 생성된 대화방은 기존 메시지 조회를 생략해 임시 메시지가 사라지지 않도록 한다.
   const activeIdRef = useRef(null);
 
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeId,
   );
+
+  const { notify } = useToast();
+  const toastMounted = useRef(false);
+  useEffect(() => {
+    toastMounted.current = true;
+    return () => {
+      toastMounted.current = false;
+    };
+  }, []);
 
   function updateRequest(key, update) {
     const next = {
@@ -93,6 +93,7 @@ export default function useAIChatSession() {
   function selectConversation(id) {
     if (activeIdRef.current !== id) {
       setMessages([]);
+      setLoadingMessages(id !== null);
     }
 
     activeIdRef.current = id;
@@ -107,7 +108,9 @@ export default function useAIChatSession() {
   );
 
   useEffect(() => {
-    let cancelled = false;
+    if (!enabled) return;
+
+    const controller = new AbortController();
 
     async function loadHistory() {
       setLoadingHistory(true);
@@ -119,17 +122,18 @@ export default function useAIChatSession() {
         const data = await fetchConversations({
           organizationId: Number(organizationId),
           complexId,
+          signal: controller.signal,
         });
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
 
         setConversations(data);
       } catch (err) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError(getAIErrorMessage(err));
         }
       } finally {
-        if (!cancelled) setLoadingHistory(false);
+        if (!controller.signal.aborted) setLoadingHistory(false);
       }
     }
 
@@ -142,12 +146,12 @@ export default function useAIChatSession() {
       setLoadingHistory(false);
     }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [organizationId, complexId]);
+    return () => controller.abort();
+  }, [enabled, organizationId, complexId]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     if (!activeId) {
       setMessages([]);
       setLoadingMessages(false);
@@ -159,13 +163,6 @@ export default function useAIChatSession() {
       requestsRef.current[key]?.sending ||
       requestsRef.current[key]?.messages.some((item) => item.failed)
     ) {
-      setLoadingMessages(false);
-      return;
-    }
-    // 첫 메시지를 보내기 위해 방금 생성한 대화방이면
-    // 서버 조회로 임시 사용자 메시지를 덮어쓰지 않는다.
-    if (skipInitialLoadRef.current === activeId) {
-      skipInitialLoadRef.current = null;
       setLoadingMessages(false);
       return;
     }
@@ -201,7 +198,7 @@ export default function useAIChatSession() {
 
     loadMessages();
     return () => controller.abort();
-  }, [activeId, organizationId]);
+  }, [enabled, activeId, organizationId]);
 
   function startNewChat() {
     if (loadingHistory || managingConversation || managingRef.current) return false;
@@ -299,7 +296,9 @@ export default function useAIChatSession() {
 
   function handleSuggestedQuestion(question) {
     if (
+      !enabled ||
       !capabilities.chat ||
+      activeIdRef.current !== activeId ||
       loadingHistory ||
       loadingMessages ||
       sendingRef.current ||
@@ -316,7 +315,9 @@ export default function useAIChatSession() {
     const text = content.trim();
 
     if (
+      !enabled ||
       !text ||
+      activeIdRef.current !== activeId ||
       sendingRef.current ||
       managingRef.current ||
       sending ||
@@ -360,10 +361,9 @@ export default function useAIChatSession() {
       }
     }
 
-    // 서버 응답 전 사용자 메시지를 화면에 표시
     const temporaryId = `pending-${crypto.randomUUID()}`;
 
-    // 서버가 응답하기 전에 화면에 먼저 표시할 메시지
+    // 서버 응답 전 사용자 메시지를 화면에 표시
     const pendingMessage = {
       id: temporaryId,
       role: "user",
@@ -372,7 +372,7 @@ export default function useAIChatSession() {
       pending: true,
     };
 
-    const key = activeKey;
+    let key = activeKey;
     const failedItem = messages.find((item) => item.id === failedMessageId);
     const requestKey = failedItem?.requestKey ?? crypto.randomUUID();
     const streamController = new AbortController();
@@ -429,44 +429,43 @@ export default function useAIChatSession() {
     try {
       // 1. 신규 대화일 때만 채팅방 생성
       if (!conversationId) {
-        const started = await startConversationStream({
-          onDelta,
-          onStatus,
+        const created = await createConversation({
+          title: Array.from(text).slice(0, 200).join(""),
           signal: streamController.signal,
           organizationId: orgId,
           complexId: selectedComplexId,
-          message: text,
           requestKey,
         });
 
-        const created = started.conversation;
+        streamController.signal.throwIfAborted();
         conversationId = created.id;
 
-        // 새 activeId에 대한 최초 조회가 이미 받은 메시지를 덮어쓰지 않도록 처리
-        if (activeIdRef.current === null)
-          skipInitialLoadRef.current = conversationId;
+        const previousKey = key;
+        key = String(conversationId);
 
-        // 동일 멱등성 키의 완료 응답이 다시 온 경우도 대비
+        // 임시 요청을 실제 대화방의 요청 상태로 이동
+        updateRequest(key, () => ({
+          ...requestsRef.current[previousKey],
+          messages: [pendingMessage],
+        }));
+
+        clearRequest(previousKey);
+
+        // AI 응답 완료를 기다리지 않고 대화 목록에 반영
         setConversations((previous) => [
           created,
-          ...previous.filter((item) => item.id !== conversationId),
+          ...previous.filter(
+            (item) => item.id !== conversationId,
+          ),
         ]);
 
-        updateRequest(String(conversationId), () => ({
-          messages: [started.user_message, started.assistant_message],
-          sending: false,
-          streamContent: "",
-          error: "",
-        }));
-        if (activeIdRef.current === null) selectConversation(conversationId);
-        clearRequest(key);
-
-        // 신규 대화 처리를 완료했으므로
-        // 아래 기존 메시지 전송 로직은 실행하지 않음
-        return;
+        // 사용자가 다른 대화로 이동하지 않은 경우에만 선택
+        if (activeIdRef.current === null) {
+          selectConversation(conversationId);
+        }
       }
 
-      // 2. 기존 또는 새로 생성된 채팅방에 전송
+      // 2. 생성된 대화방 또는 기존 대화방에 메시지 전송
       const result = await sendConversationMessageStream({
         onDelta,
         onStatus,
@@ -498,8 +497,7 @@ export default function useAIChatSession() {
         );
       });
 
-      // 4. 기존 서버의 자동 제목 정책과 목록 순서 유지
-      // 사용자 지정 제목 기능 구현 시 자동 변경 제거 예정
+      // 4. 대화 수정 시간 및 목록 순서 갱신
       setConversations((previous) => {
         const updated = previous.map((conversation) => {
           if (conversation.id !== conversationId) {
@@ -508,10 +506,6 @@ export default function useAIChatSession() {
 
           return {
             ...conversation,
-            title:
-              conversation.title === "새 대화"
-                ? text.slice(0, 200)
-                : conversation.title,
             updated_at: new Date().toISOString(),
           };
         });
@@ -522,6 +516,7 @@ export default function useAIChatSession() {
       });
     } catch (requestError) {
       if (streamController.signal.aborted) return;
+
       // SSE 연결 실패만으로 DB 저장 여부를 판단하지 않는다.
       // 재시도할 때 동일한 Idempotency Key를 사용한다.
       updateMessages((previous) =>
@@ -531,6 +526,8 @@ export default function useAIChatSession() {
                 ...item,
                 pending: false,
                 failed: true,
+                // !== false : 네트워크 연결 종료나 Frontend 자체의 시간 초과처럼 서버에서 retryable 값을 받지 못하는 오류에서도 기존 재전송 기능 유지를 위함
+                retryable: requestError.retryable !== false,
                 requestKey,
               }
             : item,

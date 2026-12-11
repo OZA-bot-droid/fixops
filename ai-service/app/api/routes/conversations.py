@@ -27,8 +27,8 @@ from app.conversations.access import (
     effective_inventory_access,
     effective_asset_access,
     require_asset_sources,
-    _ASSET_READ,
-    _INVENTORY_READ,
+    ASSET_READ,
+    INVENTORY_READ,
     message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
@@ -52,6 +52,8 @@ from app.schemas.conversation import (
     MessageCreate,
     SendMessageResponse,
 )
+from app.db.repositories.idempotency_repository import IdempotencyKeyReuse, IdempotencyConflict
+
 
 router = APIRouter(
     prefix="/ai/conversations",
@@ -176,6 +178,7 @@ async def create_conversation(
     body: ConversationCreate,
     user: VerifiedUserContext = Depends(require_verified_user),
     access_token: str = Depends(get_verified_access_token),
+    idempotency_key: UUID | None = Header(default=None, alias="Idempotency-Key")
 ):
     await require_chat_scope(
         user=user,
@@ -186,16 +189,38 @@ async def create_conversation(
     # 2. DB 작업 동안만 연결 사용
     def create():
         with connect_database() as connection:
-            return repo.create_conversation(
-                connection,
-                member_id=user.member_id,
-                organization_id=user.organization_id,
+            params = {
+                "member_id": user.member_id,
+                "organization_id": user.organization_id,
                 **user.occupancy_scope(),
-                complex_id=body.complex_id,
-                title=body.title,
+                "complex_id": body.complex_id,
+                "title": body.title,
+            }
+
+            # 기존 API 호출 방식도 유지
+            if idempotency_key is None:
+                return repo.create_conversation(connection, **params)
+
+            return repo.create_conversation_once(
+                connection,
+                **params,
+                request_key=idempotency_key,
             )
 
-    result = await run_in_threadpool(create)
+    try:
+        result = await run_in_threadpool(create)
+
+    except IdempotencyKeyReuse as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="IDEMPOTENCY_KEY_REUSE",
+        ) from exc
+
+    except IdempotencyConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Conversation creation conflict",
+        )
 
     if (
         user.account_type == "HOUSEHOLD"
@@ -613,8 +638,8 @@ async def require_stream_document_access(user, complex_id, access_token, sources
             organization_id=user.organization_id,
             complex_id=complex_id,
             role=user.role,
-            inventory_allowed=_INVENTORY_READ in document_ids,
-            asset_allowed=_ASSET_READ in document_ids,
+            inventory_allowed=INVENTORY_READ in document_ids,
+            asset_allowed=ASSET_READ in document_ids,
         )
 
         if any(i > 0 for i in document_ids):

@@ -1,4 +1,9 @@
-from openai import APIConnectionError, APITimeoutError, InternalServerError
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    RateLimitError,
+)
 
 from app.agent.orchestrator import run_agent
 from app.core.exceptions import AIProviderUnavailableError
@@ -26,5 +31,10 @@ async def run_chat(
             **({"on_event": on_event} if on_event is not None else {}),
         )
 
-    except (APIConnectionError, APITimeoutError, InternalServerError) as exc:
+    except (
+        APIConnectionError,
+        APITimeoutError,
+        InternalServerError,
+        RateLimitError,
+    ) as exc:
         raise AIProviderUnavailableError("LLM provider unavailable") from exc

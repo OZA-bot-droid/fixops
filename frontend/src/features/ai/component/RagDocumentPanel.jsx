@@ -69,18 +69,18 @@ export default function RagDocumentPanel({
   const busy = uploading || processingId !== null || loadingDocuments;
 
   const { notify } = useToast();
-  const toastMounted = useRef();
+  const mountedRef = useRef(false);
 
   useEffect(() => {
-    toastMounted.current = true;
+    mountedRef.current = true;
 
     return () => {
-      toastMounted.current = false;
+      mountedRef.current = false;
     }
   }, []);
 
   function success(text) {
-    if (toastMounted.current) {
+    if (mountedRef.current) {
       notify(text, { tone: "success" });
     }
   }
@@ -172,7 +172,7 @@ export default function RagDocumentPanel({
   }
 
   async function refreshDocuments() {
-    if (!validScope || !canView) return;
+    if (!mountedRef.current || !validScope || !canView) return;
 
     const generation = ++requestGeneration.current;
     loadMoreLock.current = false;

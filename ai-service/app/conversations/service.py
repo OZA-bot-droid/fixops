@@ -24,8 +24,8 @@ from app.api.dependencies.authorization import (
 
 from app.conversations.access import (
     await_access_checks,
-    _INVENTORY_READ,
-    _ASSET_READ,
+    INVENTORY_READ,
+    ASSET_READ,
     filter_history_messages,
     inherited_access_dependencies,
     effective_document_role,
@@ -304,8 +304,8 @@ def _guard_stream_events(
                         organization_id=user.organization_id,
                         complex_id=complex_id,
                         role=user.role,
-                        inventory_allowed=_INVENTORY_READ in ids,
-                        asset_allowed=_ASSET_READ in ids,
+                        inventory_allowed=INVENTORY_READ in ids,
+                        asset_allowed=ASSET_READ in ids,
                     )
 
                     if any(i > 0 for i in ids):

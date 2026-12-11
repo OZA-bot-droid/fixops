@@ -104,7 +104,7 @@ class AiMessageRequest(Base):
             name="ck_ai_message_requests_status",
         ),
         CheckConstraint(
-            "operation IN ('START', 'MESSAGE')",
+            "operation IN ('START', 'MESSAGE', 'CREATE')",
             name="ck_ai_message_requests_operation",
         ),
     )

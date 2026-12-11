@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { parseMessageLines } from "../util/messageFormat.js";
 
 function Inline({ text }) {
@@ -72,7 +72,7 @@ function MessageTable({ headers, rows, alignments }) {
   );
 }
 
-export default function AssistantMessage({ content }) {
+function AssistantMessage({ content }) {
   return (
     <div className="space-y-1 whitespace-pre-wrap break-words">
       {parseMessageLines(content).map((line, index) => {
@@ -129,3 +129,5 @@ export default function AssistantMessage({ content }) {
     </div>
   );
 }
+
+export default memo(AssistantMessage);

@@ -29,19 +29,19 @@ from app.integrations.booking_authorization import authorize_booking_availabilit
 _DOCUMENT_LISTING_ADMIN = -1
 _MCP_STAFF = -2
 _DOCUMENT_LISTING_STAFF = -3
-_INVENTORY_READ = -4
-_ASSET_READ = -5
+INVENTORY_READ = -4
+ASSET_READ = -5
 
 # MCP 업무별 접근 권한 식별자
 _BUSINESS_MARKERS = {
-    "inventory_read": _INVENTORY_READ,
-    "asset_read": _ASSET_READ,
+    "inventory_read": INVENTORY_READ,
+    "asset_read": ASSET_READ,
 }
 
 # MCP Source의 원본 Service별 접근 권한 식별자
 _MCP_SERVICE_MARKERS = {
-    "inventory": _INVENTORY_READ,
-    "asset": _ASSET_READ,
+    "inventory": INVENTORY_READ,
+    "asset": ASSET_READ,
 }
 
 # WorkOrder 및 Booking의 내부 접근 권한 의존성 유형
@@ -373,8 +373,8 @@ def _valid_dependencies(source: dict) -> bool:
                     _DOCUMENT_LISTING_ADMIN,
                     _MCP_STAFF,
                     _DOCUMENT_LISTING_STAFF,
-                    _INVENTORY_READ,
-                    _ASSET_READ,
+                    INVENTORY_READ,
+                    ASSET_READ,
                 )
             ) for i in ids
         )
@@ -543,11 +543,11 @@ def get_allowed_document_ids(
     capabilities = set()
 
     # 현재 Inventory 및 Asset 접근 권한을 독립적으로 적용
-    if inventory_allowed and _INVENTORY_READ in document_ids:
-        capabilities.add(_INVENTORY_READ)
+    if inventory_allowed and INVENTORY_READ in document_ids:
+        capabilities.add(INVENTORY_READ)
 
-    if asset_allowed and _ASSET_READ in document_ids:
-        capabilities.add(_ASSET_READ)
+    if asset_allowed and ASSET_READ in document_ids:
+        capabilities.add(ASSET_READ)
 
     # 문서 접근 권한이 없는 경우 업무별 접근 권한만 반환
     if role == "USER" or not document_ids:
@@ -969,7 +969,7 @@ async def effective_inventory_access(user, complex_id, access_token):
 def has_inventory_dependency(sources):
     """Source에 Inventory 접근 권한 의존성이 포함되어 있는지 확인"""
 
-    return _INVENTORY_READ in referenced_document_ids(
+    return INVENTORY_READ in referenced_document_ids(
         [{"role": "assistant", "sources": sources}]
     )
 
@@ -986,7 +986,7 @@ async def effective_cached_inventory_access(user, complex_id, access_token, resp
 def has_asset_dependency(sources):
     """Source에 Asset 접근 권한 의존성이 포함되어 있는지 확인"""
 
-    return _ASSET_READ in referenced_document_ids(
+    return ASSET_READ in referenced_document_ids(
         [{"role": "assistant", "sources": sources}]
     )
 
