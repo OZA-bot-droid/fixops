@@ -277,78 +277,116 @@ public class MaintenanceScheduleService {
         return saveScheduleActionResponse(claim.idempotency(), schedule, proposal);
     }
 
-    // 방문 완료
+//    // 방문 완료
+//    public BookingIdempotencyService.StoredResponse completeSchedule(Long scheduleId, String bearer,
+//                                                                     String requestKey) {
+//
+//        // 1. 기본 입력값 검증
+//        validateScheduleActionInput(scheduleId, requestKey);
+//
+//
+//        // 2. WorkOrder 및 MaintenanceSchedule 잠금
+//        BookingLockService.LockedSchedule locked = bookingLockService.lockSchedule(scheduleId);
+//
+//
+//        WorkOrder workOrder = locked.workOrder();
+//
+//        MaintenanceSchedule schedule = locked.schedule();
+//
+//
+//        // 3. Member TECHNICIAN 역할 및 배정 관계 검증
+//        Long userId = accessPolicy.requireCompleteSchedule(bearer, workOrder, schedule);
+//
+//        // 4. 요청 Hash 생성
+//        String requestHash = hashGenerator.generateCompleteHash(scheduleId);
+//
+//
+//        // 5. 멱등성 요청 확인
+//        BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(),
+//                                                                               workOrder.getOrganizationId(), userId,
+//                                                                               BookingIdempotencyService.COMPLETE_SCHEDULE,
+//                                                                               requestKey, requestHash,
+//                                                                               clock.instant());
+//
+//
+//        // 6. 기존 성공 요청 응답 반환
+//        if (!claim.newlyCreated()) {
+//
+//            return replayScheduleResponse(claim.idempotency());
+//        }
+//
+//
+//        // 7. 확정 예약 여부 확인
+//        if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED) {
+//
+//            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+//        }
+//
+//
+//        // 8. WorkOrder 상태 및 기술자 확인
+//        validateBookableWorkOrder(workOrder);
+//
+//
+//        // 9. 현재 Proposal 잠금
+//        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+//                schedule, schedule.getCurrentProposalId());
+//
+//
+//        // 이전 협의 방식으로 생성된 확정 예약만 검증
+//        if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+//
+//            throw new IllegalStateException("확정 예약의 Proposal 상태가 올바르지 않습니다.");
+//        }
+//
+//
+//        // 10. 기준 시각 결정
+//        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+//
+//
+//        // 11. 방문 완료
+//        schedule.complete(userId, now);
+//
+//
+//        // 12. 변경사항 및 응답 저장
+//        return saveScheduleActionResponse(claim.idempotency(), schedule, proposal);
+//    }
+
+    // 독립적인 방문 완료 요청 제한
     public BookingIdempotencyService.StoredResponse completeSchedule(Long scheduleId, String bearer,
                                                                      String requestKey) {
 
         // 1. 기본 입력값 검증
         validateScheduleActionInput(scheduleId, requestKey);
 
-
         // 2. WorkOrder 및 MaintenanceSchedule 잠금
         BookingLockService.LockedSchedule locked = bookingLockService.lockSchedule(scheduleId);
-
 
         WorkOrder workOrder = locked.workOrder();
 
         MaintenanceSchedule schedule = locked.schedule();
 
-
-        // 3. Member TECHNICIAN 역할 및 배정 관계 검증
+        // 3. 기술자 권한 및 배정 관계 검증
         Long userId = accessPolicy.requireCompleteSchedule(bearer, workOrder, schedule);
 
-        // 4. 요청 Hash 생성
+        // 4. 기존 요청 Hash 생성
         String requestHash = hashGenerator.generateCompleteHash(scheduleId);
 
-
-        // 5. 멱등성 요청 확인
+        // 5. 멱등성 확인
         BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(),
                                                                                workOrder.getOrganizationId(), userId,
                                                                                BookingIdempotencyService.COMPLETE_SCHEDULE,
                                                                                requestKey, requestHash,
                                                                                clock.instant());
 
-
-        // 6. 기존 성공 요청 응답 반환
+        // 6. 기존 성공 요청은 동일 응답 반환
         if (!claim.newlyCreated()) {
 
             return replayScheduleResponse(claim.idempotency());
         }
 
-
-        // 7. 확정 예약 여부 확인
-        if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED) {
-
-            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
-        }
-
-
-        // 8. WorkOrder 상태 및 기술자 확인
-        validateBookableWorkOrder(workOrder);
-
-
-        // 9. 현재 Proposal 잠금
-        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
-                schedule, schedule.getCurrentProposalId());
-
-
-        // 이전 협의 방식으로 생성된 확정 예약만 검증
-        if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
-
-            throw new IllegalStateException("확정 예약의 Proposal 상태가 올바르지 않습니다.");
-        }
-
-
-        // 10. 기준 시각 결정
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-
-
-        // 11. 방문 완료
-        schedule.complete(userId, now);
-
-
-        // 12. 변경사항 및 응답 저장
-        return saveScheduleActionResponse(claim.idempotency(), schedule, proposal);
+        // 7. 신규 독립 방문 완료 요청 제한
+        // 작업지시 완료 시 방문 예약도 자동 완료됨
+        throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
     }
 
     // 최초 예약 요청 입력값 검증

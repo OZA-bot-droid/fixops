@@ -20,6 +20,10 @@ import { WorkOrderTitle } from "../components/WorkOrderTitle";
 import { assetName } from "../utils/assets";
 import { canBookOrder } from "../utils/bookingPermissions";
 import { OrderBookingState } from "../components/OrderBookingState";
+import { OrderPartUsageModal } from "../components/OrderPartUsageModal";
+import { useOrganization } from "../../member/OrganizationProvider";
+import { usageCapabilities } from "../../inventory/inventoryPermissionPolicy.mjs";
+import { OrderCompleteModal } from "../components/OrderCompleteModal";
 
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
@@ -33,8 +37,32 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
     q.reload();
   }
   const isAdmin = ctx.role === "ADMIN";
-  const can=code=>staffOperation(ctx,code);
-  const actionAllowed=a=>a==="assign"?can("WORKORDER_ASSIGN"):a==="REJECTED"?can("WORKORDER_APPROVE"):a==="followUp"?can("WORKORDER_WRITE"):can("WORKORDER_WRITE");
+
+  const inventoryScope = useOrganization();
+
+  const inventoryCaps = usageCapabilities(inventoryScope);
+
+  const canUseParts = (w) =>
+    ctx.role === "TECHNICIAN" &&
+    inventoryScope.activeRole === "TECHNICIAN" &&
+    inventoryCaps.write === true &&
+    sameId(w.assignedTo, ctx.actor) &&
+    inScope(w, ctx.scope) &&
+    sameId(w.organizationId, inventoryScope.activeOrganizationId) &&
+    (inventoryScope.activeOrganizationKind !== "BUILDING" ||
+      (inventoryScope.activeComplexId != null &&
+        sameId(w.complexId, inventoryScope.activeComplexId))) &&
+    ["ASSIGNED", "IN_PROGRESS"].includes(w.status);
+
+  const can = (code) => staffOperation(ctx, code);
+  const actionAllowed = (a) =>
+    a === "assign"
+      ? can("WORKORDER_ASSIGN")
+      : a === "REJECTED"
+        ? can("WORKORDER_APPROVE")
+        : a === "followUp"
+          ? can("WORKORDER_WRITE")
+          : can("WORKORDER_WRITE");
   return (
     <div className="grid gap-4">
       <div>
@@ -102,7 +130,15 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                       [
                         "방문 예약 상태",
-                        <OrderBookingState summary={w.bookingSummary} />,
+
+                        w.status === "IN_PROGRESS" &&
+                        w.bookingSummary?.state === "CONFIRMED" ? (
+                          <span className="font-medium text-emerald-600">
+                            작업 진행 중
+                          </span>
+                        ) : (
+                          <OrderBookingState summary={w.bookingSummary} />
+                        ),
                       ],
 
                       [
@@ -183,17 +219,30 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   </Alert>
                 )}
 
-              <div className="flex flex-wrap justify-end gap-2">
-                {isAdmin && can("WORKORDER_ASSIGN") && ["REPORTED", "ASSIGNED"].includes(w.status) && (
-                  <Button
-                    onClick={() => {
-                      setTech("");
-                      setAction("assign");
-                    }}
-                  >
-                    {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
-                  </Button>
+              {/* 작업 완료 시 방문 예약 자동 완료 안내 */}
+              {ctx.role === "TECHNICIAN" &&
+                sameId(w.assignedTo, ctx.actor) &&
+                w.status === "IN_PROGRESS" &&
+                w.bookingSummary?.state === "CONFIRMED" && (
+                  <Alert>
+                    작업 완료 시 현재 방문 예약도 자동으로 완료 처리됩니다. 예약
+                    목록에서 별도로 방문 완료를 처리할 필요가 없습니다.
+                  </Alert>
                 )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                {isAdmin &&
+                  can("WORKORDER_ASSIGN") &&
+                  ["REPORTED", "ASSIGNED"].includes(w.status) && (
+                    <Button
+                      onClick={() => {
+                        setTech("");
+                        setAction("assign");
+                      }}
+                    >
+                      {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
+                    </Button>
+                  )}
                 {can("BOOKING_WRITE") && canBookOrder(ctx, w) && (
                   <Button
                     variant="secondary"
@@ -202,7 +251,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     방문 예약
                   </Button>
                 )}
-                {isAdmin && can("WORKORDER_WRITE") &&
+                {isAdmin &&
+                  can("WORKORDER_WRITE") &&
                   ["REPORTED", "ASSIGNED", "IN_PROGRESS"].includes(
                     w.status,
                   ) && (
@@ -213,14 +263,16 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       작업 취소
                     </Button>
                   )}
-                {isAdmin && can("WORKORDER_APPROVE") && w.status === "REPORTED" && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setAction("REJECTED")}
-                  >
-                    작업 반려
-                  </Button>
-                )}
+                {isAdmin &&
+                  can("WORKORDER_APPROVE") &&
+                  w.status === "REPORTED" && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => setAction("REJECTED")}
+                    >
+                      작업 반려
+                    </Button>
+                  )}
                 {!isAdmin && w.status === "ASSIGNED" && (
                   <Button
                     disabled={w.canStartWork !== true}
@@ -229,18 +281,42 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     작업 시작
                   </Button>
                 )}
-                {!isAdmin && w.status === "IN_PROGRESS" && (
-                  <Button onClick={() => setAction("COMPLETED")}>
-                    작업 완료
+
+                {/* 기술자 부품 사용 등록 */}
+                {canUseParts(w) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={q.loading || action != null}
+                    onClick={() => {
+                      setAction("partUsage");
+                    }}
+                  >
+                    + 부품 사용 등록
                   </Button>
                 )}
 
+                {ctx.role === "TECHNICIAN" &&
+                  sameId(w.assignedTo, ctx.actor) &&
+                  inScope(w, ctx.scope) &&
+                  w.status === "IN_PROGRESS" && (
+                    <Button
+                      type="button"
+                      disabled={q.loading || action != null}
+                      onClick={() => setAction("COMPLETED")}
+                    >
+                      작업 완료
+                    </Button>
+                  )}
+
                 {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
-                {isAdmin && can("WORKORDER_WRITE") && ["COMPLETED", "CANCELLED"].includes(w.status) && (
-                  <Button onClick={() => setAction("followUp")}>
-                    + 후속 작업지시 등록
-                  </Button>
-                )}
+                {isAdmin &&
+                  can("WORKORDER_WRITE") &&
+                  ["COMPLETED", "CANCELLED"].includes(w.status) && (
+                    <Button onClick={() => setAction("followUp")}>
+                      + 후속 작업지시 등록
+                    </Button>
+                  )}
 
                 <Button
                   variant="secondary"
@@ -252,60 +328,64 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   최신 정보 조회
                 </Button>
               </div>
-              {action && actionAllowed(action) && action !== "followUp" && (
-                <ActionModal
-                  key={action}
-                  title={
-                    action === "assign"
-                      ? "기술자 배정 / 재배정"
-                      : `작업 상태 변경 · ${labels[action]}`
-                  }
-                  description={
-                    action === "assign"
-                      ? w.assignedTo
-                        ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
-                        : "작업을 수행할 담당 기술자를 지정합니다."
-                      : action === "IN_PROGRESS"
-                        ? "작업 시작 조건을 확인한 후 진행 중 상태로 변경합니다."
-                        : action === "COMPLETED"
-                          ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
-                          : action === "CANCELLED"
-                            ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
-                            : "작업지시 상태를 변경합니다."
-                  }
-                  onClose={() => {
-                    setAction(null);
-                    q.reload();
-                  }}
-                  onSuccess={done}
-                  build={() =>
-                    action === "assign"
-                      ? {
-                          technicianId: positive(tech),
-                          expectedVersion: w.version,
-                        }
-                      : { status: action, expectedVersion: w.version }
-                  }
-                  execute={(body) =>
-                    action === "assign"
-                      ? orders.assign(id, body)
-                      : orders.status(id, body)
-                  }
-                >
-                  {action === "assign" ? (
-                    <TechnicianField
-                      scope={ctx.scope}
-                      value={tech}
-                      onChange={setTech}
-                    />
-                  ) : (
-                    <p className="text-sm">
-                      {w.title}의 상태를 {labels[action]}(으)로
-                      변경하시겠습니까?
-                    </p>
-                  )}
-                </ActionModal>
-              )}
+              {action &&
+                action !== "followUp" &&
+                action !== "partUsage" &&
+                action !== "COMPLETED" &&
+                actionAllowed(action) && (
+                  <ActionModal
+                    key={action}
+                    title={
+                      action === "assign"
+                        ? "기술자 배정 / 재배정"
+                        : `작업 상태 변경 · ${labels[action]}`
+                    }
+                    description={
+                      action === "assign"
+                        ? w.assignedTo
+                          ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
+                          : "작업을 수행할 담당 기술자를 지정합니다."
+                        : action === "IN_PROGRESS"
+                          ? "작업 시작 조건을 확인한 후 진행 중 상태로 변경합니다."
+                          : action === "COMPLETED"
+                            ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
+                            : action === "CANCELLED"
+                              ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
+                              : "작업지시 상태를 변경합니다."
+                    }
+                    onClose={() => {
+                      setAction(null);
+                      q.reload();
+                    }}
+                    onSuccess={done}
+                    build={() =>
+                      action === "assign"
+                        ? {
+                            technicianId: positive(tech),
+                            expectedVersion: w.version,
+                          }
+                        : { status: action, expectedVersion: w.version }
+                    }
+                    execute={(body) =>
+                      action === "assign"
+                        ? orders.assign(id, body)
+                        : orders.status(id, body)
+                    }
+                  >
+                    {action === "assign" ? (
+                      <TechnicianField
+                        scope={ctx.scope}
+                        value={tech}
+                        onChange={setTech}
+                      />
+                    ) : (
+                      <p className="text-sm">
+                        {w.title}의 상태를 {labels[action]}(으)로
+                        변경하시겠습니까?
+                      </p>
+                    )}
+                  </ActionModal>
+                )}
               {action === "followUp" && actionAllowed(action) && (
                 <RecordForm
                   key={`followUp:${w.id}`}
@@ -321,6 +401,85 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   }}
                 />
               )}
+
+              {/* 기술자 부품 사용 등록 모달 */}
+              {action === "partUsage" && canUseParts(w) && (
+                <OrderPartUsageModal
+                  key={
+                    `${w.organizationId}:` +
+                    `${w.complexId}:` +
+                    `${ctx.actor}:` +
+                    `${w.id}`
+                  }
+                  workOrder={w}
+                  scope={{
+                    organizationId: inventoryScope.activeOrganizationId,
+
+                    complexId:
+                      inventoryScope.activeOrganizationKind === "BUILDING"
+                        ? inventoryScope.activeComplexId
+                        : null,
+                  }}
+                  onClose={() => {
+                    setAction(null);
+                    q.reload();
+                  }}
+                  onSuccess={(result) => {
+                    setAction(null);
+
+                    const count = result?.usages?.length ?? 0;
+
+                    setNotice(
+                      count > 0
+                        ? `부품 ${count}종의 사용 등록이 완료되었습니다.`
+                        : "부품 사용 등록이 완료되었습니다.",
+                    );
+
+                    q.reload();
+                  }}
+                />
+              )}
+
+              {/* 기술자 작업 완료 및 부품 반환 */}
+              {action === "COMPLETED" &&
+                actionAllowed(action) &&
+                ctx.role === "TECHNICIAN" &&
+                sameId(w.assignedTo, ctx.actor) &&
+                inScope(w, ctx.scope) &&
+                w.status === "IN_PROGRESS" && (
+                  <OrderCompleteModal
+                    key={
+                      `${w.organizationId}:` +
+                      `${w.complexId}:` +
+                      `${ctx.actor}:` +
+                      `${w.id}:complete`
+                    }
+                    workOrder={w}
+                    actor={ctx.actor}
+                    inventoryCaps={inventoryCaps}
+                    scope={{
+                      organizationId: inventoryScope.activeOrganizationId,
+
+                      complexId:
+                        inventoryScope.activeOrganizationKind === "BUILDING"
+                          ? inventoryScope.activeComplexId
+                          : null,
+                    }}
+                    onClose={() => {
+                      setAction(null);
+                      q.reload();
+                    }}
+                    onSuccess={() => {
+                      setAction(null);
+
+                      setNotice(
+                        "부품 사용 내역 확인 및 작업 완료 처리가 완료되었습니다.",
+                      );
+
+                      q.reload();
+                    }}
+                  />
+                )}
             </Card>
           )
         }

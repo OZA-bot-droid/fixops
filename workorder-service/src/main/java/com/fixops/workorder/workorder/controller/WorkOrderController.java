@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
 
 @RestController
 @RequestMapping("/work-orders")
@@ -23,7 +24,7 @@ public class WorkOrderController {
 
 
     // 신고를 토대로 혹은 직접 작업지시 등록
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> createWorkOrder(@Valid @RequestBody WorkOrderSaveDTO dto, @RequestHeader(value = "Authorization", required = false) String bearer) {
         return new ResponseEntity<>(ApiResponse.success(workOrderService.createWorkOrder(dto, bearer)), HttpStatus.CREATED);
     }

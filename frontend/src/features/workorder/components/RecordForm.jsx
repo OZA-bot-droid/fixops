@@ -10,6 +10,8 @@ import { positive, inScope, sameId } from "../utils/ids";
 import { locationName } from "../utils/displayNames";
 import { AssetField } from "./AssetField";
 import { selectableAssets } from "../utils/assets";
+import { PhotoPicker } from "./PhotoPicker";
+import { workOrderPhotos } from "../api/workOrderPhotoApi";
 
 export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
   const editing = mode === "editReport",
@@ -37,9 +39,16 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
     item?.locationId ?? ctx.residentLocationId ?? "",
   );
 
+  // 설비 ID
   const [assetId, setAssetId] = useState(
     followUp ? String(item?.assetId ?? "") : "",
   );
+
+  // 첨부할 사진 목록
+  const [photos, setPhotos] = useState([]);
+
+  // 신고 수정 시 기존 사진 교체 여부
+  const [replacePhotos, setReplacePhotos] = useState(false);
 
   function changeLocation(value) {
     if (!sameId(loc, value)) setAssetId("");
@@ -200,35 +209,99 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           title,
           description: String(f.get("description") ?? ""),
         };
-        if (editing) return values;
+
+        // 사진 개수 최종 검증
+        if (photos.length > 3) {
+          throw new Error("사진은 최대 3장까지 첨부할 수 있습니다.");
+        }
+
+        // 신고 수정
+        if (editing) {
+          return {
+            values,
+
+            // 현재 선택된 사진 목록 복사
+            photos: [...photos],
+
+            // 기존 사진 교체 여부
+            replacePhotos,
+          };
+        }
+
+        // 신규 신고 및 작업지시 등록
         return {
-          ...ctx.scope,
-          ...values,
+          values: {
+            ...ctx.scope,
+            ...values,
 
-          ...(!isReport
-            ? {
-                reportId: conversion ? item.id : null,
+            ...(!isReport
+              ? {
+                  // 신고 기반 작업지시
+                  reportId: conversion ? item.id : null,
 
-                assetId: selectedAssetId,
+                  // 선택한 설비
+                  assetId: selectedAssetId,
 
-                // 후속 작업일 경우에만 기존 작업 ID 연결
-                relatedWorkOrderId: followUp ? positive(item.id) : null,
+                  // 후속 작업지시 연결
+                  relatedWorkOrderId: followUp ? positive(item.id) : null,
 
-                priority: f.get("priority"),
+                  // 작업 우선순위
+                  priority: f.get("priority"),
 
-                // 예상 방문 소요시간 추가
-                estimatedDurationMinutes,
-              }
-            : {}),
+                  // 예상 소요시간
+                  estimatedDurationMinutes,
+                }
+              : {}),
+          },
+
+          // 첨부 사진 목록
+          photos: [...photos],
+
+          // 신규 등록은 기존 사진 교체 대상 아님
+          replacePhotos: false,
         };
       }}
-      execute={(body) =>
-        editing
-          ? reports.update(item.id, body)
-          : isReport
-            ? reports.create(body)
-            : orders.create(body)
-      }
+      execute={({ values, photos, replacePhotos }) => {
+        // =====================================================
+        // 1. 기존 신고 수정
+        // =====================================================
+
+        if (editing) {
+          // 기존 사진을 교체하거나 삭제하는 경우
+          if (replacePhotos) {
+            return workOrderPhotos.updateReport(item.id, values, photos, true);
+          }
+
+          // 제목 및 신고 내용만 수정
+          return reports.update(item.id, values);
+        }
+
+        // =====================================================
+        // 2. 신규 신고 등록
+        // =====================================================
+
+        if (isReport) {
+          // 사진이 없는 경우
+          if (photos.length === 0) {
+            return reports.create(values);
+          }
+
+          // 사진이 포함된 신고 등록
+          return workOrderPhotos.createReport(values, photos);
+        }
+
+        // =====================================================
+        // 3. 작업지시 등록
+        // =====================================================
+
+        // 사진 없는 작업지시 등록
+        if (photos.length === 0) {
+          return orders.create(values);
+        }
+
+        // 사진 포함 작업지시 등록
+        return workOrderPhotos.createWorkOrder(values, photos);
+      }}
     >
       {conversion ? (
         <Info
@@ -307,6 +380,47 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
       />
       {!isReport && (
         <>
+          {/* 신고 수정 시 기존 사진 교체 여부 선택 */}
+          {editing && (
+            <label className="flex items-start gap-2 rounded-xl border p-3">
+              <input
+                type="checkbox"
+                checked={replacePhotos}
+                onChange={(e) => {
+                  setReplacePhotos(e.target.checked);
+
+                  // 기존 사진 유지로 변경하면
+                  // 새로 선택한 사진은 초기화
+                  if (!e.target.checked) {
+                    setPhotos([]);
+                  }
+                }}
+              />
+
+              <div className="grid gap-1">
+                <span className="text-sm font-medium">기존 첨부 사진 변경</span>
+
+                <span className="text-xs text-fixops-muted">
+                  선택하지 않으면 기존 사진이 유지됩니다.
+                </span>
+              </div>
+            </label>
+          )}
+
+          {/* 신규 신고 및 작업지시 사진 첨부 */}
+          {/* 신고 수정 시 사진 변경을 선택한 경우에도 표시 */}
+          {(!editing || replacePhotos) && (
+            <PhotoPicker files={photos} onChange={setPhotos} />
+          )}
+
+          {/* 신고 사진 교체 안내 */}
+          {editing && replacePhotos && (
+            <Alert>
+              기존 첨부 사진은 새로 선택한 사진으로 교체됩니다. 사진을 선택하지
+              않고 저장하면 기존 사진이 모두 삭제됩니다.
+            </Alert>
+          )}
+
           {/* 기술자 직접 접수 시 본인 자동 배정 */}
           {selfAssign && (
             <Field

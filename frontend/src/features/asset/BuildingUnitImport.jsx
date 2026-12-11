@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { previewBuildingUnits, commitBuildingUnits, getBuildingRegisterHint } from "./locationApi";
@@ -12,7 +12,7 @@ function lookupErrorMessage(error){
   if(error?.response?.status===503)return "조회가 잠시 지연되고 있습니다. 잠시 대기 후 다시 시도해 주세요.";
   return explainError(error);
 }
-export default function BuildingUnitImport({organizationId,complexId,complex,roots,onImported,locationsLoading,locationsError}){
+export default function BuildingUnitImport({organizationId,complexId,complex,roots,onImported,locationsLoading,locationsError,hasLocations}){
   const [parcel,setParcel]=useState(empty);
   const [root,setRoot]=useState("");
   const [preview,setPreview]=useState(null);
@@ -27,6 +27,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   const busy=!!operation;
   const inFlight=useRef(false);
   const [result,setResult]=useState(null);
+  const [expanded,setExpanded]=useState(!hasLocations);
   const [buildingFilter,setBuildingFilter]=useState("");
   const effectiveRoot=roots.length===1?String(roots[0].id):roots.some(x=>String(x.id)===root)?root:"";
   const [confirmedRoot,setConfirmedRoot]=useState("");
@@ -57,6 +58,10 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     ...(!confirmed||confirmedRoot!==effectiveRoot?["실제 주거 세대 확인 필요"]:[]),
     ...(!lookedUp?["전유부 조회 필요"]:[])
   ];
+  useEffect(()=>{
+    // 위치가 이미 있으면 화면 공간을 아끼도록 접고, 초기 위치가 없으면 가져오기 폼을 바로 보여준다.
+    if(!locationsLoading)setExpanded(!hasLocations);
+  },[locationsLoading,hasLocations]);
   function start(name){if(inFlight.current)return false;inFlight.current=true;setOperation(name);return true;}
   function finish(){inFlight.current=false;setOperation("");}
   function toggleGroup(group,checked){
@@ -96,7 +101,14 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     }catch(e){setError(explainError(e));}finally{finish();}
   }
   return <Card className="mb-5 grid gap-3 p-6">
-    <h2 className="font-bold">건축물대장 동·호수 가져오기</h2>
+    {hasLocations ? <>
+      <h2 className="hidden font-bold md:block">건축물대장 동·호수 가져오기</h2>
+      <button type="button" className="flex w-full items-center justify-between gap-3 text-left font-bold md:hidden" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+        <span>건축물대장 동·호수 가져오기</span>
+        <span className="shrink-0 text-sm font-normal text-fixops-muted">{expanded?"접기":"펼치기"} <span className={`ml-1 inline-block transition-transform duration-200 ${expanded?"rotate-180":""}`}>▾</span></span>
+      </button>
+    </> : <h2 className="font-bold">건축물대장 동·호수 가져오기</h2>}
+    <div className={`${hasLocations && !expanded ? "hidden md:grid" : "grid"} gap-3`}>
     <Alert>선택 단지: {complex?.display_name} · {complex?.road_address || "주소 확인 필요"}. 공식 지번을 입력하고 조회 주소와 단지가 일치하는지 확인하세요. 복수 필지는 각각 조회합니다.</Alert>
     <Button type="button" variant="secondary" disabled={busy || !complex?.kapt_code} onClick={autoFill}>K-apt 공식 지번 가져오기</Button>
     {!roots.length && <Alert>먼저 아래 위치 계층에서 COMPLEX 루트 위치를 등록하세요.</Alert>}
@@ -174,6 +186,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
         <Button disabled={busy||blockers.length>0} onClick={commit}>{operation==="commit"?"등록 처리 중…":"선택 항목 반영"}</Button>
       </div>
     </>}
+    </div>
     <Modal open={!!result} onClose={()=>setResult(null)} title="세대 등록 완료" description={complex?.display_name} footer={<Button onClick={()=>setResult(null)}>확인</Button>}>
       {result&&<dl className="grid grid-cols-2 gap-3 text-sm"><dt>신규 동</dt><dd>{result.createdBuildings}개</dd><dt>단일동 위치</dt><dd>{result.createdVirtualBuildings}개</dd><dt>신규 세대</dt><dd>{result.createdUnits}세대</dd><dt>공용 위치 등록</dt><dd>{result.createdCommonAreas??0}건</dd><dt>기존 세대 유지</dt><dd>{result.existingUnits}세대</dd></dl>}
       <p className="mt-4 text-sm text-fixops-muted">위치 목록을 갱신합니다. 조회 오류가 있으면 위치 계층에서 새로고침하세요.</p>

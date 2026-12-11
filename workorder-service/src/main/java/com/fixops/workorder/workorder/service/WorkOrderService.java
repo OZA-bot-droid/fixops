@@ -18,7 +18,7 @@ import com.fixops.workorder.workorder.policy.BookingOwnerPolicy;
 
 import com.fixops.workorder.booking.service.WorkOrderBookingSummaryService;
 import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
-
+import com.fixops.workorder.common.client.AssetClient;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Isolation;
@@ -47,6 +47,7 @@ public class WorkOrderService {
     private final WorkOrderAuthorization workOrderAuthorization;
     private final BookingOwnerPolicy bookingOwnerPolicy;
     private final WorkOrderBookingSummaryService bookingSummaryService;
+    private final AssetClient assetClient;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -90,10 +91,6 @@ public class WorkOrderService {
             // 신고 상태 및 조직·단지·장소 검증
             validateReportForWorkOrder(report, dto);
 
-        } else {
-
-            // 관리자 직접 작업지시 등록
-            validateDirectWorkOrder(dto);
         }
 
 
@@ -106,6 +103,16 @@ public class WorkOrderService {
         BookingOwnerRole bookingOwnerRole = bookingOwnerPolicy.resolve(bearer, dto.getOrganizationId(),
                                                                        dto.getComplexId(), dto.getLocationId(),
                                                                        report != null, decision.role());
+
+        // 선택한 설비의 실제 존재 여부 및
+        // 조직·단지·장소·활성 상태 검증
+        assetClient.validateWorkOrderAsset(
+                bearer,
+                dto.getOrganizationId(),
+                dto.getComplexId(),
+                dto.getLocationId(),
+                dto.getAssetId()
+        );
 
         // 6. 작업지시 생성
         WorkOrder workOrder = WorkOrder.builder()
@@ -372,7 +379,7 @@ public class WorkOrderService {
 
 
             // 작업지시 완료 - 활성 예약이 없어야 함
-            case COMPLETED -> bookingLifecycleService.validateNoActiveScheduleForCompletion(workOrder);
+            case COMPLETED -> bookingLifecycleService.completeScheduleForWorkCompletion(workOrder, userId);
 
 
             // 나머지 상태 변경
@@ -525,16 +532,6 @@ public class WorkOrderService {
         }
     }
 
-    // 관리자 직접 등록 시 필수값 검증
-    private void validateDirectWorkOrder(WorkOrderSaveDTO dto) {
-
-        // TODO: Member - 관리자의 조직/단지 접근 권한 검증
-        // TODO: Asset - locationId가 해당 단지에 속하는지 검증
-
-
-
-
-    }
 
     // 선택적인 ID 검증
     private void validateOptionalId(Long id) {
@@ -597,9 +594,6 @@ public class WorkOrderService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // TODO: Member 서비스 연동 후 조직 및 단지 접근 권한 검증
-        // TODO: Asset 서비스 연동 후 장소 및 설비의 존재 여부 검증
-        // TODO: Asset 서비스 연동 후 장소와 설비의 단지 소속 관계 검증
     }
 
     // 신고 기반 작업지시 등록 검증

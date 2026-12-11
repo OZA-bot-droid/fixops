@@ -127,40 +127,45 @@ export function BookingDetail({ id, ctx, onBack }) {
                   <Button variant="secondary" onClick={q.reload}>
                     최신 정보 조회
                   </Button>
-                  {staffOperation(ctx,"BOOKING_APPROVE") && (!ctx.household || sameId(b.requestedBy, ctx.actor)) && b.canRespond && !b.responseExpired && (
-                    <>
+                  {staffOperation(ctx, "BOOKING_APPROVE") &&
+                    (!ctx.household || sameId(b.requestedBy, ctx.actor)) &&
+                    b.canRespond &&
+                    !b.responseExpired && (
+                      <>
+                        <Button
+                          variant="danger"
+                          onClick={() => setAction("reject")}
+                        >
+                          거절
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          onClick={() => setAction("propose")}
+                        >
+                          {b.status === "COUNTER_PROPOSED"
+                            ? "시간 재제안"
+                            : "대체 시간 제안"}
+                        </Button>
+                        <Button onClick={() => setAction("accept")}>
+                          제안 수락
+                        </Button>
+                      </>
+                    )}
+                  {staffOperation(ctx, "BOOKING_WRITE") &&
+                    (!ctx.household || sameId(b.requestedBy, ctx.actor)) &&
+                    b.canCancel && (
                       <Button
                         variant="danger"
-                        onClick={() => setAction("reject")}
+                        onClick={() => setAction("cancel")}
                       >
-                        거절
+                        예약 취소
                       </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() => setAction("propose")}
-                      >
-                        {b.status === "COUNTER_PROPOSED"
-                          ? "시간 재제안"
-                          : "대체 시간 제안"}
-                      </Button>
-                      <Button onClick={() => setAction("accept")}>
-                        제안 수락
-                      </Button>
-                    </>
-                  )}
-                  {staffOperation(ctx,"BOOKING_WRITE") && (!ctx.household || sameId(b.requestedBy, ctx.actor)) && b.canCancel && (
-                    <Button
-                      variant="danger"
-                      onClick={() => setAction("cancel")}
-                    >
-                      예약 취소
-                    </Button>
-                  )}
-                  {!ctx.household && staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
+                    )}
+                  {/* {!ctx.household && staffOperation(ctx,"BOOKING_WRITE") && b.canComplete && (
                     <Button onClick={() => setAction("complete")}>
                       방문 완료
                     </Button>
-                  )}
+                  )} */}
                 </div>
               </Card>
 

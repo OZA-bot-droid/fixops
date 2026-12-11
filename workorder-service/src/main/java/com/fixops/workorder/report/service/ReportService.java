@@ -19,8 +19,9 @@ import com.fixops.workorder.booking.domain.MaintenanceScheduleStatus;
 import com.fixops.workorder.booking.domain.ReportBookingState;
 
 import com.fixops.workorder.booking.policy.ReportBookingDisplayPolicy;
-
 import com.fixops.workorder.booking.repository.MaintenanceScheduleRepository;
+import com.fixops.workorder.common.client.AssetClient;
+
 
 import org.springframework.transaction.annotation.Isolation;
 import java.util.Map;
@@ -49,6 +50,7 @@ public class ReportService {
     private final WorkOrderRepository workOrderRepository;
     private final MaintenanceScheduleRepository scheduleRepository;
     private final ReportBookingDisplayPolicy reportBookingDisplayPolicy;
+    private final AssetClient assetClient;
 
     // 유저 신고 등록
     public ReportResponseDTO createReport(ReportSaveDTO reportSaveDTO, String bearer) {
@@ -66,7 +68,7 @@ public class ReportService {
         Long userId = decision.memberId();
 
         // dto 값 검증 및 권한 검증
-        validateCreateReport(reportSaveDTO, userId);
+        validateCreateReport(reportSaveDTO, userId, bearer, decision);
 
         Report report = reportSaveDTO.toEntity(userId);
         report.bindOccupancy(decision.occupancyVersion(),decision.homeLocationId());
@@ -152,7 +154,7 @@ public class ReportService {
         validateEditableReportState(report);
 
         // 5. 장소 소속 검증
-        validateReportLocation(report.getOrganizationId(), report.getComplexId(), dto.getLocationId(), userId);
+        validateReportLocation(bearer, report.getOrganizationId(), report.getComplexId(), dto.getLocationId(), decision);
 
         // 6. 신고 수정
         report.updateReport(dto.getLocationId(), dto.getTitle(), dto.getDescription());
@@ -448,7 +450,7 @@ public class ReportService {
     }
 
     // 신고 장소 검증
-    private void validateReportLocation(Long organizationId, Long complexId, Long locationId, Long userId) {
+    private void validateReportLocation(String bearer, Long organizationId, Long complexId, Long locationId, AuthorizationDecision decision) {
 
         // 필수 ID 검증
         validateId(organizationId);
@@ -457,16 +459,26 @@ public class ReportService {
         // 선택적 단지 ID 검증
         validateOptionalId(complexId);
 
-        // TODO: Asset / Member 서비스 연동 후 추가
-        // - locationId가 실제 존재하는지
-        // - 해당 장소가 organizationId에 속하는지
-        // - complexId가 존재한다면 해당 단지에 속하는지
-        // - 조직 유형에 따른 단지 ID 필수 여부 검증
-        // - 현재 활성화된 장소인지
-        // - userId에게 신고 권한이 있는지
+        // 인증된 세대 계정
+        if ("HOUSEHOLD".equals(decision.accountType())) {
+
+            // 본인 세대 일치 여부 검증
+            if (!Objects.equals(decision.homeLocationId(), locationId)) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+
+            // 일반 유저 전용 세대 조회 API 사용
+            assetClient.findHouseholdUnit(bearer, organizationId, complexId, locationId);
+
+            return;
+        }
+
+        // 관리자 및 기술자 장소 검증
+        assetClient.findActiveLocation(bearer, organizationId, complexId, locationId);
+
     }
 
-    // TODO: Member 서비스 연동 후 구현
     // 조직·회원 검증
     private void validateMember(Long userId, Long organizationId, Long complexId) {
         // 사용자 ID 검증
@@ -477,12 +489,6 @@ public class ReportService {
 
         // 선택적 단지 ID 검증
         validateOptionalId(complexId);
-
-        // 1. 인증된 사용자 확인
-        // 2. 조직 소속 및 역할 검증
-        // 3. 단지 접근 권한 검증
-        // 4. 신고 가능한 세대 또는 공용 공간인지 검증
-        // 5. 신고 가능한 장소인지 검증
 
     }
 
@@ -495,7 +501,7 @@ public class ReportService {
     }
 
     // 신고 생성 검증
-    private void validateCreateReport(ReportSaveDTO dto, Long userId) {
+    private void validateCreateReport(ReportSaveDTO dto, Long userId, String bearer, AuthorizationDecision decision) {
         validateUserId(userId);
 
         if (dto == null) {
@@ -512,9 +518,7 @@ public class ReportService {
 
         validateMember(userId, dto.getOrganizationId(), dto.getComplexId());
 
-        validateReportLocation(dto.getOrganizationId(), dto.getComplexId(), dto.getLocationId(), userId);
-
-        // TODO: 인증된 사용자 조직/세대 권한 검증
+        validateReportLocation(bearer, dto.getOrganizationId(), dto.getComplexId(), dto.getLocationId(), decision);
     }
 
     // 신고 수정 및 취소 가능 상태 검증

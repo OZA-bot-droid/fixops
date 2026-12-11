@@ -1,6 +1,6 @@
 package com.fixops.workorder.workorder.policy;
 
-import com.fixops.workorder.common.client.AssetLocationClient;
+import com.fixops.workorder.common.client.AssetClient;
 import com.fixops.workorder.common.response.BusinessException;
 import com.fixops.workorder.common.response.ErrorCode;
 import com.fixops.workorder.workorder.domain.BookingOwnerRole;
@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class BookingOwnerPolicy {
 
-    private final AssetLocationClient assetLocationClient;
+    private final AssetClient assetClient;
 
 
     // 작업지시 생성 시 예약 주체 결정
@@ -21,7 +21,7 @@ public class BookingOwnerPolicy {
                                     boolean reportBased, MemberRole creatorRole) {
 
         // 실제 장소 확인
-        AssetLocationClient.LocationData location = assetLocationClient.findLocation(bearer, organizationId, complexId,
+        AssetClient.LocationData location = assetClient.findLocation(bearer, organizationId, complexId,
                                                                                      locationId);
 
 

@@ -154,19 +154,80 @@ public class BookingLifecycleService {
         return new WorkStartDecision(true, null);
     }
 
-    // 작업지시 완료 전 활성 예약 존재 여부 검증
-    public void validateNoActiveScheduleForCompletion(WorkOrder workOrder) {
+//    // 작업지시 완료 전 활성 예약 존재 여부 검증
+//    public void validateNoActiveScheduleForCompletion(WorkOrder workOrder) {
+//
+//        // 활성 예약이 존재하는지 조회
+//        Optional<MaintenanceSchedule> activeSchedule = scheduleRepository.findActiveScheduleForUpdate(workOrder.getId(), MaintenanceScheduleStatus.activeStatuses());
+//
+//
+//        // 협의 중이거나 확정된 예약이 존재하면
+//        // 작업지시 완료 처리 불가
+//        if (activeSchedule.isPresent()) {
+//
+//            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+//        }
+//    }
 
-        // 활성 예약이 존재하는지 조회
-        Optional<MaintenanceSchedule> activeSchedule = scheduleRepository.findActiveScheduleForUpdate(workOrder.getId(), MaintenanceScheduleStatus.activeStatuses());
+    // 작업지시 완료에 따른 방문 예약 자동 완료
+    public void completeScheduleForWorkCompletion(WorkOrder workOrder, Long userId) {
 
-
-        // 협의 중이거나 확정된 예약이 존재하면
-        // 작업지시 완료 처리 불가
-        if (activeSchedule.isPresent()) {
+        // 1. 작업 진행 상태 검증
+        if (workOrder.getStatus() != WorkOrderStatus.IN_PROGRESS) {
 
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
+
+        // 2. 담당 기술자 검증
+        if (userId == null || !Objects.equals(workOrder.getAssignedTo(), userId)) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+        // 3. 활성 예약 잠금 조회
+        // 호출자가 WorkOrder 행을 먼저 잠근 상태여야 함
+        Optional<MaintenanceSchedule> activeSchedule = scheduleRepository.findActiveScheduleForUpdate(workOrder.getId(),
+                                                                                                      MaintenanceScheduleStatus.activeStatuses());
+
+        // 4. 활성 예약이 없는 작업은 기존대로 완료 처리
+        // 예약이 필요 없는 작업 또는 이미 방문 완료된 작업
+        if (activeSchedule.isEmpty()) {
+
+            return;
+        }
+
+        MaintenanceSchedule schedule = activeSchedule.get();
+
+        // 5. 확정 예약 여부 검증
+        if (schedule.getStatus() != MaintenanceScheduleStatus.CONFIRMED) {
+
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
+        }
+
+        // 6. 예약 담당 기술자와 작업 담당 기술자 일치 여부
+        if (!Objects.equals(schedule.getTechnicianId(), workOrder.getAssignedTo())) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+        // 7. 기존 일정 협의 방식의 Proposal 정합성 검증
+        ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
+                schedule, schedule.getCurrentProposalId());
+
+        if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
+
+            throw new IllegalStateException("확정 예약의 Proposal 상태가 올바르지 않습니다.");
+        }
+
+        // 8. 현재 기준 시각
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+
+        // 9. 방문 예약 완료
+        // 기존 도메인 메서드에서 기술자 및 예약 시각 재검증
+        schedule.complete(userId, now);
+
+        // 10. 변경사항 DB 반영
+        scheduleRepository.flush();
     }
 
 
