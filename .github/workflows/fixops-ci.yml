@@ -270,14 +270,41 @@ jobs:
         if: ${{ !cancelled() && matrix.service == 'ai-service' && (steps.required.outcome == 'success' || steps.required.outcome == 'failure') }}
         shell: bash
         run: |
-          docker run --rm -d --name fixops-ai-migration-ci -e POSTGRES_PASSWORD=fixture -p 127.0.0.1:55439:5432 postgres:16-alpine
-          trap 'docker rm -f fixops-ai-migration-ci >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 40); do
-            if docker exec fixops-ai-migration-ci pg_isready -U postgres; then break; fi
-            sleep 1
+          container="fixops-ai-migration-ci"
+          docker run --rm -d \
+            --name "$container" \
+            -e POSTGRES_PASSWORD=fixture \
+            -p 127.0.0.1:55439:5432 \
+            postgres:16-alpine
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          ready=false
+          for i in $(seq 1 60); do
+            if docker exec "$container" \
+              sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" psql \
+                -h 127.0.0.1 \
+                -U postgres \
+                -d postgres \
+                -v ON_ERROR_STOP=1 \
+                -Atc "SELECT 1"' \
+              2>/dev/null | grep -qx 1; then
+              ready=true
+              echo "PostgreSQL is ready."
+              break
+            fi
+            echo "Waiting for PostgreSQL... ($i/60)"
+            sleep 2
           done
-          docker exec fixops-ai-migration-ci pg_isready -U postgres
-          RAG_TEST_DATABASE_URL=postgresql://postgres:fixture@127.0.0.1:55439/postgres uv run --locked pytest -q tests/integration/conversations/test_inventory_legacy_migration.py --junitxml=ci-migration.xml
+          if [[ "$ready" != "true" ]]; then
+            echo "::error::PostgreSQL readiness check failed"
+            docker logs --tail=100 "$container" || true
+            exit 1
+          fi
+          RAG_TEST_DATABASE_URL=postgresql://postgres:fixture@127.0.0.1:55439/postgres \
+            uv run --locked pytest \
+              -q \
+              --tb=short \
+              tests/integration/conversations/test_inventory_legacy_migration.py \
+              --junitxml=ci-migration.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:
