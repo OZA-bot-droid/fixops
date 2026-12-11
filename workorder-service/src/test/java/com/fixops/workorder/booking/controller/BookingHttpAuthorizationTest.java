@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.fixops.workorder.grpc.security.BookingConfirmationVerifier;
 
 /** Direct MVC ingress plus real outbound HTTP; no gateway or mocked authorization client. */
 class BookingHttpAuthorizationTest {
@@ -146,9 +147,19 @@ class BookingHttpAuthorizationTest {
                     mock(ReportBookingDisplayPolicy.class),
                     mock(MemberAuthorizationClient.class)
             );
-            var mutation = new MaintenanceScheduleService(schedules, proposals, orders,
-                new BookingIdempotencyService(idempotency), new BookingLockService(orders, schedules, proposals),
-                hashes, mock(BookingDeadlinePolicy.class), policy, JsonMapper.builder().build(), clock);
+            var mutation = new MaintenanceScheduleService(
+                    schedules,
+                    proposals,
+                    orders,
+                    new BookingIdempotencyService(idempotency),
+                    new BookingLockService(orders, schedules, proposals),
+                    hashes,
+                    mock(BookingDeadlinePolicy.class),
+                    policy,
+                    JsonMapper.builder().build(),
+                    clock,
+                    mock(BookingConfirmationVerifier.class)
+            );
             mvc = MockMvcBuilders.standaloneSetup(new WorkOrderBookingController(query),
                     new MaintenanceScheduleController(mutation, query, mock(AvailabilityService.class),
                         mock(HolidayCalendarService.class)))
