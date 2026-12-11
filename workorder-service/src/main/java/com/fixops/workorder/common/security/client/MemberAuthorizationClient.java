@@ -18,6 +18,10 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 @Component
 public class MemberAuthorizationClient {
@@ -26,6 +30,32 @@ public class MemberAuthorizationClient {
 
     private final String key;
 
+    // 회원 이름 조회 목적
+    public enum MemberNameContext {
+        // 개인 세대 신고 상세, 방문 예약
+        REPORT_OWNER,
+
+        // 관리자·기술자 신고 상세
+        REPORT_STAFF,
+
+        // 예약 상세
+        BOOKING,
+
+        WORKORDER
+    }
+
+    // 회원 이름 조회 요청
+    public record MemberNamesScope(Long organizationId, Long complexId, Long locationId, MemberNameContext context, List<Long> memberIds) {
+    }
+
+    // 회원 이름 조회 결과
+    public record MemberNameData(Long memberId, String displayName) {
+    }
+
+
+    // Member Service API 응답
+    public record MemberNamesResponse(Boolean success, List<MemberNameData> data) {
+    }
 
     public MemberAuthorizationClient(@Value("${fixops.member.url:http://127.0.0.1:8081}") String url,
                                      @Value("${fixops.internal.workorder-authz-key:}") String key) {
@@ -383,4 +413,133 @@ public class MemberAuthorizationClient {
         return decision;
     }
 
+
+    // 관련 회원 이름 일괄 조회
+    public Map<Long, String> getMemberNames(String bearer, Long organizationId, Long complexId, Long locationId,
+                                            MemberNameContext context, Long... memberIds) {
+
+        // 1. Authorization 헤더 검증
+        if (bearer == null || !bearer.startsWith("Bearer ") || bearer.substring(7).isBlank()) {
+
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+
+
+        // 2. 조회 범위 검증
+        validateScope(new AuthorizationScope(organizationId, complexId, locationId));
+
+
+        // 3. 조회 목적 검증
+        if (context == null || memberIds == null) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+
+        // 4. 회원 ID 정리
+        List<Long> ids = Arrays.stream(memberIds).filter(Objects::nonNull).distinct().toList();
+
+
+        // 5. 조회 대상이 없는 경우
+        if (ids.isEmpty()) {
+
+            return Map.of();
+        }
+
+
+        // 6. 회원 ID 유효성 및 최대 건수 검증
+        if (ids.size() > 50 || ids.stream().anyMatch(id -> id <= 0)) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+
+        // 7. 내부 서비스 인증키 검증
+        if (key == null || key.length() < 43) {
+
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }
+
+
+        MemberNamesResponse response;
+
+
+        try {
+
+            // 8. Member 내부 API 호출
+            response = client.post().uri("/internal/authorization/member-names").header("Authorization", bearer).header(
+                    "X-FixOps-Service", "workorder").header("X-FixOps-Service-Key", key).body(
+                    new MemberNamesScope(organizationId, complexId, locationId, context, ids)).retrieve().body(
+                    MemberNamesResponse.class);
+
+        } catch (RestClientResponseException ex) {
+
+            int status = ex.getStatusCode().value();
+
+            if (status == 401) {
+
+                throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            }
+
+
+            if (status == 403) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+
+
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+
+        } catch (RestClientException ex) {
+
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }
+
+
+        // 9. Member 응답 유효성 검증
+        if (response == null || !Boolean.TRUE.equals(response.success()) || response.data() == null) {
+
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }
+
+
+        // 10. 회원 ID와 이름을 Map으로 변환
+        Map<Long, String> names = new HashMap<>();
+
+        for (MemberNameData member : response.data()) {
+
+            // 요청하지 않은 회원 정보가 반환된 경우
+            if (member == null || member.memberId() == null || !ids.contains(member.memberId())) {
+
+                throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+            }
+
+
+            // 유효한 이름만 저장
+            if (member.displayName() != null && !member.displayName().isBlank()) {
+
+                names.put(member.memberId(), member.displayName());
+            }
+        }
+
+
+        // 11. 조회 결과 반환
+        return Map.copyOf(names);
+    }
+
+
+    // 관련 회원 이름 단건 조회
+    public String getMemberName(String bearer, Long organizationId, Long complexId, Long locationId,
+                                MemberNameContext context, Long memberId) {
+
+        // 조회 대상이 없는 경우
+        if (memberId == null) {
+
+            return null;
+        }
+
+
+        // 기존 일괄 조회 메서드 재사용
+        return getMemberNames(bearer, organizationId, complexId, locationId, context, memberId).get(memberId);
+    }
 }

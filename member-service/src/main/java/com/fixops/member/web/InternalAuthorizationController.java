@@ -561,4 +561,195 @@ public class InternalAuthorizationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
     }
 
+    // 관련 회원 이름 조회 요청
+    public record MemberNamesScope(
+
+            @NotNull @Positive Long organizationId,
+
+            @Positive Long complexId,
+
+            @Positive Long locationId,
+
+            @NotBlank @Pattern(regexp = "REPORT_OWNER|REPORT_STAFF|BOOKING|WORKORDER") String context,
+
+            @NotNull @Size(min = 1, max = 50) List<@NotNull @Positive Long> memberIds
+
+    ) {
+    }
+
+
+    // 관련 회원 이름 조회 응답
+    public record MemberNameData(
+
+            Long memberId,
+
+            String displayName
+
+    ) {
+    }
+
+
+    // WorkOrder 관련 회원 표시 이름 조회
+    @PostMapping("/member-names")
+    public ResponseEntity<Map<String, Object>> getMemberNames(
+
+            @RequestHeader(value = "X-FixOps-Service", required = false) String service,
+
+            @RequestHeader(value = "X-FixOps-Service-Key", required = false) String credential,
+
+            @Valid @RequestBody MemberNamesScope scope,
+
+            JwtAuthenticationToken token) {
+
+        // 1. WorkOrder 서비스만 호출 허용
+        if (!"workorder".equals(service) || token == null) {
+
+            throw denied();
+        }
+
+
+        // 2. 내부 서비스 인증키 검증
+        requireServiceKey(service, credential);
+
+
+        // 3. 기존 인증·인가 정책 재사용
+        switch (scope.context()) {
+
+            // 본인 신고 상세 및 방문 예약
+            case "REPORT_OWNER" -> {
+
+                var result = check(service, credential,
+                                   new Scope(scope.organizationId(), scope.complexId(), scope.locationId()), token);
+
+                if (!(result.get("data") instanceof Map<?, ?> data) || !"USER".equals(data.get("role"))) {
+
+                    throw denied();
+                }
+            }
+
+
+            // 관리자 및 기술자 신고 상세
+            case "REPORT_STAFF" -> checkReportOperation(
+                    service, credential,
+                    new ReportOperationScope(scope.organizationId(), scope.complexId(), "REPORT_READ"),
+                    token);
+
+
+            // 예약 상세
+            case "BOOKING" -> checkBookingOperation(
+                    service, credential,
+                    new BookingOperationScope(scope.organizationId(), scope.complexId(), scope.locationId(),
+                                              "BOOKING_READ"),
+                    token);
+
+            // 작업지시 상세
+            case "WORKORDER" -> checkWorkOrderOperation(
+                    service,
+                    credential,
+                    new WorkOrderOperationScope(scope.organizationId(), scope.complexId(), "WORKORDER_READ"),
+                    token);
+
+
+            default -> throw denied();
+        }
+
+
+        // 4. 회원 이름 일괄 조회
+        List<MemberNameData> names = findMemberNames(scope);
+
+
+        // 5. 캐시 방지 및 응답 반환
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(names));
+    }
+
+    // 조직 및 단지 범위 내 관련 회원 이름 일괄 조회
+    private List<MemberNameData> findMemberNames(MemberNamesScope scope) {
+
+        // 1. 중복 회원 ID 제거
+        List<Long> memberIds = scope.memberIds().stream().distinct().toList();
+
+
+        // 2. SQL IN 절 파라미터 생성
+        String placeholders = String.join(",", Collections.nCopies(memberIds.size(), "?"));
+
+
+        // 3. SQL 파라미터 구성
+        List<Object> params = new ArrayList<>();
+
+        params.add(scope.organizationId());
+        params.addAll(memberIds);
+
+        params.add(scope.complexId());
+        params.add(scope.complexId());
+        params.add(scope.complexId());
+        params.add(scope.complexId());
+
+
+        // 4. 회원 이름 조회
+        String sql = """
+                SELECT DISTINCT
+                    m.id AS member_id,
+                    m.display_name
+                FROM members m
+                JOIN organization_members om
+                    ON om.member_id = m.id
+                JOIN organizations o
+                    ON o.id = om.organization_id
+                WHERE om.organization_id = ?
+                  AND m.id IN (%s)
+                  AND om.status = 'ACTIVE'
+                  AND o.status = 'ACTIVE'
+                  AND m.platform_admin = false
+                  AND (
+                      (
+                          o.kind = 'FACTORY'
+                          AND CAST(? AS BIGINT) IS NULL
+                          AND m.account_type = 'PERSONAL'
+                      )
+                      OR
+                      (
+                          o.kind = 'BUILDING'
+                          AND CAST(? AS BIGINT) IS NOT NULL
+                          AND (
+                              (
+                                  m.account_type = 'PERSONAL'
+                                  AND om.role IN ('ADMIN', 'TECHNICIAN')
+                                  AND EXISTS (
+                                      SELECT 1
+                                      FROM member_complex_access a
+                                      WHERE a.organization_member_id = om.id
+                                        AND a.complex_id = ?
+                                        AND a.status = 'ACTIVE'
+                                        AND a.access_scope = om.role
+                                  )
+                              )
+                              OR
+                              (
+                                  m.account_type = 'HOUSEHOLD'
+                                  AND om.role = 'USER'
+                                  AND EXISTS (
+                                      SELECT 1
+                                      FROM household_accounts h
+                                      WHERE h.member_id = m.id
+                                        AND h.organization_id = om.organization_id
+                                        AND h.complex_id = ?
+                                        AND h.occupancy_status = 'ACTIVE'
+                                  )
+                              )
+                          )
+                      )
+                  )
+                ORDER BY m.id
+                """.formatted(placeholders);
+
+
+        // 5. 조회 결과 변환
+        return db.query(sql, (rs, rowNum) -> new MemberNameData(
+
+                rs.getLong("member_id"),
+
+                rs.getString("display_name")
+
+        ), params.toArray());
+    }
 }
