@@ -9,6 +9,7 @@ import { listLocations, createLocation, updateLocation } from "./locationApi";
 import {
   allowedTypes,
   displayLocationName,
+  displayBuildingName,
   LOCATION_LABELS,
 } from "./locationRules";
 import LocationTree from "./LocationTree";
@@ -514,7 +515,7 @@ function Workspace({
                               선택한 동
                             </p>
                             <h3 className="mt-0.5 text-lg font-bold">
-                              {displayLocationName(activeBuilding)} 세대
+                              {displayBuildingName(activeBuilding)}
                             </h3>
                           </div>
                           <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-fixops-primary">

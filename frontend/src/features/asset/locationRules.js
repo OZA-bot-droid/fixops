@@ -63,6 +63,15 @@ export function displayLocationName(location) {
   return suffix && !name.endsWith(suffix) ? `${name}${suffix}` : name;
 }
 
+// 동 선택 영역에서는 숫자만 등록된 동에도 화면에서 '동' 접미사를 붙인다.
+export function displayBuildingName(location) {
+  const name = displayLocationName(location);
+  if (location?.locationType !== "BUILDING" || name === VIRTUAL_NO_DONG_LABEL) {
+    return name;
+  }
+  return /^\d+$/u.test(name) ? `${name}동` : name;
+}
+
 // 설비 목록과 수정 화면에서 위치의 마지막 이름만 보이지 않도록 전체 상위 경로를 만든다.
 export function locationPathMap(locations) {
   const byId = new Map(
