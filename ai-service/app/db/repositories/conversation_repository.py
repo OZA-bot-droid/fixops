@@ -5,7 +5,12 @@ import psycopg
 from fastapi.encoders import jsonable_encoder
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+import hashlib
 
+from app.db.repositories.idempotency_repository import (
+    IdempotencyConflict,
+    IdempotencyKeyReuse,
+)
 
 class ConversationConflictError(Exception):
     """조회 이후 다른 요청이 대화를 변경한 경우"""
@@ -44,6 +49,139 @@ def create_conversation(
         )
 
         return cursor.fetchone()
+
+
+def create_conversation_once(
+    connection: psycopg.Connection,
+    *,
+    member_id: int,
+    organization_id: int,
+    occupancy_version: int = 0,
+    complex_id: int | None,
+    title: str,
+    request_key: UUID,
+) -> dict:
+    """동일한 요청 키로 대화방이 중복 생성되지 않도록 처리."""
+
+    payload_hash = hashlib.sha256(
+        json.dumps(
+            [complex_id, title],
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    identity = (
+        member_id,
+        organization_id,
+        occupancy_version,
+        request_key,
+    )
+
+    with connection.transaction(), connection.cursor(row_factory=dict_row) as cursor:
+
+        # 1. 동일한 생성 요청의 중복 실행 방지
+        cursor.execute(
+            """
+            INSERT INTO ai_message_requests (
+                member_id,
+                organization_id,
+                occupancy_version,
+                request_key,
+                operation,
+                payload_hash,
+                status,
+                response_body
+            )
+            VALUES (
+                %s, %s, %s, %s,
+                'CREATE', %s, 'COMPLETED', '{}'::jsonb
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING request_key
+            """,
+            (*identity, payload_hash),
+        )
+
+        inserted = cursor.fetchone()
+
+        # 2. 이미 처리된 요청이면 기존 대화방 반환
+        if inserted is None:
+            cursor.execute(
+                """
+                SELECT payload_hash, conversation_id
+                FROM ai_message_requests
+                WHERE member_id = %s
+                  AND organization_id = %s
+                  AND occupancy_version = %s
+                  AND request_key = %s
+                  AND operation = 'CREATE'
+                """,
+                identity,
+            )
+
+            receipt = cursor.fetchone()
+
+            if receipt is None:
+                raise IdempotencyConflict()
+
+            if receipt["payload_hash"] != payload_hash:
+                raise IdempotencyKeyReuse()
+
+            if receipt["conversation_id"] is None:
+                raise IdempotencyConflict(
+                    "Conversation was deleted"
+                )
+
+            conversation = get_conversation(
+                connection,
+                conversation_id=receipt["conversation_id"],
+                member_id=member_id,
+                organization_id=organization_id,
+                occupancy_version=occupancy_version,
+            )
+
+            if (
+                conversation is None
+                or conversation["complex_id"] != complex_id
+            ):
+                raise IdempotencyConflict()
+
+            conversation.pop("next_message_seq", None)
+
+            return conversation
+
+        # 3. 최초 요청이면 기존 대화 생성 함수 재사용
+        conversation = create_conversation(
+            connection,
+            member_id=member_id,
+            organization_id=organization_id,
+            occupancy_version=occupancy_version,
+            complex_id=complex_id,
+            title=title,
+        )
+
+        # 4. 생성된 대화방과 멱등성 기록 연결
+        cursor.execute(
+            """
+            UPDATE ai_message_requests
+            SET conversation_id = %s,
+                response_body = %s
+            WHERE member_id = %s
+              AND organization_id = %s
+              AND occupancy_version = %s
+              AND request_key = %s
+              AND operation = 'CREATE'
+            """,
+            (
+                conversation["id"],
+                Jsonb({
+                    "conversation_id": str(conversation["id"])
+                }),
+                *identity,
+            ),
+        )
+
+        return conversation
 
 
 def list_conversations(
