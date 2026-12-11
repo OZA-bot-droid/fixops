@@ -547,7 +547,7 @@ function ScopedAIChatPage() {
   }
 
   function handleSuggestedQuestion(question) {
-    if (!capabilities.chat || loadingHistory || loadingMessages || sendingRef.current || managingRef.current || message.trim()) return;
+    if (!capabilities.chat || loadingHistory || loadingMessages || sendingRef.current || managingRef.current) return;
 
     // 추천 질문은 입력창에만 채우고 실제 전송은 사용자가 결정한다.
     setMessage(question);
@@ -1061,10 +1061,7 @@ function ScopedAIChatPage() {
               )}
 
               {capabilities.chat && activeId === null && messages.length === 0 && !loadingHistory && !loadingMessages && !sending && !managingConversation && !error && (
-                <SuggestedQuestions
-                  onSelect={handleSuggestedQuestion}
-                  disabled={Boolean(message.trim())}
-                />
+                <SuggestedQuestions onSelect={handleSuggestedQuestion} />
               )}
 
               {messages.map((item) => (

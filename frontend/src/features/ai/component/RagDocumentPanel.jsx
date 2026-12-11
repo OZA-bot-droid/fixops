@@ -264,7 +264,6 @@ export default function RagDocumentPanel({
         complexId,
         visibility,
       });
-      console.log(result);
     } catch (error) {
       console.error("[AI] PDF 업로드 실패");
 
