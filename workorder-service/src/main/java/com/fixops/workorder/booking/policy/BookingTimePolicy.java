@@ -36,14 +36,17 @@ public class BookingTimePolicy {
         // 업무 기준 시간대로 오늘 날짜 계산
         LocalDate today = now.atZone(bookingProperties.getTimeZone()).toLocalDate();
 
-        // 당일 예약 불가: 내일부터 예약 가능
-        LocalDate firstDate = today.plusDays(1);
+//        // 당일 예약 불가: 내일부터 예약 가능
+//        LocalDate firstDate = today.plusDays(1);
+
+        // 당일 예약 허용: 오늘부터 예약 가능
+        LocalDate firstDate = today;
 
         // 최대 예약 가능 날짜
         LocalDate lastDate = today.plusDays(bookingProperties.getMaxAdvanceDays());
 
-        // 당일 및 과거 날짜 또는 최대 예약 범위 초과
-        if (date.isBefore(today.plusDays(1)) || date.isAfter(lastDate)) {
+        // 과거 날짜 또는 최대 예약 범위 초과
+        if (date.isBefore(firstDate) || date.isAfter(lastDate)) {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
