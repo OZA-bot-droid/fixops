@@ -11,6 +11,8 @@ from app.rag.pdf_extractor import (
 class FakeEmbeddingModel:
     """외부 API 없이 테스트하는 가짜 Embedding 모델."""
 
+    model_name = "text-embedding-3-small"
+
     def embed_documents(
         self,
         texts: list[str],

@@ -18,7 +18,7 @@ class DatabaseSettings(BaseSettings):
     db_port: int = Field(default=5432, gt=0, le=65535)
     db_name: str = Field(default="ai_db")
     db_user: str = Field(default="ai_app")
-    db_password: str = Field(validation_alias="AI_DB_PASSWORD")
+    db_password: str = Field(validation_alias="AI_DB_PASSWORD", repr=False)
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
@@ -43,25 +43,30 @@ class Settings(BaseSettings):
     # OpenAI
     # BaseSettings는 기본적으로 필드명에 대응하는 대문자 환경변수를 읽을 수 있음
     # 대소문자 구분이 기본적으로 비활성화
-    openai_api_key: str
+    openai_api_key: str = Field(repr=False)
     openai_model: str
 
     # MCP
-    mcp_server_url: str = Field(default="http://localhost:8090")
+    mcp_server_url: str = Field(default="http://localhost:8090/mcp")
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
     booking_tools_enabled: bool = False
-    mcp_service_key: str = Field(default="")
+    mcp_service_key: str = Field(default="", repr=False)
 
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
     agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
+    agent_model_call_limit: int = Field(default=6, ge=1, le=25)
+    agent_tool_call_limit: int = Field(default=10, ge=1, le=50)
+    agent_input_token_budget: int = Field(default=24000, ge=1000, le=100000)
+
+    rag_min_similarity: float = Field(default=0.3, ge=-1.0, le=1.0)
 
     # Member Service 내부 권한 검증
     member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
     ai_notification_internal_key: str = Field(default="", repr=False)
-    ai_authz_key: str       # member service가 AI Service를 식별하기 위한 내부 인증 키
+    ai_authz_key: str = Field(repr=False)       # member service가 AI Service를 식별하기 위한 내부 인증 키
 
     # WorkOrder resource recheck (optional until Tool activation)
     workorder_service_url: str = Field(default="http://localhost:8083")

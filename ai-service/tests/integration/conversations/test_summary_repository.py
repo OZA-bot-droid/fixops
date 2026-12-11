@@ -18,7 +18,8 @@ def database():
         connection.execute("""
             CREATE TEMP TABLE ai_conversations (
                 id uuid PRIMARY KEY, member_id bigint NOT NULL,
-                organization_id bigint NOT NULL, next_message_seq bigint NOT NULL
+                organization_id bigint NOT NULL, next_message_seq bigint NOT NULL,
+                occupancy_version bigint NOT NULL DEFAULT 0 CHECK (occupancy_version >= 0)
             )
         """)
         connection.execute("""
@@ -35,7 +36,7 @@ def database():
         """)
         scope = dict(conversation_id=uuid4(), member_id=1, organization_id=2)
         connection.execute(
-            "INSERT INTO ai_conversations VALUES (%s, %s, %s, 21)",
+            "INSERT INTO ai_conversations (id, member_id, organization_id, next_message_seq) VALUES (%s, %s, %s, 21)",
             (scope["conversation_id"], scope["member_id"], scope["organization_id"]),
         )
         yield connection, scope
@@ -72,7 +73,7 @@ def test_stale_version_and_nonadvancing_checkpoint_are_rejected(database):
     assert (result["version"], result["summarized_until_seq"], result["summary"]) == (2, 4, "winner")
 
 
-@pytest.mark.parametrize("field", ["member_id", "organization_id"])
+@pytest.mark.parametrize("field", ["member_id", "organization_id", "occupancy_version"])
 def test_owner_scope_is_enforced(database, field):
     connection, scope = database
     wrong = {**scope, field: 999}

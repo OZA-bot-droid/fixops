@@ -1,6 +1,5 @@
 import asyncio
 from contextlib import nullcontext
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -13,6 +12,48 @@ from app.db.repositories.idempotency_repository import (
     IdempotencyKeyReuse,
 )
 from app.schemas.conversation import ConversationStartRequest
+from app.schemas.auth import VerifiedUserContext
+
+
+@pytest.fixture(autouse=True)
+def mock_start_dependencies(monkeypatch):
+    """멱등성 검증에 필요한 외부 권한 및 업무 Tool 의존성을 대체"""
+
+    monkeypatch.setattr(
+        service,
+        "_recheck_chat_permission",
+        AsyncMock(),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_document_role",
+        AsyncMock(return_value="ADMIN"),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_inventory_access",
+        AsyncMock(return_value=True),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "effective_asset_access",
+        AsyncMock(return_value=True),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "create_inventory_tools",
+        Mock(return_value=[]),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "create_asset_tools",
+        Mock(return_value=[]),
+    )
 
 
 def make_params():
@@ -24,7 +65,7 @@ def make_params():
             complex_id=None,
             top_k=3,
         ),
-        "user": SimpleNamespace(
+        "user": VerifiedUserContext(
             member_id=10,
             organization_id=1,
             role="ADMIN",

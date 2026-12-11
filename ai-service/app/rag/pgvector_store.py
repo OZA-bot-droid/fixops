@@ -6,6 +6,7 @@ import psycopg
 
 from app.rag.document_models import DocumentChunk
 from app.rag.vector_search import SearchResult
+from app.core.validation import validate_complex_id, validate_positive_ids
 
 
 # PostgreSQL에서 반환한 데이터를 프로그램 내부의 검색 결과 객체로 변환하는 모듈 내부 보조 함수
@@ -89,63 +90,6 @@ class PgVectorStore:
             ),
         )
 
-    def search(
-        self,
-        *,
-        query_embedding: list[float],
-        organization_id: int,
-        complex_id: int,
-        top_k: int = 3,
-    ) -> list[SearchResult]:
-        if (
-            isinstance(top_k, bool)
-            or not isinstance(top_k, int)
-            or top_k <= 0
-        ):
-            raise ValueError("top_k must be positive")
-
-        if (
-            isinstance(organization_id, bool)
-            or not isinstance(organization_id, int)
-            or organization_id <= 0
-            or isinstance(complex_id, bool)
-            or not isinstance(complex_id, int)
-            or complex_id <= 0
-        ):
-            raise ValueError("Invalid search scope")
-
-        vector = serialize_vector(query_embedding)
-
-        cursor = self.connection.execute(
-            """
-            SELECT
-                document_id,
-                organization_id,
-                complex_id,
-                filename,
-                page_number,
-                chunk_index,
-                content,
-                1 - (embedding <=> %s::vector) AS score
-            FROM rag_chunks
-            WHERE organization_id = %s
-              AND complex_id = %s
-              AND vector_dims(embedding) = %s
-            ORDER BY embedding <=> %s::vector
-            LIMIT %s
-            """,
-            (
-                vector,
-                organization_id,
-                complex_id,
-                len(query_embedding),
-                vector,
-                top_k,
-            ),
-        )
-
-        return _map_search_result(cursor.fetchall())
-
     def delete_document(
         self,
         *,
@@ -153,20 +97,13 @@ class PgVectorStore:
         organization_id: int,
         complex_id: int | None,
     ) -> int:
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or value <= 0
-            for value in (document_id, organization_id)
-        ):
-            raise ValueError("Invalid document scope")
+        validate_positive_ids(
+            document_id,
+            organization_id,
+            message="Invalid document scope",
+        )
 
-        if complex_id is not None and (
-            isinstance(complex_id, bool)
-            or not isinstance(complex_id, int)
-            or complex_id <= 0
-        ):
-            raise ValueError("Invalid complex scope")
+        validate_complex_id(complex_id)
 
         cursor = self.connection.execute(
             """
@@ -184,79 +121,6 @@ class PgVectorStore:
 
         return cursor.rowcount
 
-    def search_authorized(
-        self,
-        *,
-        query_embedding: list[float],
-        organization_id: int,
-        complex_id: int,
-        allowed_document_ids: list[int],
-        top_k: int = 3,
-    ) -> list[SearchResult]:
-        # 검색 범위 및 반환 개수 검증
-        scope_values = (
-            organization_id,
-            complex_id,
-            top_k,
-        )
-
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or value <= 0
-            for value in scope_values
-        ):
-            raise ValueError("Invalid search scope")
-
-        if not isinstance(allowed_document_ids, list):
-            raise TypeError("Invalid document permissions")
-
-        if any(
-            isinstance(document_id, bool)
-            or not isinstance(document_id, int)
-            or document_id <= 0
-            for document_id in allowed_document_ids
-        ):
-            raise ValueError("Invalid document permissions")
-
-        # 허용 문서가 없다면 DB 검색을 실행하지 않음
-        if not allowed_document_ids:
-            return []
-
-        vector = serialize_vector(query_embedding)
-
-        cursor = self.connection.execute(
-            """
-            SELECT
-                document_id,
-                organization_id,
-                complex_id,
-                filename,
-                page_number,
-                chunk_index,
-                content,
-                1 - (embedding <=> %s::vector) AS score
-            FROM rag_chunks
-            WHERE organization_id = %s
-              AND complex_id = %s
-              AND document_id = ANY(%s::bigint[])
-              AND vector_dims(embedding) = %s
-            ORDER BY embedding <=> %s::vector
-            LIMIT %s
-            """,
-            (
-                vector,
-                organization_id,
-                complex_id,
-                allowed_document_ids,
-                len(query_embedding),
-                vector,
-                top_k,
-            ),
-        )
-
-        return _map_search_result(cursor.fetchall())
-
     def register_document(
         self,
         *,
@@ -266,6 +130,7 @@ class PgVectorStore:
         filename: str,
         visibility: str = "RESTRICTED",
     ) -> None:
+
         if visibility not in ("RESTRICTED", "COMPLEX"):
             raise ValueError("Invalid visibility")
 
@@ -319,16 +184,13 @@ class PgVectorStore:
         ).fetchone()
 
         if row != (
-                organization_id,
-                complex_id,
-                filename,
-                visibility,
-                True,
+            organization_id,
+            complex_id,
+            filename,
+            visibility,
+            True,
         ):
-            raise ValueError(
-                "Document already exists with different metadata "
-                "or is inactive"
-            )
+            raise ValueError("Document already exists with different metadata or is inactive")
 
     def grant_document_access(
         self,
@@ -341,8 +203,7 @@ class PgVectorStore:
 
         cursor = self.connection.execute(
             """
-            INSERT INTO rag_document_grants (document_id,
-                                             member_id)
+            INSERT INTO rag_document_grants (document_id, member_id)
             SELECT id, %s
             FROM rag_documents
             WHERE id = %s
@@ -395,9 +256,9 @@ class PgVectorStore:
         # 1. 문서 및 조직 ID 검증
         for value in (document_id, organization_id):
             if (
-                    isinstance(value, bool)
-                    or not isinstance(value, int)
-                    or value <= 0
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value <= 0
             ):
                 raise ValueError("Invalid document scope")
 
@@ -442,6 +303,7 @@ class PgVectorStore:
         self,
         *,
         query_embedding: list[float],
+        embedding_model: str,
         member_id: int,
         organization_id: int,
         complex_id: int | None,
@@ -452,19 +314,22 @@ class PgVectorStore:
         if role not in ("ADMIN", "TECHNICIAN"):
             raise ValueError("Invalid document search role")
 
-        # 회원, 조직, 검색 개수는 양수 정수여야 한다.
-        for value in (member_id, organization_id, top_k):
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, int)
-                or value <= 0
-            ):
+        if (
+            not isinstance(embedding_model, str)
+            or not embedding_model.strip()
+        ):
+            raise ValueError("Invalid embedding model")
+
+        for value in (
+                member_id,
+                organization_id,
+                top_k,
+        ):
+            if type(value) is not int or value <= 0:
                 raise ValueError("Invalid search scope")
 
-        # FACTORY는 None, BUILDING은 양수 단지 ID를 사용한다.
         if complex_id is not None and (
-            isinstance(complex_id, bool)
-            or not isinstance(complex_id, int)
+            type(complex_id) is not int
             or complex_id <= 0
         ):
             raise ValueError("Invalid complex scope")
@@ -473,49 +338,110 @@ class PgVectorStore:
 
         cursor = self.connection.execute(
             """
-            SELECT c.document_id,
-                   c.organization_id,
-                   c.complex_id,
-                   c.filename,
-                   c.page_number,
-                   c.chunk_index,
-                   c.content,
-                   1 - (c.embedding <=> %s::vector) AS score
-            FROM rag_chunks AS c
-            JOIN rag_documents AS d
-              ON d.id = c.document_id
-             AND d.organization_id = c.organization_id
-             AND d.complex_id IS NOT DISTINCT FROM c.complex_id
-            WHERE d.organization_id = %s
-              AND d.complex_id IS NOT DISTINCT FROM %s
-              AND d.is_active = TRUE
-              AND (
-                %s = 'ADMIN'
-                OR d.visibility = 'COMPLEX'
-                OR (
-                    d.visibility = 'RESTRICTED'
-                    AND EXISTS (
-                        SELECT 1
-                        FROM rag_document_grants AS g
-                        WHERE g.document_id = d.id
-                        AND g.member_id = %s
-                    )
-                )
-              )
-              AND vector_dims(c.embedding) = %s
-            ORDER BY c.embedding <=> %s::vector
+            WITH eligible_chunks AS MATERIALIZED (
+                SELECT
+                    c.document_id,
+                    d.organization_id,
+                    d.complex_id,
+                    d.filename,
+                    c.page_number,
+                    c.chunk_index,
+                    c.content,
+                    c.embedding
+                FROM rag_chunks AS c
+                JOIN rag_documents AS d
+                  ON d.id = c.document_id
+                 AND d.organization_id = c.organization_id
+                 AND d.complex_id
+                     IS NOT DISTINCT FROM c.complex_id
+                WHERE d.organization_id = %s
+                  AND d.complex_id IS NOT DISTINCT FROM %s
+                  AND d.is_active = TRUE
+                  AND d.embedding_model = %s
+                  AND d.embedding_dimension = %s
+                  AND vector_dims(c.embedding) = %s
+                  AND (
+                      %s = 'ADMIN'
+                      OR d.visibility = 'COMPLEX'
+                      OR (
+                          d.visibility = 'RESTRICTED'
+                          AND EXISTS (
+                              SELECT 1
+                              FROM rag_document_grants AS g
+                              WHERE g.document_id = d.id
+                                AND g.member_id = %s
+                          )
+                      )
+                  )
+            )
+            SELECT
+                document_id,
+                organization_id,
+                complex_id,
+                filename,
+                page_number,
+                chunk_index,
+                content,
+                1 - (embedding <=> %s::vector) AS score
+            FROM eligible_chunks
+            ORDER BY embedding <=> %s::vector, document_id, page_number, chunk_index
             LIMIT %s
             """,
             (
-                vector,
                 organization_id,
                 complex_id,
+                embedding_model,
+                len(query_embedding),
+                len(query_embedding),
                 role,
                 member_id,
-                len(query_embedding),
+                vector,
                 vector,
                 top_k,
             ),
         )
 
         return _map_search_result(cursor.fetchall())
+
+    def update_embedding_identity(
+        self,
+        *,
+        document_id: int,
+        organization_id: int,
+        complex_id: int | None,
+        embedding_model: str,
+        embedding_dimension: int,
+    ) -> None:
+        if (
+            not isinstance(embedding_model, str)
+            or not embedding_model.strip()
+        ):
+            raise ValueError("Invalid embedding model")
+
+        if (
+            type(embedding_dimension) is not int
+            or embedding_dimension <= 0
+        ):
+            raise ValueError("Invalid embedding dimension")
+
+        cursor = self.connection.execute(
+            """
+            UPDATE rag_documents
+            SET embedding_model = %s,
+                embedding_dimension = %s
+            WHERE id = %s
+              AND organization_id = %s
+              AND complex_id IS NOT DISTINCT FROM %s
+              AND is_active = TRUE
+            """,
+            (
+                embedding_model,
+                embedding_dimension,
+                document_id,
+                organization_id,
+                complex_id,
+            ),
+        )
+
+        if cursor.rowcount != 1:
+            raise ValueError("Active document not found")

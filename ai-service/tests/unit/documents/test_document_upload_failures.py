@@ -25,8 +25,8 @@ def setup_fake_connections(monkeypatch):
     def fake_connect_database():
         connection = MagicMock()
 
-        # document_id 생성 쿼리 결과
-        connection.execute.return_value.fetchone.return_value = (100,)
+        # 중복 검사 결과 없음, 이후 document_id 생성
+        connection.execute.return_value.fetchone.side_effect = [None, (100,)]
 
         connections.append(connection)
         yield connection

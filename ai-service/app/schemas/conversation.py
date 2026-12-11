@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.rag_source import RagSource
+from app.schemas.mcp_source import McpSource
 
 
 # 새로운 대화 생성 요청 데이터 model
@@ -46,7 +47,7 @@ class MessageResponse(BaseModel):
 
     role: Literal["user", "assistant"]
     content: str
-    sources: list[RagSource] = Field(default_factory=list)
+    sources: list[RagSource | McpSource] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -59,7 +60,7 @@ class SendMessageResponse(BaseModel):
     assistant_message: MessageResponse
 
 class ConversationStartRequest(MessageCreate):
-    """새 대화의 첫 메시지 요청."""
+    """새 대화의 첫 메시지 요청 클래스"""
 
     complex_id: int | None = Field(
         default=None,
@@ -68,7 +69,7 @@ class ConversationStartRequest(MessageCreate):
 
 
 class ConversationStartResponse(BaseModel):
-    """새 대화 생성과 첫 AI 응답을 함께 반환."""
+    """새 대화 생성과 첫 AI 응답을 함께 반환 클래스"""
 
     conversation: ConversationResponse
     user_message: MessageResponse
@@ -76,7 +77,7 @@ class ConversationStartResponse(BaseModel):
 
 
 class ConversationTitleUpdate(BaseModel):
-    """채팅방 제목 수정 요청."""
+    """채팅방 제목 수정 요청 클래스"""
 
     title: str = Field(
         min_length=1,

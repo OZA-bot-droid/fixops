@@ -89,16 +89,6 @@ def test_same_scope_admin_can_manage_document(connection):
         member_id=admin_b,
     )
 
-    chunks = repo.list_reindexable_chunks(
-        connection,
-        document_id=document_id,
-        organization_id=organization_id,
-        complex_id=complex_id,
-        member_id=admin_b,
-    )
-
-    assert len(chunks) == 1
-
     # 다른 조직에서는 관리 불가
     assert not repo.lock_manageable_document(
         connection,

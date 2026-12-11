@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     PrimaryKeyConstraint,
     String,
     func,
@@ -87,6 +88,8 @@ class AiMessageRequest(Base):
     )
 
     __table_args__ = (
+        Index("ix_ai_message_requests_conversation", "conversation_id"),
+        CheckConstraint("(status = 'PROCESSING' AND owner_token IS NOT NULL AND lease_until IS NOT NULL AND response_body IS NULL) OR (status = 'COMPLETED' AND owner_token IS NULL AND lease_until IS NULL AND response_body IS NOT NULL AND jsonb_typeof(response_body) = 'object')", name="ck_ai_message_requests_state"),
         PrimaryKeyConstraint(
             "member_id",
             "organization_id",

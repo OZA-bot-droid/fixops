@@ -118,6 +118,8 @@ def claim_request(
                 raise IdempotencyKeyReuse()
 
             if row["status"] == "COMPLETED":
+                if row["response_body"] == {"conversation_deleted": True}:
+                    raise IdempotencyConflict("Conversation was deleted")
                 return None, row["response_body"]
 
             cursor.execute(

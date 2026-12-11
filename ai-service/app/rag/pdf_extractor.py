@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import PurePath
 
 import pymupdf
@@ -14,7 +15,13 @@ class PDFValidationError(ValueError):
     """PDF validation or extraction failed."""
 
 
-def extract_pdf_pages(
+@dataclass(frozen=True)
+class ExtractedPDF:
+    pages: list[DocumentPage]
+    page_count: int
+
+
+def extract_pdf(
     *,
     pdf_bytes: bytes,
     document_id: int,
@@ -23,7 +30,7 @@ def extract_pdf_pages(
     filename: str,
     max_bytes: int = MAX_PDF_BYTES,
     max_pages: int = MAX_PDF_PAGES,
-) -> list[DocumentPage]:
+) -> ExtractedPDF:
 
     # 파일 크기 및 제한값 검사
     if max_bytes <= 0 or max_pages <= 0:
@@ -74,7 +81,8 @@ def extract_pdf_pages(
                     "PDF contains too many pages"
                 )
 
-            for page_index in range(document.page_count):
+            page_count = document.page_count
+            for page_index in range(page_count):
                 page = document.load_page(page_index)
                 text = page.get_text("text").strip()
 
@@ -112,4 +120,24 @@ def extract_pdf_pages(
             "PDF cannot be processed"
         ) from exc
 
-    return pages
+    return ExtractedPDF(pages=pages, page_count=page_count)
+
+def extract_pdf_pages(
+    *,
+    pdf_bytes: bytes,
+    document_id: int,
+    organization_id: int,
+    complex_id: int | None,
+    filename: str,
+    max_bytes: int = MAX_PDF_BYTES,
+    max_pages: int = MAX_PDF_PAGES,
+) -> list[DocumentPage]:
+    return extract_pdf(
+        pdf_bytes=pdf_bytes,
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        filename=filename,
+        max_bytes=max_bytes,
+        max_pages=max_pages,
+    ).pages

@@ -46,6 +46,13 @@ def prepare_document(connection):
         complex_id=complex_id,
         filename="manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -259,6 +266,13 @@ def test_document_visibility_policy(
         filename="visibility_test.pdf",
         visibility=visibility,
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=complex_id,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -358,6 +372,13 @@ def test_factory_document_search_requires_grant(connection):
         complex_id=None,
         filename="factory_manual.pdf",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
 
     store.insert(
         chunk=DocumentChunk(
@@ -445,6 +466,13 @@ def test_admin_only_restricted_search(connection):
         filename="admin_only.pdf",
         visibility="RESTRICTED",
     )
+    store.update_embedding_identity(
+        document_id=document_id,
+        organization_id=organization_id,
+        complex_id=None,
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+    )
     store.insert(
         chunk=DocumentChunk(
             document_id=document_id,
@@ -458,6 +486,7 @@ def test_admin_only_restricted_search(connection):
         embedding=[1.0, 0.0, 0.0],
     )
     params = dict(
+        embedding_model="text-embedding-3-small",
         query_embedding=[1.0, 0.0, 0.0],
         member_id=member_id,
         organization_id=organization_id,
@@ -467,3 +496,67 @@ def test_admin_only_restricted_search(connection):
     assert store.search_for_member(**params, role="TECHNICIAN") == []
     store.grant_document_access(document_id=document_id, member_id=member_id)
     assert len(store.search_for_member(**params, role="TECHNICIAN")) == 1
+
+def test_retriever_filters_documents_in_database(connection):
+    organization_id = unique_id()
+    complex_id = unique_id()
+
+    allowed_id = unique_id()
+    denied_id = unique_id()
+
+    store = PgVectorStore(connection)
+
+    for document_id, content in [
+        (allowed_id, "허용된 펌프 문서"),
+        (denied_id, "비공개 펌프 문서"),
+    ]:
+        store.register_document(
+            document_id=document_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            filename="manual.pdf",
+        )
+        store.update_embedding_identity(
+            document_id=document_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            embedding_model="text-embedding-3-small",
+            embedding_dimension=3,
+        )
+        store.insert(
+            chunk=DocumentChunk(
+                document_id=document_id,
+                organization_id=organization_id,
+                complex_id=complex_id,
+                filename="manual.pdf",
+                page_number=1,
+                chunk_index=0,
+                content=content,
+            ),
+            embedding=[1.0, 0.0, 0.0],
+        )
+
+    retriever = RagRetriever(
+        store=store,
+        embedding_model=MockEmbedding(
+            {
+                "펌프 점검": [1.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+    member_id = unique_id()
+    store.grant_document_access(document_id=allowed_id, member_id=member_id)
+
+    results = retriever.retrieve_for_member(
+        query="펌프 점검",
+        organization_id=organization_id,
+        complex_id=complex_id,
+        member_id=member_id,
+        role="TECHNICIAN",
+        top_k=10,
+    )
+
+    assert len(results) == 1
+    assert results[0].chunk.document_id == allowed_id
+    assert results[0].chunk.content == "허용된 펌프 문서"

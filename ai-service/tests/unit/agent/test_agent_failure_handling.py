@@ -1,10 +1,12 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
 from openai import (
+    APIConnectionError,
     APITimeoutError,
     InternalServerError,
 )
@@ -12,6 +14,7 @@ from openai import (
 from app.agent import orchestrator, service
 from app.core.exceptions import AIProviderUnavailableError
 from app.schemas.auth import VerifiedUserContext
+from app.agent.request_scope import RequestDecision
 
 
 def make_user():
@@ -24,12 +27,20 @@ def make_user():
     )
 
 
-def setup_agent(monkeypatch, side_effect=None, result=None):
+def setup_agent(
+    monkeypatch,
+    side_effect=None,
+    result=None,
+    *,
+    timeout_seconds=60,
+):
     """LLM 및 MCP 없이 Agent 실행 환경을 구성한다."""
 
     settings = SimpleNamespace(
-        agent_timeout_seconds=60,
+        agent_timeout_seconds=timeout_seconds,
         agent_recursion_limit=16,
+        agent_model_call_limit=6,
+        agent_tool_call_limit=10,
         openai_model="gpt-4o",
         agent_input_token_budget=24000,
         mcp_tools_enabled=False,
@@ -40,6 +51,15 @@ def setup_agent(monkeypatch, side_effect=None, result=None):
         orchestrator,
         "get_settings",
         Mock(return_value=settings),
+    )
+
+    # 요청 분류는 별도 테스트 대상이므로 실제 LLM 호출 없이 Agent 실행 단계에 진입
+    monkeypatch.setattr(
+        orchestrator,
+        "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="DIRECT_ANSWER", required_evidence=[],
+        )),
     )
 
     monkeypatch.setattr(
@@ -116,7 +136,11 @@ async def test_failed_tool_returns_503(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error_type",
-    [APITimeoutError, InternalServerError],
+    [
+        APIConnectionError,
+        APITimeoutError,
+        InternalServerError,
+    ],
 )
 async def test_openai_failure_maps_to_provider_error(
     monkeypatch,
@@ -129,13 +153,21 @@ async def test_openai_failure_maps_to_provider_error(
         "https://api.openai.com/v1/responses",
     )
 
-    if error_type is APITimeoutError:
+    if error_type is APIConnectionError:
+        error = APIConnectionError(
+            message="Connection error",
+            request=request,
+        )
+
+    elif error_type is APITimeoutError:
         error = APITimeoutError(request=request)
+
     else:
         response = httpx.Response(
             status_code=500,
             request=request,
         )
+
         error = InternalServerError(
             "Provider internal failure",
             response=response,
@@ -150,10 +182,71 @@ async def test_openai_failure_maps_to_provider_error(
         mocked_agent,
     )
 
+    user = make_user()
+
     with pytest.raises(AIProviderUnavailableError):
         await service.run_chat(
             "펌프 점검",
+            user,
+        )
+
+    mocked_agent.assert_awaited_once_with(
+        "펌프 점검",
+        user,
+        None,
+    )
+
+# 실제 실행 시간 제한이 동작하는지 확인
+@pytest.mark.asyncio
+async def test_agent_execution_timeout_returns_504(monkeypatch):
+    """실행 제한 시간을 초과하면 Agent 실행을 중단한다."""
+
+    async def slow_response(*args, **kwargs):
+        await asyncio.sleep(1)
+        return {"messages": []}
+
+    agent = setup_agent(
+        monkeypatch,
+        side_effect=slow_response,
+        timeout_seconds=0.1,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent(
+            "펌프 점검 방법",
             make_user(),
         )
 
-    mocked_agent.assert_awaited_once()
+    assert exc.value.status_code == 504
+    assert exc.value.detail == "AI 응답 시간이 초과되었습니다."
+
+    agent.ainvoke.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_run_chat_passes_user_context(monkeypatch):
+    """인증된 사용자 Context를 Agent에 전달한다."""
+
+    user = make_user()
+
+    mock_run_agent = AsyncMock(
+        return_value="Test response",
+    )
+
+    monkeypatch.setattr(
+        service,
+        "run_agent",
+        mock_run_agent,
+    )
+
+    result = await service.run_chat(
+        "hello",
+        user,
+    )
+
+    assert result == "Test response"
+
+    mock_run_agent.assert_awaited_once_with(
+        "hello",
+        user,
+        None,
+    )

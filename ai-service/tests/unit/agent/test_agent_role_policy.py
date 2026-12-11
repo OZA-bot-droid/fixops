@@ -96,15 +96,18 @@ def test_admin_document_visibility_labels():
     assert "조직·단지 범위 내 공개" in content
 
 
-def test_document_listing_guidance_requires_admin_role():
-    for role in ("TECHNICIAN", "USER"):
+def test_document_listing_guidance_requires_staff_role():
+    # day20부터 TECHNICIAN도 자신의 Grant 범위 내 문서 목록 조회 가능
+    tools = {"search_facility_manuals", "list_facility_documents"}
+    for role in ("ADMIN", "TECHNICIAN"):
         result = build_system_message(
-            user=make_user(role),
-            available_tool_names={
-                "search_facility_manuals",
-                "list_facility_documents",
-            },
+            user=make_user(role), available_tool_names=tools,
         )
+        assert "list_facility_documents" in result["content"]
+        assert "목록만 조회한 경우" in result["content"]
 
-        assert "list_facility_documents" not in result["content"]
-        assert "목록만 조회한 경우" not in result["content"]
+    result = build_system_message(
+        user=make_user("USER"), available_tool_names=tools,
+    )
+    assert "list_facility_documents" not in result["content"]
+    assert "목록만 조회한 경우" not in result["content"]
