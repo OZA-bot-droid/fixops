@@ -21,6 +21,44 @@ export const captureInventoryScope = () => Object.freeze({...scope});
 export const isCurrentInventoryScope = captured => captured?.organizationId === scope.organizationId && captured?.complexId === scope.complexId;
 const withScope = (params = {}) => ({ ...scope, ...params });
 
+/**
+ * 처리자 이름 (2026-12-11)
+ *   회원 이름은 Member 서비스 소유라 재고 원장에는 번호(actorId)만 있다.
+ *   조직 회원 목록(GET /organizations/{id}/members, ADMIN)을 한 번 받아 { 회원 번호 → 이름 } 표로 만들어 두고 화면에서 바꿔 끼운다.
+ *   status=ALL : 지금은 나간 회원이 처리한 옛 기록도 이름이 나오게
+ *   못 찾거나 실패하면 지금처럼 "회원 #번호" 로 보인다 (이력 조회 자체는 막지 않는다)
+ */
+let memberNameCache = { orgId: null, promise: null };
+
+async function fetchMemberNames(organizationId) {
+  const names = new Map();
+  for (let page = 0; page < 50; page++) {               // 100명씩, 최대 5,000명
+    const list = unwrap(await api.get(`/organizations/${organizationId}/members`, {
+      params: { page, size: 100, status: "ALL" },
+    }));
+    list.forEach((m) => names.set(Number(m.member_id), m.display_name));
+    if (list.length < 100) break;                       // 마지막 쪽
+  }
+  return names;
+}
+
+function getMemberNames() {
+  const orgId = scope.organizationId;
+  if (orgId == null) return Promise.resolve(new Map());
+  if (memberNameCache.orgId !== orgId) {                // 조직이 바뀌면 다시 받는다
+    memberNameCache = {
+      orgId,
+      promise: fetchMemberNames(orgId).catch(() => {
+        memberNameCache = { orgId: null, promise: null }; // 실패하면 다음 조회 때 다시 시도
+        return new Map();
+      }),
+    };
+  }
+  return memberNameCache.promise;
+}
+
+const actorLabel = (names, id) => (id ? names.get(Number(id)) || `회원 #${id}` : "—");
+
 // 멱등 키: 화면이 만들어 보낸다. 같은 작업을 재시도할 때는 같은 키를 다시 보낸다 (D7 계약).
 export const newOperationKey = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
@@ -192,15 +230,19 @@ export function dateRangeToInstants(fromDate, toDate) {
 
 /** from·to: 기간 (ISO 시각, dateRangeToInstants 로 만든다). 없으면 전체 */
 export async function listMovementsPage({ type = "ALL", q = "", partId, from, to, page = 0, size = 20 } = {}, signal) {
-  const res = unwrap(await api.get("/inventory/movements", {
-    params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, from, to, page, size }), signal,
-  }));
+  // 원장 조회와 회원 이름 표를 동시에 받는다 (이름 표는 조직마다 처음 한 번만 실제로 요청)
+  const [res, names] = await Promise.all([
+    api.get("/inventory/movements", {
+      params: withScope({ partId: partId ?? undefined, type: type === "ALL" ? undefined : type, q: q.trim() || undefined, from, to, page, size }), signal,
+    }).then(unwrap),
+    getMemberNames(),
+  ]);
   return {
     total: res.totalElements,
     items: res.content.map((m) => ({
       movementId: m.movementId, partId: m.partId, partName: `${m.sku} · ${m.partName}`, type: m.movementType,
       sku: m.sku, name: m.partName, workOrderId: m.workOrderId ?? null, actorId: m.actorId ?? null, rawNote: m.note || "",   // CSV 내려받기용 (따로 칸)
-      delta: m.quantityDelta, remaining: m.balanceAfter, actor: m.actorId ? `회원 #${m.actorId}` : "—",
+      delta: m.quantityDelta, remaining: m.balanceAfter, actor: actorLabel(names, m.actorId),
       note: m.note || (m.workOrderId ? `WO-${m.workOrderId}` : ""), occurredAt: m.occurredAt,
     })),
   };
