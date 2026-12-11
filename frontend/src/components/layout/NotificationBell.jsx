@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Alert, Button, EmptyState, Modal } from "../ui";
 import { useToast } from "../ui/ToastProvider";
-import { reportCreatedToastKey } from "../ui/toastCorrelation.mjs";
+import { notificationToastGroups } from "../../api/notificationToastGroups.mjs";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
@@ -48,13 +48,17 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
         if(!reconcile && notificationBaseline.current!==null && lastCount.current===count)return count;
         const page=await notificationList(organizationId,complexId,signal);
         if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
-        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
+        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items,20);
         notificationBaseline.current=cursor;
         lastCount.current=count;
         const current=()=>!signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
+        const claimedRows=[];
         for(const row of fresh){
           const claimed=await claimNotificationToast({scope:toastScope,id:row.id,current,locks:globalThis.navigator?.locks,storage:browserToastStorage()});
-          if(claimed&&current())notify(`${eventTitle(row.event_type)} · ${notificationResourceLabel(row.event_type,row.resource_id)}`,{tone:"info",correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)});
+          if(claimed&&current())claimedRows.push(row);
+        }
+        for(const group of notificationToastGroups(claimedRows).slice(-3)){
+          if(current())notify(group.message,group.options);
         }
         return count;
       },wait:waitForNotificationChange,

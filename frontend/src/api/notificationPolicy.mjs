@@ -78,10 +78,10 @@ export async function runNotificationLoop({signal, current, readCount, wait, onC
 
 // The first successful snapshot is a baseline, not a live event.
 // Persisted notification IDs are strings to preserve PostgreSQL BIGINT precision.
-export function reconcileNotificationToasts(previous, items) {
+export function reconcileNotificationToasts(previous, items, limit = 3) {
   const newest = items.length ? BigInt(items[0].id) : 0n;
   const cursor = previous === null || newest > previous ? newest : previous;
-  const fresh = previous === null ? [] : items.filter(row => row.read_at == null && BigInt(row.id) > previous).reverse().slice(-3);
+  const fresh = previous === null ? [] : items.filter(row => row.read_at == null && BigInt(row.id) > previous).reverse().slice(-limit);
   return { cursor, fresh };
 }
 

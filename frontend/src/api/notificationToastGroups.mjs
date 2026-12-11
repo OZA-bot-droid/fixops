@@ -1,0 +1,19 @@
+import { eventTitle } from './notificationPolicy.mjs';
+import { notificationResourceLabel } from './notificationV4Presentation.mjs';
+import { reportCreatedToastKey } from '../components/ui/toastCorrelation.mjs';
+
+// Only coalesce asset registration within one authorized, claimed snapshot.
+// All other event types retain their existing correlation semantics.
+export function notificationToastGroups(rows) {
+  const assets = rows.filter(row => row.event_type === 'ASSET_REGISTERED');
+  let emitted = false;
+  return rows.flatMap(row => {
+    if (row.event_type === 'ASSET_REGISTERED' && assets.length > 1) {
+      if (emitted) return [];
+      emitted = true;
+      return [{ message: `신규 설비 ${assets.length}건이 등록되었습니다.`, options: {tone:'info'} }];
+    }
+    return [{message: `${eventTitle(row.event_type)} · ${notificationResourceLabel(row.event_type,row.resource_id)}`,
+      options:{tone:'info', correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)}}];
+  });
+}
