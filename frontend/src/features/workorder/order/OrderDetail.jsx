@@ -25,6 +25,9 @@ import { useOrganization } from "../../member/OrganizationProvider";
 import { usageCapabilities } from "../../inventory/inventoryPermissionPolicy.mjs";
 import { OrderCompleteModal } from "../components/OrderCompleteModal";
 
+// 작업지시 첨부 사진 조회
+import RecordPhotos from "../components/RecordPhotos";
+
 export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
   const q = useQuery(id, (s) => orders.detail(id, s));
   const [tab, setTab] = useState("basic"),
@@ -198,6 +201,14 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   <p className="whitespace-pre-wrap break-words text-sm">
                     {w.description || "내용 없음"}
                   </p>
+
+                  {/* 작업지시 첨부 사진 및 원본 신고 사진 */}
+                  <RecordPhotos
+                    key={`${w.id}:${w.updatedAt}`}
+                    kind="workorder"
+                    id={w.id}
+                    title="첨부 사진"
+                  />
                 </>
               ) : (
                 <OrderHistory
@@ -386,6 +397,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     )}
                   </ActionModal>
                 )}
+
+              {/* 후속 작업지시 등록 */}
               {action === "followUp" && actionAllowed(action) && (
                 <RecordForm
                   key={`followUp:${w.id}`}
@@ -396,7 +409,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   onSuccess={(result) => {
                     setAction(null);
 
-                    notify("후속 작업지시를 등록했습니다.", { tone: "success" });
+                    notify("후속 작업지시를 등록했습니다.", {
+                      tone: "success",
+                    });
+
                     onOrder(result.id);
                   }}
                 />
@@ -412,6 +428,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     `${w.id}`
                   }
                   workOrder={w}
+                  actor={ctx.actor}
+                  inventoryCaps={inventoryCaps}
                   scope={{
                     organizationId: inventoryScope.activeOrganizationId,
 
@@ -429,10 +447,13 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
 
                     const count = result?.usages?.length ?? 0;
 
-                    setNotice(
+                    notify(
                       count > 0
                         ? `부품 ${count}종의 사용 등록이 완료되었습니다.`
                         : "부품 사용 등록이 완료되었습니다.",
+                      {
+                        tone: "success",
+                      },
                     );
 
                     q.reload();
@@ -469,15 +490,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       setAction(null);
                       q.reload();
                     }}
-                    onSuccess={() => {
-                      setAction(null);
-
-                      setNotice(
-                        "부품 사용 내역 확인 및 작업 완료 처리가 완료되었습니다.",
-                      );
-
-                      q.reload();
-                    }}
+                    onSuccess={done}
                   />
                 )}
             </Card>

@@ -52,7 +52,9 @@ function BookingContent({ base }) {
   const creating = !!(wid || rid);
 
   // 작업지시 기반 방문 예약 화면 접근 가능 역할
-  const isStaff = ["ADMIN", "TECHNICIAN"].includes(ctx.role) && staffOperation(ctx,"BOOKING_WRITE");
+  const isStaff =
+    ["ADMIN", "TECHNICIAN"].includes(ctx.role) &&
+    staffOperation(ctx, "BOOKING_WRITE");
 
   return (
     <>
@@ -71,7 +73,6 @@ function BookingContent({ base }) {
           onReload={resident.reload}
         />
       )}
-      {ctx.household && <Alert>본인 세대의 고장 신고 상세에서 방문 예약을 시작할 수 있습니다. 공용시설의 방문 일정은 담당 기술자가 관리합니다.</Alert>}
       {id ? (
         <BookingDetail key={id} id={id} ctx={ctx} onBack={back} />
       ) : creating ? (
@@ -125,7 +126,7 @@ function BookingContent({ base }) {
             key={residentLocationId ?? "scope"}
             ctx={ctx}
             onOpen={onOpen}
-            onCreate={isStaff?()=>setParams({ view: "choose" }):undefined}
+            onCreate={isStaff ? () => setParams({ view: "choose" }) : undefined}
           />
         )
       )}

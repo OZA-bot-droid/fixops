@@ -108,7 +108,11 @@ export function BookingActionModal({ action, id, b, onClose, onSuccess }) {
               month: "2-digit",
               day: "2-digit",
             }).format(new Date(b.startAt))}
-            min={rangeDate(todayKST(), 1)}
+            // 선택 가능한 최소 날짜(내일부터)
+            // min={rangeDate(todayKST(), 1)}
+
+            // 선택 가능한 최소 날짜(오늘부터)
+            min={todayKST()}
             max={rangeDate(todayKST(), 30)}
           />
           <div className="grid grid-cols-2 gap-3">

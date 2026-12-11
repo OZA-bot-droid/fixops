@@ -33,6 +33,10 @@ export function OrderCompleteModal({
   onClose,
   onSuccess,
 }) {
+  // 최신 작업지시 정보
+  const [currentOrder, setCurrentOrder] = useState(workOrder);
+
+  // 부품 사용 내역 및 반환 수량
   const [usages, setUsages] = useState([]);
   const [quantities, setQuantities] = useState({});
 
@@ -64,6 +68,9 @@ export function OrderCompleteModal({
   /**
    * 부품 사용 내역 조회
    */
+  /**
+   * 최신 작업지시 및 부품 사용 내역 조회
+   */
   useEffect(() => {
     const controller = new AbortController();
 
@@ -74,21 +81,52 @@ export function OrderCompleteModal({
 
     async function load() {
       try {
-        const result = await listWorkOrderPartUsages(
-          {
-            organizationId,
-            complexId,
-          },
-          workOrder.id,
-          controller.signal,
-        );
+        // 작업지시와 부품 사용 내역을 함께 조회
+        const [latestOrder, result] = await Promise.all([
+          orders.detail(workOrder.id, controller.signal),
+
+          listWorkOrderPartUsages(
+            {
+              organizationId,
+              complexId,
+            },
+            workOrder.id,
+            controller.signal,
+          ),
+        ]);
 
         if (controller.signal.aborted) {
           return;
         }
 
+        // 최신 작업 상태 검증
+        if (latestOrder.status !== "IN_PROGRESS") {
+          throw new Error("진행 중인 작업만 완료할 수 있습니다.");
+        }
+
+        // 현재 담당 기술자 검증
+        if (String(latestOrder.assignedTo) !== String(actor)) {
+          throw new Error("본인에게 배정된 작업만 완료할 수 있습니다.");
+        }
+
+        // 최신 조직 및 단지 검증
+        if (
+          String(latestOrder.organizationId) !== String(organizationId) ||
+          String(latestOrder.complexId ?? "") !== String(complexId ?? "")
+        ) {
+          throw new Error("현재 업무 범위에 속하지 않는 작업지시입니다.");
+        }
+
+        // 최신 작업지시 정보 반영
+        setCurrentOrder(latestOrder);
+
+        // 최신 부품 사용 내역 반영
         setUsages(result);
+
+        // 반환 예정 수량 초기화
         setQuantities({});
+
+        // 조회 완료
         setLoaded(true);
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -104,7 +142,7 @@ export function OrderCompleteModal({
     load();
 
     return () => controller.abort();
-  }, [organizationId, complexId, workOrder.id, revision]);
+  }, [organizationId, complexId, workOrder.id, actor, revision]);
 
   /**
    * 동일한 부품 사용 내역 합산
@@ -298,10 +336,10 @@ export function OrderCompleteModal({
         throw new Error("본인에게 배정된 작업만 완료할 수 있습니다.");
       }
 
-      // 모달을 연 이후 작업지시 변경 여부 검증
-      if (latestOrder.version !== workOrder.version) {
+      // 마지막 최신 정보 조회 이후 작업지시 변경 여부 검증
+      if (latestOrder.version !== currentOrder.version) {
         throw new Error(
-          "작업지시 정보가 변경되었습니다. 최신 정보를 확인해 주세요.",
+          "작업지시 정보가 변경되었습니다. 최신 정보를 다시 조회해 주세요.",
         );
       }
 
@@ -382,8 +420,14 @@ export function OrderCompleteModal({
       setProgress("작업 완료 처리 성공");
 
       try {
+        console.log("[작업 완료 모달] 성공 콜백 실행");
+
         await onSuccess(result);
-      } catch {
+
+        console.log("[작업 완료 모달] 성공 콜백 처리 완료");
+      } catch (e) {
+        console.error("[작업 완료 모달] 성공 콜백 오류:", e);
+
         setError(
           "작업 완료 처리는 성공했습니다. " +
             "화면을 닫고 최신 정보를 조회해 주세요.",
@@ -479,10 +523,10 @@ export function OrderCompleteModal({
         }}
       >
         {/* 작업지시 기본 정보 */}
-        <div className={"rounded-xl bg-fixops-background p-4"}>
-          <p className="text-xs text-fixops-muted">WO-{workOrder.id}</p>
+        <div className="rounded-xl bg-fixops-background p-4">
+          <p className="text-xs text-fixops-muted">WO-{currentOrder.id}</p>
 
-          <p className="font-bold">{workOrder.title}</p>
+          <p className="font-bold">{currentOrder.title}</p>
         </div>
 
         {/* 수량 요약 */}

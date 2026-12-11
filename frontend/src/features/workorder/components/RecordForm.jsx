@@ -65,7 +65,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           ? "신고 수정"
           : conversion
             ? technicianAccept
-              ? "신고 접수 및 작업지시 생성"
+              ? "신고 접수"
               : "신고 기반 작업지시 생성"
             : followUp
               ? "후속 작업지시 등록"
@@ -364,6 +364,27 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           disabled={followUp}
         />
       )}
+
+      {/* 작업지시 설비 선택 */}
+      {!isReport && isStaff && (
+        <AssetField
+          ctx={ctx}
+          locationId={loc}
+          value={assetId}
+          onChange={setAssetId}
+        />
+      )}
+
+      {/* 연관 작업지시가 있는 경우에만 표시 */}
+      {!isReport && followUp && item?.id && (
+        <Field
+          label="연관 작업지시"
+          value={item.title || `WO-${item.id}`}
+          disabled
+          className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+        />
+      )}
+
       <Field
         label="제목"
         name="title"
@@ -378,49 +399,58 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         as="textarea"
         defaultValue={followUp ? "" : (item?.description ?? "")}
       />
+
+      {/* ===================================================== */}
+      {/* 신고 및 작업지시 공통 사진 첨부 영역 */}
+      {/* ===================================================== */}
+
+      {/* 신고 수정 시 기존 사진 교체 여부 선택 */}
+      {editing && (
+        <label className="flex items-start gap-2 rounded-xl border p-3">
+          <input
+            type="checkbox"
+            checked={replacePhotos}
+            onChange={(e) => {
+              setReplacePhotos(e.target.checked);
+
+              // 기존 사진 유지로 변경하면
+              // 새로 선택한 사진은 초기화
+              if (!e.target.checked) {
+                setPhotos([]);
+              }
+            }}
+          />
+
+          <div className="grid gap-1">
+            <span className="text-sm font-medium">기존 첨부 사진 변경</span>
+
+            <span className="text-xs text-fixops-muted">
+              선택하지 않으면 기존 사진이 유지됩니다.
+            </span>
+          </div>
+        </label>
+      )}
+
+      {/* 신규 신고 및 작업지시 사진 첨부 */}
+      {/* 신고 수정 시 사진 변경을 선택한 경우에도 표시 */}
+      {(!editing || replacePhotos) && (
+        <PhotoPicker files={photos} onChange={setPhotos} />
+      )}
+
+      {/* 신고 사진 교체 안내 */}
+      {editing && replacePhotos && (
+        <Alert>
+          기존 첨부 사진은 새로 선택한 사진으로 교체됩니다. 사진을 선택하지 않고
+          저장하면 기존 사진이 모두 삭제됩니다.
+        </Alert>
+      )}
+
+      {/* ===================================================== */}
+      {/* 작업지시 전용 입력 영역 */}
+      {/* ===================================================== */}
+
       {!isReport && (
         <>
-          {/* 신고 수정 시 기존 사진 교체 여부 선택 */}
-          {editing && (
-            <label className="flex items-start gap-2 rounded-xl border p-3">
-              <input
-                type="checkbox"
-                checked={replacePhotos}
-                onChange={(e) => {
-                  setReplacePhotos(e.target.checked);
-
-                  // 기존 사진 유지로 변경하면
-                  // 새로 선택한 사진은 초기화
-                  if (!e.target.checked) {
-                    setPhotos([]);
-                  }
-                }}
-              />
-
-              <div className="grid gap-1">
-                <span className="text-sm font-medium">기존 첨부 사진 변경</span>
-
-                <span className="text-xs text-fixops-muted">
-                  선택하지 않으면 기존 사진이 유지됩니다.
-                </span>
-              </div>
-            </label>
-          )}
-
-          {/* 신규 신고 및 작업지시 사진 첨부 */}
-          {/* 신고 수정 시 사진 변경을 선택한 경우에도 표시 */}
-          {(!editing || replacePhotos) && (
-            <PhotoPicker files={photos} onChange={setPhotos} />
-          )}
-
-          {/* 신고 사진 교체 안내 */}
-          {editing && replacePhotos && (
-            <Alert>
-              기존 첨부 사진은 새로 선택한 사진으로 교체됩니다. 사진을 선택하지
-              않고 저장하면 기존 사진이 모두 삭제됩니다.
-            </Alert>
-          )}
-
           {/* 기술자 직접 접수 시 본인 자동 배정 */}
           {selfAssign && (
             <Field
@@ -476,23 +506,6 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
               );
             })}
           </Field>
-
-          {isStaff && (
-            <AssetField
-              ctx={ctx}
-              locationId={loc}
-              value={assetId}
-              onChange={setAssetId}
-            />
-          )}
-
-          <Field
-            label="연관 작업지시"
-            value={followUp ? item.title : ""}
-            placeholder="미지정"
-            disabled
-            className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
-          />
         </>
       )}
     </ActionModal>

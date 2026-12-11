@@ -11,7 +11,15 @@ import { memberName } from "../utils/displayNames";
 
 export function RequestForm({ ctx, target, onOpen }) {
   const { notify } = useToast();
-  const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
+
+  // 방문 희망일(내일부터)
+  // const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
+  //   [selected, setSelected] = useState(null),
+  //   [reason, setReason] = useState(""),
+  //   [confirm, setConfirm] = useState(false);
+
+  // 방문 희망일(오늘부터)
+  const [date, setDate] = useState(() => todayKST()),
     [selected, setSelected] = useState(null),
     [reason, setReason] = useState(""),
     [confirm, setConfirm] = useState(false);
@@ -58,7 +66,8 @@ export function RequestForm({ ctx, target, onOpen }) {
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field
+        {/* 선택 가능한 최소 날짜(내일) */}
+        {/* <Field
           label="방문 희망일 (KST)"
           type="date"
           min={rangeDate(todayKST(), 1)}
@@ -71,7 +80,24 @@ export function RequestForm({ ctx, target, onOpen }) {
               setSelected(null);
             }
           }}
+        /> */}
+
+        {/* 선택 가능한 최소 날짜(오늘) */}
+        <Field
+          label="방문 희망일 (KST)"
+          type="date"
+          min={todayKST()}
+          max={rangeDate(todayKST(), 30)}
+          required
+          value={date}
+          onChange={(e) => {
+            if (e.target.value) {
+              setDate(e.target.value);
+              setSelected(null);
+            }
+          }}
         />
+
         <Field
           label="예상 방문 소요시간"
           value={
@@ -127,7 +153,7 @@ export function RequestForm({ ctx, target, onOpen }) {
       />
       <Alert>
         선택한 방문 시간으로 예약이 즉시 확정됩니다. 다른 예약이 먼저 등록된
-        경우 해당 시간을 다시 선택해야 합니다.
+        경우, 시간을 다시 선택해야 합니다.
       </Alert>
       <div className="flex justify-end">
         <Button
@@ -140,7 +166,15 @@ export function RequestForm({ ctx, target, onOpen }) {
       {confirm && chosen && (
         <ActionModal
           title="방문 예약 요청"
-          description="선택한 방문 시간으로 예약이 즉시 확정됩니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
+          // 방문 예약 당일 불가 설명문
+          // description="선택한 방문 시간으로 예약이 즉시 확정됩니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
+
+          // 방문 예약 당일 가능 설명문
+          description={
+            "선택한 방문 시간으로 예약이 즉시 확정됩니다. " +
+            "당일 예약도 가능하며 방문 시간은 09:00~18:00입니다. " +
+            "최소 준비시간은 기존 예약 정책을 따릅니다."
+          }
           idempotent
           onClose={() => {
             setConfirm(false);
