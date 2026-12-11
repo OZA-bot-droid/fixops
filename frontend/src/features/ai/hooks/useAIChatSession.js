@@ -13,7 +13,7 @@ import {
 import { getAIErrorMessage } from "../util/errors.js";
 
 // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
-export default function useAIChatSession(enabled) {
+export default function useAIChatSession(enabled = true) {
   const {
     activeOrganizationId, // Header에서 선택한 조직 ID
     activeComplexId, // 선택한 단지 ID. 없으면 null

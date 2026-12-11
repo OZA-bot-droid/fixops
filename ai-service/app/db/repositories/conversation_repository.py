@@ -258,7 +258,7 @@ def save_message_pair(
             SET updated_at = NOW()
             WHERE id = %s
             """,
-            (message, conversation_id),
+            (conversation_id,),
         )
 
         response_body = jsonable_encoder({
