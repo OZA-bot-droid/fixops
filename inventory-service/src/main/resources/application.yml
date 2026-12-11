@@ -4,6 +4,17 @@
 server:
   port: ${PORT:8084}          # 이 서비스의 포트. Gateway(8080)가 /api/inventory/** 를 여기로 넘긴다
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fixops_local}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: fixops
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   application:
     name: inventory-service
   datasource:                 # 접속할 DB (서비스마다 DB 를 따로 쓴다: inventory_db)
@@ -35,6 +46,9 @@ fixops:
     connect-timeout-ms: ${WORKORDER_CONNECT_TIMEOUT_MS:2000}  # 연결 대기 2초 (Asset 과 같은 값)
     read-timeout-ms: ${WORKORDER_READ_TIMEOUT_MS:3000}        # 응답 대기 3초. 넘으면 503, 차감하지 않음
 management:
+  health:
+    rabbit:
+      enabled: false
   endpoints:
     web:
       exposure:
