@@ -15,7 +15,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/** Staged implementation: deliberately not a Spring bean. */
+/** Personal booking relay. Keep disabled until the Member binding is verified. */
+@org.springframework.stereotype.Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="FIXOPS_V4_BOOKING_PUBLISH_ENABLED",havingValue="true")
 public class BookingNotificationPublisher {
     static final String EXCHANGE="fixops.events";
     private final JdbcTemplate db;
@@ -29,7 +31,7 @@ public class BookingNotificationPublisher {
         this.db=db;this.rabbit=rabbit;
     }
 
-    @Scheduled(fixedDelayString="${FIXOPS_BOOKING_OUTBOX_DELAY_MS:5000}",scheduler="notificationScheduler")
+    @Scheduled(fixedDelayString="${FIXOPS_BOOKING_OUTBOX_DELAY_MS:5000}",scheduler="bookingNotificationScheduler")
     public void publishPending() {
         var events=db.query("""
             SELECT event_id,schedule_id,work_order_id,organization_id,complex_id,location_id,requester_member_id,occurred_at

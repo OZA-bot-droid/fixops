@@ -11,10 +11,11 @@ export function v4EventTitle(type){return Object.hasOwn(labels,type)?labels[type
 export function notificationResourceLabel(type,id){return `${Object.hasOwn(labels,type)?labels[type][1]:"업무"} #${id}`;}
 // Exact domain grants; backend still decides current inbox visibility.
 export function delegatedNotificationAccess(hasPermission,complexId){
-  return typeof hasPermission==="function"&&(["REPORT_READ","ASSET_READ"].some(code=>hasPermission(code,complexId??null)===true)||hasPermission("PART_REQUEST_READ",null)===true);
+  return typeof hasPermission==="function"&&(["REPORT_READ","ASSET_READ","BOOKING_READ"].some(code=>hasPermission(code,complexId??null)===true)||hasPermission("PART_REQUEST_READ",null)===true);
 }
 // The existing Asset route enforces its own permission guard. Do not invent detail URLs.
 export function assetNotificationLink(type,role){
+  if(type==="BOOKING_CONFIRMED"&&["ADMIN","TECHNICIAN","USER"].includes(role))return "/booking";
   if(!["ADMIN","TECHNICIAN"].includes(role))return null;
   if(type==="ASSET_REGISTERED")return "/asset";
   if(["INVENTORY_REQUESTED","INVENTORY_REQUEST_DECIDED"].includes(type))return `/inventory?tab=${role==="ADMIN"?"requests":"request"}`;

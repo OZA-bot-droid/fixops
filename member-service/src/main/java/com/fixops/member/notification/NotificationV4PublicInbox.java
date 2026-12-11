@@ -15,8 +15,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Asset-only V4 public integration, disabled by default. All existing household and legacy
- * paths stay intact. No V4 receipt/admission gate or Publisher is opened by this service.
+ * Source-verified personal V4 inbox. Each domain is separately enabled.
+ * Household and legacy paths stay intact.
  */
 @Service
 public class NotificationV4PublicInbox {
@@ -38,7 +38,44 @@ public class NotificationV4PublicInbox {
     private NotificationV4InventoryBatchClient inventorySource;
     @Value("${FIXOPS_V4_INVENTORY_ENABLED:false}")
     private boolean inventoryEnabled;
-    public boolean enabled(){return enabled||inventoryEnabled;}
+    @org.springframework.beans.factory.annotation.Autowired
+    private NotificationV4BookingBatchClient bookingSource;
+    @Value("${FIXOPS_V4_BOOKING_ENABLED:false}")
+    private boolean bookingEnabled;
+    public boolean enabled(){return enabled||inventoryEnabled||bookingEnabled;}
+    private NotificationV4CandidateInbox.Scope bookingScope(long member,long org,Long complex){
+        if(!bookingEnabled)return null;
+        var ids=db.queryForList("""
+            SELECT om.id FROM organization_members om
+            JOIN organizations o ON o.id=om.organization_id AND o.status='ACTIVE'
+            JOIN members m ON m.id=om.member_id AND m.account_type='PERSONAL' AND m.email_verified AND NOT m.platform_admin
+            WHERE om.member_id=? AND om.organization_id=? AND om.status='ACTIVE'
+              AND (om.role IN ('ADMIN','TECHNICIAN') OR (om.role='USER' AND o.kind='FACTORY'))
+            """,Long.class,member,org);
+        return ids.size()==1?new NotificationV4CandidateInbox.Scope(member,ids.getFirst(),org,complex):null;
+    }
+    private static NotificationV4BookingBatchClient.Item bookingItem(NotificationV4CandidateInbox.Row r){
+        return new NotificationV4BookingBatchClient.Item(r.eventId(),r.resourceId(),r.eventType());
+    }
+    private List<NotificationV4CandidateInbox.Row> verifiedBooking(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,List<NotificationV4CandidateInbox.Row> rows,boolean unreadOnly){
+        if(!bookingEnabled||scope==null||rows.isEmpty())return List.of();
+        if(TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("V4_SOURCE_VERIFICATION_REQUIRES_NO_TRANSACTION");
+        var allowed=bookingSource.verify("Bearer "+auth.getToken().getTokenValue(),scope,rows.stream().map(NotificationV4PublicInbox::bookingItem).distinct().toList());
+        var result=new ArrayList<NotificationV4CandidateInbox.Row>();
+        for(var row:rows){
+            if(!allowed.contains(bookingItem(row)))continue;
+            var current=candidates.findBooking(scope,row.id());
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+        }
+        return List.copyOf(result);
+    }
+    private List<NotificationV4CandidateInbox.Row> scanBooking(JwtAuthenticationToken auth,NotificationV4CandidateInbox.Scope scope,Long before,boolean unreadOnly,int needed){
+        if(!bookingEnabled||scope==null)return List.of();
+        var rows=candidates.bookingCandidates(scope,before,MAX_SCAN,unreadOnly);
+        var valid=verifiedBooking(auth,scope,rows,unreadOnly);
+        if(rows.size()==MAX_SCAN&&valid.size()<needed&&!candidates.bookingCandidates(scope,rows.getLast().id(),1,unreadOnly).isEmpty())throw NotificationV4BookingBatchClient.unavailable();
+        return valid;
+    }
     private static NotificationV4InventoryBatchClient.Item inventoryItem(NotificationV4CandidateInbox.Row r){
         return new NotificationV4InventoryBatchClient.Item(r.eventId(),r.resourceId(),r.eventType());
     }
@@ -119,7 +156,8 @@ public class NotificationV4PublicInbox {
         var old=legacy.list(member,org,complex,before,size,unreadOnly);
         var rows=scan(auth,scope(member,org,complex),before,unreadOnly,size+1);
         var inventory=scanInventory(auth,scope(member,org,complex),before,unreadOnly,size+1);
-        var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));inventory.forEach(r->all.add(itemMap(r)));
+        var booking=scanBooking(auth,bookingScope(member,org,complex),before,unreadOnly,size+1);
+        var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));inventory.forEach(r->all.add(itemMap(r)));booking.forEach(r->all.add(itemMap(r)));
         all.sort(Comparator.comparingLong((Map<String,Object> r)->Long.parseLong((String)r.get("id"))).reversed());
         boolean more=all.size()>size||old.nextCursor()!=null;
         var result=List.copyOf(all.subList(0,Math.min(size,all.size())));
@@ -130,6 +168,7 @@ public class NotificationV4PublicInbox {
         session(auth,member);
         long count=legacy.unread(member,org,complex)+scan(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
         count+=scanInventory(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
+        count+=scanBooking(auth,bookingScope(member,org,complex),null,true,MAX_SCAN+1).size();
         session(auth,member);return count;
     }
     public void read(JwtAuthenticationToken auth,long member,long org,Long complex,long id) {
@@ -141,10 +180,17 @@ public class NotificationV4PublicInbox {
         var row=s==null||!enabled?null:candidates.findAsset(s,id);
         if(row==null){
             var inventory=s==null||!inventoryEnabled?null:candidates.findInventory(s,id);
-            if(inventory==null)throw missing();
-            var checked=verifiedInventory(auth,s,List.of(inventory),false);
+            if(inventory!=null){
+                var checked=verifiedInventory(auth,s,List.of(inventory),false);
+                if(checked.isEmpty())throw missing();
+                session(auth,member);candidates.markVerifiedInventory(s,checked,true);return;
+            }
+            var bs=bookingScope(member,org,complex);
+            var booking=bs==null?null:candidates.findBooking(bs,id);
+            if(booking==null)throw missing();
+            var checked=verifiedBooking(auth,bs,List.of(booking),false);
             if(checked.isEmpty())throw missing();
-            session(auth,member);candidates.markVerifiedInventory(s,checked,true);return;
+            session(auth,member);candidates.markVerifiedBookings(bs,checked,true);return;
         }
         var rows=verified(auth,s,List.of(row),false);
         if(rows.isEmpty())throw missing();
@@ -156,16 +202,18 @@ public class NotificationV4PublicInbox {
         var s=scope(member,org,complex);
         var rows=scan(auth,s,null,true,MAX_SCAN+1);
         var inventory=scanInventory(auth,s,null,true,MAX_SCAN+1);
+        var bs=bookingScope(member,org,complex);
+        var booking=scanBooking(auth,bs,null,true,MAX_SCAN+1);
         session(auth,member);
-        // Source calls have ended. One local transaction for both sets of rows.
+        // Source calls have ended. One local transaction for all verified sets of rows.
         return Objects.requireNonNull(tx.execute(status->{
             session(auth,member);
-            if(!rows.isEmpty()||!inventory.isEmpty()) {
+            if(!rows.isEmpty()||!inventory.isEmpty()||!booking.isEmpty()) {
                 db.queryForList("SELECT id FROM organizations WHERE id=? FOR UPDATE",org);
                 if(complex!=null)db.queryForList("SELECT id FROM apartment_complexes WHERE id=? FOR UPDATE",complex);
             }
             int changed=legacy.markAllRead(member,org,complex);
-            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false))+(inventory.isEmpty()?0:candidates.markVerifiedInventory(s,inventory,false));
+            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false))+(inventory.isEmpty()?0:candidates.markVerifiedInventory(s,inventory,false))+(booking.isEmpty()?0:candidates.markVerifiedBookings(bs,booking,false));
         }));
     }
 }

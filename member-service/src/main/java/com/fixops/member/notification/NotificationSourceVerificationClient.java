@@ -47,7 +47,7 @@ class NotificationSourceVerificationClient {
         Endpoint ep=endpoints.get(e.type().source);
         if(ep==null||ep.key().length()<43)throw unavailable();
         try{
-            var response=ep.client().post().uri("INVENTORY".equals(e.type().source)?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
+            var response=ep.client().post().uri(("INVENTORY".equals(e.type().source)||"WORKORDER".equals(e.type().source))?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
                 .body(request).retrieve()
                 .onStatus(status->!status.is2xxSuccessful()&&!status.isError(),(req,res)->{throw unavailable();})
                 .body(tools.jackson.databind.JsonNode.class);
@@ -59,7 +59,14 @@ class NotificationSourceVerificationClient {
     }
     static Map<String,Object> proofRequest(NotificationEventV4Decoder.Event e){
         var r=request(e);
-        if(r==null||!"INVENTORY".equals(e.type().source))return r;
+        if(r==null)return null;
+        if(e.type()==NotificationEventV4Decoder.Type.BOOKING_CONFIRMED){
+            if(e.actorMemberId()!=null||e.operationId()!=null)return null;
+            r.put("eventId",e.eventId().toString());
+            r.put("occurredAt",e.occurredAt().toString());
+            return r;
+        }
+        if(!"INVENTORY".equals(e.type().source))return r;
         if(e.actorMemberId()==null||e.actorMemberId()<=0||e.operationId()!=null)return null;
         r.put("eventId",e.eventId().toString());
         r.put("actorMemberId",e.actorMemberId());

@@ -7,7 +7,7 @@ test("known event labels and BIGINT strings",()=>{
   assert.equal(v4EventTitle("toString"),null);
   assert.equal(notificationResourceLabel("toString","9"),"업무 #9");
 });
-test("delegated access is exact and only asset/report grants are admitted",()=>{
+test("delegated access uses exact domain grants",()=>{
   const grant=(code,id)=>code==="ASSET_READ"&&id===4;
   assert.equal(delegatedNotificationAccess(grant,4),true);
   assert.equal(delegatedNotificationAccess(grant,5),false);
@@ -18,5 +18,10 @@ test("delegated access is exact and only asset/report grants are admitted",()=>{
 test("asset route is staff-only and does not guess unsupported routes",()=>{
   assert.equal(assetNotificationLink("ASSET_REGISTERED","ADMIN"),"/asset");
   assert.equal(assetNotificationLink("ASSET_REGISTERED","USER"),null);
-  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","ADMIN"),null);
+  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","ADMIN"),"/booking");
+  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","TECHNICIAN"),"/booking");
+  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","USER"),"/booking");
+  assert.equal(assetNotificationLink("BOOKING_CONFIRMED","PLATFORM_ADMIN"),null);
+  assert.equal(delegatedNotificationAccess((code,id)=>code==="BOOKING_READ"&&id===4,4),true);
+  assert.equal(delegatedNotificationAccess((code,id)=>code==="BOOKING_READ"&&id===4,5),false);
 });

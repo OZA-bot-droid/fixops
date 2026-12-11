@@ -186,6 +186,43 @@ class NotificationV4CandidateInbox {
         return changed;
     }
 
+    private static final String BOOKING = " AND v.event_type='BOOKING_CONFIRMED' AND v.location_id IS NOT NULL";
+    List<Row> bookingCandidates(Scope scope,Long before,int size,boolean unreadOnly){
+        if(size<1||size>MAX_PAGE||(before!=null&&before<=0))throw new IllegalArgumentException("INVALID_NOTIFICATION_PAGE");
+        return db.query(SELECT+SCOPE+BOOKING+(unreadOnly?" AND v.read_at IS NULL":"")
+            +" AND (CAST(:before AS bigint) IS NULL OR v.id<CAST(:before AS bigint)) ORDER BY v.id DESC LIMIT :limit",
+            params(scope).addValue("before",before).addValue("limit",size),(rs,i)->map(rs));
+    }
+    Row findBooking(Scope scope,long id){
+        if(id<=0)throw new IllegalArgumentException("INVALID_NOTIFICATION_ID");
+        var rows=db.query(SELECT+SCOPE+BOOKING+" AND v.id=:id",params(scope).addValue("id",id),(rs,i)->map(rs));
+        return rows.isEmpty()?null:rows.getFirst();
+    }
+    @Transactional
+    public int markVerifiedBookings(Scope scope,List<Row> verified,boolean single){
+        if(verified.size()>MAX_PAGE||(single&&verified.size()!=1))throw new IllegalArgumentException("INVALID_NOTIFICATION_BATCH");
+        if(verified.isEmpty())return 0;
+        db.queryForList("SELECT id FROM organizations WHERE id=:organization FOR UPDATE",params(scope));
+        if(scope.selectedComplexId()!=null)db.queryForList("SELECT id FROM apartment_complexes WHERE id=:complex FOR UPDATE",params(scope));
+        int changed=0;
+        for(Row row:verified){
+            if(!"BOOKING_CONFIRMED".equals(row.eventType())||row.locationId()==null||!Objects.equals(row.complexId(),scope.selectedComplexId()))
+                throw new IllegalArgumentException("INVALID_VERIFIED_BOOKING");
+            var p=params(scope).addValue("id",row.id()).addValue("event",row.eventId())
+                .addValue("resource",row.resourceId()).addValue("location",row.locationId());
+            int updated=db.update("""
+                UPDATE member_notifications n SET read_at=GREATEST(now(),n.created_at)
+                WHERE n.id=:id AND n.read_at IS NULL AND EXISTS (
+                  SELECT 1 FROM candidate_notification_v4_visibility v WHERE
+                """+SCOPE+BOOKING+" AND v.id=n.id AND v.event_id=:event AND v.resource_id=:resource AND v.location_id=:location)",p);
+            if(single&&updated==0&&!row.sameIdentity(findBooking(scope,row.id())))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
+            changed+=updated;
+        }
+        if(changed>0)signals.publishEvent(new NotificationSignals.Changed(scope.memberId()));
+        return changed;
+    }
+
     private static MapSqlParameterSource params(Scope s) {
         return new MapSqlParameterSource().addValue("member",s.memberId())
             .addValue("membership",s.membershipId()).addValue("organization",s.organizationId())
