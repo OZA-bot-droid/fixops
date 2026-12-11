@@ -1,32 +1,88 @@
 name: FixOps Release
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, "release/**"]
   workflow_dispatch:
 permissions:
   contents: read
-# Release gate only: no cloud credentials, image push or deployment.
+concurrency:
+  group: fixops-release-${{ github.ref }}
+  cancel-in-progress: false
+# Release validation gate only.
+# No cloud credentials, image publishing or deployment.
 jobs:
+  # ==========================================
+  # 1. Strict CI validation
+  # ==========================================
   ci:
     uses: ./.github/workflows/fixops-ci.yml
+    with:
+      strict: true
+  # ==========================================
+  # 2. Strict integration validation
+  # ==========================================
   integration:
     uses: ./.github/workflows/fixops-integration.yml
+    with:
+      strict: true
+  # ==========================================
+  # 3. Security validation
+  # ==========================================
   security:
     uses: ./.github/workflows/fixops-security.yml
+  # ==========================================
+  # 4. Final release gate
+  # ==========================================
   release-gate:
-    needs: [ci, integration, security]
+    needs:
+      - ci
+      - integration
+      - security
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every validation to succeed
+      - name: Evaluate release validation results
+        shell: bash
         env:
           CI_RESULT: ${{ needs.ci.result }}
           INTEGRATION_RESULT: ${{ needs.integration.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
         run: |
-          printf 'CI=%s Integration=%s Security=%s\n' "$CI_RESULT" "$INTEGRATION_RESULT" "$SECURITY_RESULT"
-          test "$CI_RESULT" = success
-          test "$INTEGRATION_RESULT" = success
-          test "$SECURITY_RESULT" = success
-          printf 'Release validation passed for %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## FixOps Release Validation"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Branch | $GITHUB_REF_NAME |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Validation mode | STRICT |"
+            echo ""
+            echo "| Validation | Result |"
+            echo "|---|---|"
+            echo "| CI | $CI_RESULT |"
+            echo "| Integration | $INTEGRATION_RESULT |"
+            echo "| Security | $SECURITY_RESULT |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          if [[ "$CI_RESULT" != "success" ]]; then
+            echo "::error::CI validation failed: $CI_RESULT"
+            failed=1
+          fi
+          if [[ "$INTEGRATION_RESULT" != "success" ]]; then
+            echo "::error::Integration validation failed: $INTEGRATION_RESULT"
+            failed=1
+          fi
+          if [[ "$SECURITY_RESULT" != "success" ]]; then
+            echo "::error::Security validation failed: $SECURITY_RESULT"
+            failed=1
+          fi
+          if [[ "$failed" -ne 0 ]]; then
+            echo "### RELEASE BLOCKED" >> "$GITHUB_STEP_SUMMARY"
+
+            echo "Release validation failed."
+            exit 1
+          fi
+          echo "### RELEASE VALIDATION PASSED" >> "$GITHUB_STEP_SUMMARY"
+          echo "All release validations passed."
