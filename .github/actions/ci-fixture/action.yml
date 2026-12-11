@@ -6,7 +6,7 @@ runs:
     - shell: bash
       run: |
         python3 - <<'PYTHON'
-        import base64, secrets, pathlib
+        import base64, secrets, pathlib, os, json
         source = pathlib.Path('.env.example')
         values = {}
         for line in source.read_text().splitlines():
@@ -19,6 +19,34 @@ runs:
         for k in ('ROSTER_ENCRYPTION_KEY','ROSTER_LOOKUP_KEY'):
             values[k] = base64.b64encode(secrets.token_bytes(32)).decode()
         values.update(OPENAI_API_KEY='ci-offline-placeholder',OPENAI_MODEL='ci-offline-placeholder',KAPT_SERVICE_KEY='',BUILDING_REGISTER_SERVICE_KEY='',PLATFORM_ADMIN_EMAIL='',PLATFORM_ADMIN_PASSWORD='',VERIFICATION_PROVIDER='disabled',VERIFICATION_EMAIL_PROVIDER='disabled',VERIFICATION_SMS_PROVIDER='disabled',FIXOPS_MESSAGING_ENABLED='true',FIXOPS_NOTIFICATION_CONSUMER_ENABLED='true',FIXOPS_DELEGATED_ADMIN_ENABLED='true',WORKORDER_GRPC_ENABLED='true',MCP_TOOLS_ENABLED='true',BOOKING_TOOLS_ENABLED='true',OTEL_ENABLED='false',KAPT_CATALOG_SYNC_ENABLED='false')
+        # CI-only runtime overlay; no new tracked repository files.
+        override = pathlib.Path(os.environ['RUNNER_TEMP']) / 'fixops-ci-compose.json'
+        override.write_text(json.dumps({
+            'services': {
+                'member': {'environment': {
+                    'SPRING_APPLICATION_JSON': json.dumps({
+                        'management': {'health': {'mail': {'enabled': False}}}
+                    })
+                }},
+                'workorder': {'environment': {
+                    'SPRING_APPLICATION_JSON': json.dumps({
+                        'booking': {'holiday-api': {
+                            'base-url': 'http://127.0.0.1:1',
+                            'service-key': 'ci-offline-placeholder',
+                            'initial-delay-ms': 86400000,
+                        }}
+                    })
+                }},
+                'frontend': {'networks': ['default', 'ci_ingress']},
+            },
+            'networks': {'default': {'internal': True},
+                         'ci_ingress': {'driver': 'bridge'}},
+        }))
+        values.update(
+            COMPOSE_FILE=f'compose.yml:{override}',
+            MAIL_USERNAME='', MAIL_PASSWORD='', MAIL_FROM='',
+            VERIFICATION_ENDPOINT='', VERIFICATION_SECRET='',
+        )
         pathlib.Path('.env').write_text(''.join(f'{k}={v}\n' for k,v in values.items()))
         PYTHON
         chmod 600 .env
@@ -27,3 +55,5 @@ runs:
         openssl pkey -in local-secrets/jwt/private_key.pem -pubout -out local-secrets/jwt/public_key.pem
         chmod 644 local-secrets/jwt/*.pem
         docker compose config --quiet
+        # Assert the effective configuration without printing secrets.
+        docker compose config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["networks"]["default"]["internal"] is True; assert all(set(c["services"][s].get("networks", {})) == {"default"} for s in ("postgres","redis","rabbitmq","member","asset","workorder","inventory","ai-migrate","ai","mcp","gateway")); assert set(c["services"]["frontend"]["networks"]) == {"default","ci_ingress"}; m=json.loads(c["services"]["member"]["environment"]["SPRING_APPLICATION_JSON"]); w=json.loads(c["services"]["workorder"]["environment"]["SPRING_APPLICATION_JSON"]); assert m["management"]["health"]["mail"]["enabled"] is False; assert w["booking"]["holiday-api"]["base-url"] == "http://127.0.0.1:1"; print("CI external API isolation configuration verified")'
