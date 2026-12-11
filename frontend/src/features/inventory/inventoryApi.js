@@ -27,6 +27,7 @@ const withScope = (params = {}) => ({ ...scope, ...params });
  *   조직 회원 목록(GET /organizations/{id}/members, ADMIN)을 한 번 받아 { 회원 번호 → 이름 } 표로 만들어 두고 화면에서 바꿔 끼운다.
  *   status=ALL : 지금은 나간 회원이 처리한 옛 기록도 이름이 나오게
  *   못 찾거나 실패하면 지금처럼 "회원 #번호" 로 보인다 (이력 조회 자체는 막지 않는다)
+ *   재고 변동 이력의 처리자, 부품 요청 관리의 요청자에 쓴다
  */
 let memberNameCache = { orgId: null, promise: null };
 
@@ -48,8 +49,11 @@ function getMemberNames() {
   if (memberNameCache.orgId !== orgId) {                // 조직이 바뀌면 다시 받는다
     memberNameCache = {
       orgId,
-      promise: fetchMemberNames(orgId).catch(() => {
-        memberNameCache = { orgId: null, promise: null }; // 실패하면 다음 조회 때 다시 시도
+      promise: fetchMemberNames(orgId).catch((error) => {
+        // 권한 없음(기술자는 회원 목록을 볼 수 없다)이면 빈 표를 그대로 기억해 다시 부르지 않는다.
+        // 그 밖의 실패(서버 장애 등)는 다음 조회 때 다시 시도
+        const status = error?.response?.status;
+        if (status !== 401 && status !== 403) memberNameCache = { orgId: null, promise: null };
         return new Map();
       }),
     };
@@ -276,13 +280,14 @@ export async function listAllMovements({ type = "ALL", q = "", partId, from, to 
 const APPROVAL_CANCEL_PREFIX = "승인 취소: ";
 const isApprovalCanceled = (r) => r.status === "REJECTED" && (r.rejectReason || "").startsWith(APPROVAL_CANCEL_PREFIX);
 
-const toRequestView = (r) => ({
+/** names: 회원 번호 → 이름 표 (getMemberNames). 없으면 "회원 #번호" */
+const toRequestView = (r, names = new Map()) => ({
   requestId: r.requestId, requestType: r.requestType || "STOCK", partId: r.partId,   // REACTIVATE: 다시 사용 요청 (2026-12-02)
   partName: r.partId ? `${r.sku} · ${r.partName}` : r.partName,
   sku: r.sku, category: r.category, unit: r.unit, safetyStock: r.safetyStock, quantity: r.quantity,
   workOrderId: r.workOrderId,
   reason: [r.workOrderId && `WO-${r.workOrderId}`, r.reason].filter(Boolean).join(" · "),
-  status: r.status, requester: `회원 #${r.requestedBy}`,
+  status: r.status, requester: actorLabel(names, r.requestedBy),
   // 승인 취소면 배지를 "승인 취소" 로, 사유는 앞 글자를 떼고 보여 준다
   approvalCanceled: isApprovalCanceled(r),
   displayStatus: isApprovalCanceled(r) ? "APPROVAL_CANCELED" : r.status,
@@ -298,8 +303,12 @@ export async function listPartRequests({ status = "ALL" } = {}, signal) {
 
 /** 쪽 나누기 버전: { items, total } */
 export async function listPartRequestsPage({ status = "ALL", page = 0, size = 20 } = {}, signal) {
-  const res = unwrap(await api.get("/inventory/part-requests", { params: withScope({ status: status === "ALL" ? undefined : status, page, size }), signal }));
-  return { total: res.totalElements, items: res.content.map(toRequestView) };
+  // 요청 목록과 회원 이름 표를 동시에 받는다 (처리자 이름과 같은 방법, 2026-12-11)
+  const [res, names] = await Promise.all([
+    api.get("/inventory/part-requests", { params: withScope({ status: status === "ALL" ? undefined : status, page, size }), signal }).then(unwrap),
+    getMemberNames(),
+  ]);
+  return { total: res.totalElements, items: res.content.map((r) => toRequestView(r, names)) };
 }
 
 /** sku·category·unit·safetyStock: 목록에 없는 새 부품일 때 기술자가 적는 정보 (관리자가 등록할 때 미리 채워짐)
