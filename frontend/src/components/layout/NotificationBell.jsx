@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Alert, Button, EmptyState, Modal } from "../ui";
 import { useToast } from "../ui/ToastProvider";
-import { reportCreatedToastKey } from "../ui/toastCorrelation.mjs";
+import { notificationToastGroups } from "../../api/notificationToastGroups.mjs";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
@@ -11,6 +11,8 @@ import { waitForNotificationChange } from "../../api/notificationSignal";
 import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts } from "../../api/notificationPolicy.mjs";
 import { claimNotificationToast, notificationToastScope, browserToastStorage } from "../../api/notificationToastTabs.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
+import { notificationResourceLabel, assetNotificationLink } from "../../api/notificationV4Presentation.mjs";
+const notificationLink=(type,role)=>assetNotificationLink(type,role)??workOrderLink(type,role);
 export default function NotificationBell(props){
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
@@ -46,13 +48,17 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
         if(!reconcile && notificationBaseline.current!==null && lastCount.current===count)return count;
         const page=await notificationList(organizationId,complexId,signal);
         if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
-        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
+        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items,20);
         notificationBaseline.current=cursor;
         lastCount.current=count;
         const current=()=>!signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
+        const claimedRows=[];
         for(const row of fresh){
           const claimed=await claimNotificationToast({scope:toastScope,id:row.id,current,locks:globalThis.navigator?.locks,storage:browserToastStorage()});
-          if(claimed&&current())notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info",correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)});
+          if(claimed&&current())claimedRows.push(row);
+        }
+        for(const group of notificationToastGroups(claimedRows).slice(-3)){
+          if(current())notify(group.message,group.options);
         }
         return count;
       },wait:waitForNotificationChange,
@@ -105,7 +111,7 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
         {connectionError&&<Alert tone="warning">실시간 알림 갱신을 확인하지 못했습니다. {connectionError}</Alert>}
         {mutationError&&<><Alert tone="error">{mutationError}</Alert><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||count==null} onClick={()=>setMutationError("")}>결과 확인 완료</Button></>}{notice&&<Alert tone="success">{notice}</Alert>}
         {list.loading&&<p role="status" className="text-sm text-fixops-muted">알림 조회 중…</p>}
-        {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}</p><p className="mt-1 text-xs text-fixops-muted">업무 #{row.resource_id} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{workOrderLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(workOrderLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
+        {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}</p><p className="mt-1 text-xs text-fixops-muted">{notificationResourceLabel(row.event_type,row.resource_id)} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{notificationLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(notificationLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
         <nav aria-label="알림 이력 페이지" className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-fixops-muted">{cursors.length} 페이지 · 현재 {list.items.length}건</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage([null])}>처음</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage(cursors.slice(0,-1))}>이전</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||!list.nextCursor} onClick={()=>changePage([...cursors,list.nextCursor])}>다음</Button></div></nav>
       </div>
     </Modal>,document.body)}

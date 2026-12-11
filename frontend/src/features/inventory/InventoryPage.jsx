@@ -1,6 +1,7 @@
 import { inventoryTabKeys } from "./inventoryPermissionPolicy.mjs";
 import { Alert, Card } from "../../components/ui";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../../components/layout/AppLayout";
 import { useOrganization } from "../member/OrganizationProvider";
 import { Tabs } from "./inventoryUi";
@@ -41,17 +42,20 @@ const TABS = {
 
 export default function InventoryPage() {
   const scope = useOrganization();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
   const { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId } = scope;
   // 모든 API 요청에 붙일 조직·단지 (BUILDING 일 때만 단지). 화면을 그리기 전에 정해 둔다
   setInventoryScope({ organizationId: activeOrganizationId, complexId: activeOrganizationKind === "BUILDING" ? activeComplexId : null });
   const allowed = inventoryTabKeys(scope);
   const tabs = (TABS[activeRole] || []).filter(t => allowed.includes(t.key));
   const permissionKey = JSON.stringify([activeOrganizationId, activeComplexId, activeRole, scope.adminPermissions]);
-  return <InventoryTabs key={permissionKey} tabs={tabs} activeRole={activeRole} />;
+  const initialTab = tabs.some(t=>t.key===requestedTab)?requestedTab:tabs[0]?.key;
+  return <InventoryTabs key={JSON.stringify([permissionKey,requestedTab])} tabs={tabs} activeRole={activeRole} initialTab={initialTab} />;
 }
 
-function InventoryTabs({tabs,activeRole}) {
-  const [tab, setTab] = useState(tabs[0]?.key);
+function InventoryTabs({tabs,activeRole,initialTab}) {
+  const [tab, setTab] = useState(initialTab);
   const [prefill, setPrefill] = useState(null);   // 다른 탭으로 넘길 값 (예: 요청할 부품)
   const navigate = (key, payload = null) => { if (!tabs.some(t => t.key === key)) return; setPrefill(payload); setTab(key); };
   const Current = tabs.find((t) => t.key === tab)?.element;

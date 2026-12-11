@@ -15,6 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class NotificationController {
     private final NotificationService service;
     private final RequestRateLimiter limiter;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.notification.NotificationV4PublicInbox v4;
+    private boolean v4Enabled(){return v4!=null&&v4.enabled();}
     public NotificationController(NotificationService service, RequestRateLimiter limiter) { this.service=service; this.limiter=limiter; }
     @org.springframework.beans.factory.annotation.Autowired
     private HouseholdAuthorizationService households;
@@ -54,7 +57,7 @@ public class NotificationController {
             if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
             return ok(page);
         }
-        return ok(service.list(member,organizationId,complexId,before,size,unreadOnly));
+        return ok(v4Enabled()?v4.list(token,member,organizationId,complexId,before,size,unreadOnly):service.list(member,organizationId,complexId,before,size,unreadOnly));
     }
     @GetMapping("/unread-count")
     public ResponseEntity<Map<String,Object>> count(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
@@ -65,7 +68,7 @@ public class NotificationController {
             if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
             return ok(Map.of("count",count));
         }
-        return ok(Map.of("count",service.unread(member,organizationId,complexId)));
+        return ok(Map.of("count",v4Enabled()?v4.count(token,member,organizationId,complexId):service.unread(member,organizationId,complexId)));
     }
     @PatchMapping("/read-all")
     public ResponseEntity<Map<String,Object>> readAll(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
@@ -75,7 +78,7 @@ public class NotificationController {
             var scope=householdScope(token,member,organizationId,complexId);
             return ok(Map.of("updated",service.markAllReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")))));
         }
-        return ok(Map.of("updated",service.markAllRead(member,organizationId,complexId)));
+        return ok(Map.of("updated",v4Enabled()?v4.readAll(token,member,organizationId,complexId):service.markAllRead(member,organizationId,complexId)));
     }
     @PatchMapping("/{id}/read")
     public ResponseEntity<Map<String,Object>> read(@PathVariable long id,@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
@@ -84,7 +87,8 @@ public class NotificationController {
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
             service.markReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
-        }else service.markRead(member,organizationId,complexId,id);
+        }else if(v4Enabled())v4.read(token,member,organizationId,complexId,id);
+        else service.markRead(member,organizationId,complexId,id);
         return ok(Map.of("id",Long.toString(id),"read",true));
     }
 }

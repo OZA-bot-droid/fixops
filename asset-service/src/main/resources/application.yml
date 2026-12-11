@@ -1,6 +1,17 @@
 server:
   port: ${PORT:8082}
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fixops_local}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: fixops
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   application:
     name: asset-service
   datasource:
@@ -16,6 +27,9 @@ spring:
     baseline-on-migrate: false
     locations: classpath:db/migration
 management:
+  health:
+    rabbit:
+      enabled: ${FIXOPS_V4_ASSET_ENABLED:false}
   endpoints:
     web:
       exposure:

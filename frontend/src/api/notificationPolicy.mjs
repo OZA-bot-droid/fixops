@@ -1,3 +1,4 @@
+import {v4EventTitle,delegatedNotificationAccess} from "./notificationV4Presentation.mjs";
 const idPattern = /^[1-9][0-9]{0,18}$/;
 export function validId(value) {
   return (typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value))) && idPattern.test(String(value)) && BigInt(value) <= 9223372036854775807n;
@@ -13,7 +14,7 @@ export function canShowNotifications({user, organizationId, membershipId, role, 
   }
   if (user?.accountType != null && user.accountType !== "PERSONAL") return false;
   if (role === "ADMIN" && (adminPermissionsLoading !== false || adminPermissionsError ||
-      !(adminKind === "OWNER" || (adminKind === "DELEGATED" && hasAdminPermission?.("REPORT_READ",complexId ?? null) === true)))) return false;
+      !(adminKind === "OWNER" || (adminKind === "DELEGATED" && delegatedNotificationAccess(hasAdminPermission,complexId))))) return false;
   return !!user && user.platformAdmin !== true && user.emailVerified === true && validId(user.id) && validId(organizationId) && validId(membershipId) && ["ADMIN","TECHNICIAN","USER"].includes(role) && ((kind === "BUILDING" && validId(complexId)) || (kind === "FACTORY" && complexId == null));
 }
 export function parseCount(data) {
@@ -30,7 +31,7 @@ export function parsePage(data) {
   return data;
 }
 const titles = {WORK_ORDER_REPORTED:"새로운 고장 신고", WORK_ORDER_ASSIGNED:"작업지시 배정", WORK_ORDER_COMPLETED:"작업 완료"};
-export function eventTitle(type) {return Object.hasOwn(titles,type) ? titles[type] : "업무 알림";}
+export function eventTitle(type) {return Object.hasOwn(titles,type) ? titles[type] : (v4EventTitle(type)??"업무 알림");}
 export function retryDelay(error, failures) {
   const status = error?.response?.status;
   const base = [401,429].includes(status) ? 60000 : Math.min(60000, 2000 * 2 ** Math.min(5, Math.max(0, failures-1)));
@@ -77,10 +78,10 @@ export async function runNotificationLoop({signal, current, readCount, wait, onC
 
 // The first successful snapshot is a baseline, not a live event.
 // Persisted notification IDs are strings to preserve PostgreSQL BIGINT precision.
-export function reconcileNotificationToasts(previous, items) {
+export function reconcileNotificationToasts(previous, items, limit = 3) {
   const newest = items.length ? BigInt(items[0].id) : 0n;
   const cursor = previous === null || newest > previous ? newest : previous;
-  const fresh = previous === null ? [] : items.filter(row => row.read_at == null && BigInt(row.id) > previous).reverse().slice(-3);
+  const fresh = previous === null ? [] : items.filter(row => row.read_at == null && BigInt(row.id) > previous).reverse().slice(-limit);
   return { cursor, fresh };
 }
 
