@@ -23,7 +23,7 @@ export default function MovementCsvButton({ type = "ALL", q = "", partId, from, 
       const headers = ["일시", "SKU", "부품명", "구분", "변동", "변동 후 재고", "작업지시", "처리자", "메모"];
       const rows = items.map((m) => [
         formatDateTime(m.occurredAt), m.sku, m.name, movementLabel(m.type), m.delta, m.remaining,
-        m.workOrderId ? `WO-${m.workOrderId}` : "", m.actorId ? `회원 #${m.actorId}` : "", m.rawNote,
+        m.workOrderId ? `WO-${m.workOrderId}` : "", m.actorId ? m.actor : "", m.rawNote,
       ]);
       const stamp = formatDateTime(new Date().toISOString()).replace(/[-: ]/g, "").slice(0, 12);   // 202612031405
       // period: 기간 ("2026-12-01~2026-12-07"), 파일 이름에 넣는다

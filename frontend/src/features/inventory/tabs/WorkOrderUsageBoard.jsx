@@ -43,6 +43,8 @@ const STATUS_TABS = [
 const TECH_TABS = [...STATUS_TABS, { value: "TODAY", label: "오늘 사용" }];
 // 관리자는 접수(아직 배정 전) 도 본다. 반려·취소는 [전체] 에서만
 const ADMIN_TABS = [...STATUS_TABS.slice(0, 3), { value: "REPORTED", label: "접수" }, STATUS_TABS[3]];
+// 완료된 작업은 반납을 받지 않는다 (2026-12-11, 화면에서만 막음. 서버 반납 API 는 작업 상태를 보지 않는다)
+const canReturnInStatus = (status) => status !== "COMPLETED";
 const STATUS_ORDER = { IN_PROGRESS: 0, ASSIGNED: 1, REPORTED: 2, COMPLETED: 3, REJECTED: 4, CANCELLED: 5 };
 
 /**
@@ -57,7 +59,7 @@ function mergeWorkOrders(myOrders, groups) {
     return {
       workOrderId: w.id, title: w.title, status: w.status, assignedTo: w.assignedTo, hasUsage: !!g,
       usages: g?.usages || [], partCount: g?.partCount || 0, used: g?.used || 0, returned: g?.returned || 0,
-      lastAt: g?.lastAt || null, memberIds: g?.memberIds || [], canReturnAny: g?.canReturnAny || false,
+      lastAt: g?.lastAt || null, memberIds: g?.memberIds || [], canReturnAny: canReturnInStatus(w.status) && (g?.canReturnAny || false),
     };
   }).sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || b.workOrderId - a.workOrderId);
 }
@@ -376,7 +378,7 @@ function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, on
     { key: "net", label: "실사용", render: (u) => <b>{u.quantity - u.returned}개</b> },
     ...(admin ? [{ key: "member", label: "등록 기사", render: (u) => (u.usedById != null ? nameOf(u.usedById) : "—") }] : []),
     { key: "occurredAt", label: "등록 시각", render: (u) => formatTime(u.occurredAt) },
-    ...(admin ? [] : [{ key: "actions", label: "", className: "text-right", render: (u) => canReturn(u)
+    ...(admin ? [] : [{ key: "actions", label: "", className: "text-right", render: (u) => canReturnInStatus(status) && canReturn(u)
       ? <Button variant="secondary" size="sm" onClick={() => onReturn(u)}>반납</Button> : null }]),
   ];
 
@@ -406,6 +408,7 @@ function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, on
         : <Table columns={columns} rows={items} rowKey={(u) => u.usageId} empty="이 작업지시에서 쓴 부품이 없습니다." />}
       <p className="mt-4 border-t border-fixops-border pt-4 text-[12px] text-fixops-muted">
         {admin ? "반납은 그 사용을 기록한 기사가 합니다."
+          : !canReturnInStatus(status) ? "완료된 작업은 반납할 수 없습니다."
           : "쓰지 않은 부품은 [반납] 으로 재고에 되돌립니다. 반납은 그 사용을 기록한 사람만 할 수 있습니다."}
       </p>
     </Card>
