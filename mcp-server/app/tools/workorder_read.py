@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from app.clients.workorder_read_client import ReadError, WorkOrderReadClient, validate_origin
 from app.core.config import get_settings
+from app.core.workorder_resource_labels import enrich_resource_labels
 from app.core.delegation import parse_delegation
 from app.schemas.workorder_read import (
     AdminWorkOrderFilters, HistoryLimit, Id, ReportFilters, WorkOrderFilters,
@@ -29,6 +30,8 @@ async def _execute(name, ctx, *args, resource_type, detail=False, history=False)
         async with create_read_http_client(settings.workorder_service_url) as http:
             client = WorkOrderReadClient(http, context)
             data = await getattr(client, name)(*args)
+        if not history:
+            await enrich_resource_labels(data, context, settings)
         meta = {
             "sourceService": "workorder",
             "visibility": "complex" if context.complex_id is not None else "organization",
@@ -65,7 +68,7 @@ def register(mcp: Any) -> None:
 
     @mcp.tool()
     async def get_report(reportId: Id, *, ctx: Context) -> dict[str, Any]:
-        """관리자·기술자의 권한이 있는 신고 상세 조회. 개인정보·예약·첨부파일은 반환하지 않음."""
+        """관리자·기술자의 권한이 있는 신고 상세 조회. 권한이 허용한 관련 회원 표시 이름을 반환하며 기타 개인정보·예약·첨부파일은 제외."""
         return await _execute("get_report", ctx, reportId, resource_type="report", detail=True)
 
     @mcp.tool()

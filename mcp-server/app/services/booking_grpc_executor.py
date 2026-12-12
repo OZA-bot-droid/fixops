@@ -18,6 +18,7 @@ from app.clients.schedule_grpc_client import build_metadata
 from app.core.booking_grpc_adapter import BookingResponseError
 
 from app.core.config import get_settings
+from app.core.workorder_resource_labels import enrich_resource_labels
 
 from app.core.delegation import (
     DelegatedContext,
@@ -259,6 +260,8 @@ async def _execute_rpc(
                     service_key=settings.workorder_grpc_service_key,
                 )
 
+        if not command:
+            await enrich_resource_labels(data, context, settings)
         return success_result(
             operation,
             request,

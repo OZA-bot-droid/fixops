@@ -97,7 +97,7 @@ class ScheduleResponse(_message.Message):
     def __init__(self, schedule: _Optional[_Union[ScheduleItem, _Mapping]] = ..., checked_at: _Optional[str] = ...) -> None: ...
 
 class ScheduleItem(_message.Message):
-    __slots__ = ("schedule_id", "work_order_id", "work_order_title", "organization_id", "complex_id", "location_id", "asset_id", "work_order_status", "start_at", "end_at", "status", "confirmed_at", "cancelled_at", "completed_at", "created_at", "updated_at", "can_cancel", "overdue", "delay_risk", "request_reason", "cancellation_reason")
+    __slots__ = ("schedule_id", "work_order_id", "work_order_title", "organization_id", "complex_id", "location_id", "asset_id", "work_order_status", "start_at", "end_at", "status", "confirmed_at", "cancelled_at", "completed_at", "created_at", "updated_at", "can_cancel", "overdue", "delay_risk", "request_reason", "cancellation_reason", "technician_name", "requested_by_name")
     SCHEDULE_ID_FIELD_NUMBER: _ClassVar[int]
     WORK_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
     WORK_ORDER_TITLE_FIELD_NUMBER: _ClassVar[int]
@@ -119,6 +119,8 @@ class ScheduleItem(_message.Message):
     DELAY_RISK_FIELD_NUMBER: _ClassVar[int]
     REQUEST_REASON_FIELD_NUMBER: _ClassVar[int]
     CANCELLATION_REASON_FIELD_NUMBER: _ClassVar[int]
+    TECHNICIAN_NAME_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_BY_NAME_FIELD_NUMBER: _ClassVar[int]
     schedule_id: int
     work_order_id: int
     work_order_title: str
@@ -140,7 +142,9 @@ class ScheduleItem(_message.Message):
     delay_risk: bool
     request_reason: str
     cancellation_reason: str
-    def __init__(self, schedule_id: _Optional[int] = ..., work_order_id: _Optional[int] = ..., work_order_title: _Optional[str] = ..., organization_id: _Optional[int] = ..., complex_id: _Optional[int] = ..., location_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., work_order_status: _Optional[str] = ..., start_at: _Optional[str] = ..., end_at: _Optional[str] = ..., status: _Optional[str] = ..., confirmed_at: _Optional[str] = ..., cancelled_at: _Optional[str] = ..., completed_at: _Optional[str] = ..., created_at: _Optional[str] = ..., updated_at: _Optional[str] = ..., can_cancel: _Optional[bool] = ..., overdue: _Optional[bool] = ..., delay_risk: _Optional[bool] = ..., request_reason: _Optional[str] = ..., cancellation_reason: _Optional[str] = ...) -> None: ...
+    technician_name: str
+    requested_by_name: str
+    def __init__(self, schedule_id: _Optional[int] = ..., work_order_id: _Optional[int] = ..., work_order_title: _Optional[str] = ..., organization_id: _Optional[int] = ..., complex_id: _Optional[int] = ..., location_id: _Optional[int] = ..., asset_id: _Optional[int] = ..., work_order_status: _Optional[str] = ..., start_at: _Optional[str] = ..., end_at: _Optional[str] = ..., status: _Optional[str] = ..., confirmed_at: _Optional[str] = ..., cancelled_at: _Optional[str] = ..., completed_at: _Optional[str] = ..., created_at: _Optional[str] = ..., updated_at: _Optional[str] = ..., can_cancel: _Optional[bool] = ..., overdue: _Optional[bool] = ..., delay_risk: _Optional[bool] = ..., request_reason: _Optional[str] = ..., cancellation_reason: _Optional[str] = ..., technician_name: _Optional[str] = ..., requested_by_name: _Optional[str] = ...) -> None: ...
 
 class WorkOrderSchedulesRequest(_message.Message):
     __slots__ = ("work_order_id", "limit")
@@ -171,7 +175,7 @@ class ReportBookingContextRequest(_message.Message):
     def __init__(self, report_id: _Optional[int] = ...) -> None: ...
 
 class ReportBookingContextResponse(_message.Message):
-    __slots__ = ("report_id", "report_status", "work_order_id", "work_order_title", "work_order_status", "estimated_duration_minutes", "booking_owner_role", "has_active_schedule", "active_schedule_id", "can_request_booking", "unavailable_reason", "booking_state", "display_schedule_id", "display_schedule_status", "display_schedule_start_at", "display_schedule_end_at", "schedule_history_count", "checked_at")
+    __slots__ = ("report_id", "report_status", "work_order_id", "work_order_title", "work_order_status", "estimated_duration_minutes", "booking_owner_role", "has_active_schedule", "active_schedule_id", "can_request_booking", "unavailable_reason", "booking_state", "display_schedule_id", "display_schedule_status", "display_schedule_start_at", "display_schedule_end_at", "schedule_history_count", "checked_at", "technician_name")
     REPORT_ID_FIELD_NUMBER: _ClassVar[int]
     REPORT_STATUS_FIELD_NUMBER: _ClassVar[int]
     WORK_ORDER_ID_FIELD_NUMBER: _ClassVar[int]
@@ -190,6 +194,7 @@ class ReportBookingContextResponse(_message.Message):
     DISPLAY_SCHEDULE_END_AT_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_HISTORY_COUNT_FIELD_NUMBER: _ClassVar[int]
     CHECKED_AT_FIELD_NUMBER: _ClassVar[int]
+    TECHNICIAN_NAME_FIELD_NUMBER: _ClassVar[int]
     report_id: int
     report_status: str
     work_order_id: int
@@ -208,7 +213,8 @@ class ReportBookingContextResponse(_message.Message):
     display_schedule_end_at: str
     schedule_history_count: int
     checked_at: str
-    def __init__(self, report_id: _Optional[int] = ..., report_status: _Optional[str] = ..., work_order_id: _Optional[int] = ..., work_order_title: _Optional[str] = ..., work_order_status: _Optional[str] = ..., estimated_duration_minutes: _Optional[int] = ..., booking_owner_role: _Optional[str] = ..., has_active_schedule: _Optional[bool] = ..., active_schedule_id: _Optional[int] = ..., can_request_booking: _Optional[bool] = ..., unavailable_reason: _Optional[str] = ..., booking_state: _Optional[str] = ..., display_schedule_id: _Optional[int] = ..., display_schedule_status: _Optional[str] = ..., display_schedule_start_at: _Optional[str] = ..., display_schedule_end_at: _Optional[str] = ..., schedule_history_count: _Optional[int] = ..., checked_at: _Optional[str] = ...) -> None: ...
+    technician_name: str
+    def __init__(self, report_id: _Optional[int] = ..., report_status: _Optional[str] = ..., work_order_id: _Optional[int] = ..., work_order_title: _Optional[str] = ..., work_order_status: _Optional[str] = ..., estimated_duration_minutes: _Optional[int] = ..., booking_owner_role: _Optional[str] = ..., has_active_schedule: _Optional[bool] = ..., active_schedule_id: _Optional[int] = ..., can_request_booking: _Optional[bool] = ..., unavailable_reason: _Optional[str] = ..., booking_state: _Optional[str] = ..., display_schedule_id: _Optional[int] = ..., display_schedule_status: _Optional[str] = ..., display_schedule_start_at: _Optional[str] = ..., display_schedule_end_at: _Optional[str] = ..., schedule_history_count: _Optional[int] = ..., checked_at: _Optional[str] = ..., technician_name: _Optional[str] = ...) -> None: ...
 
 class ReportBookingHistoryRequest(_message.Message):
     __slots__ = ("report_id", "page", "size")

@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, AfterValidator
 
 MAX_ID = 2**63 - 1
 Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
@@ -33,6 +33,10 @@ class WorkOrderFilters(ReportFilters):
 
 class AdminWorkOrderFilters(WorkOrderFilters):
     assignedTo: Id | None = None
+
+
+DisplayName = Annotated[str | None, Field(max_length=200),
+                        AfterValidator(lambda value: value if value and value.strip() else None)]
 
 
 class ResponseModel(BaseModel):
@@ -75,16 +79,21 @@ def instant(value: str) -> datetime:
 
 
 class ReportRecord(Record):
+    reportedByName: DisplayName = None
+    reviewedByName: DisplayName = None
     workOrderId: Id | None = None
     workOrderTitle: str | None = Field(default=None, max_length=200)
 
 
 class WorkOrderRecord(Record):
+    reportedByName: DisplayName = None
+    assignedToName: DisplayName = None
     assetId: Id | None = None
     priority: Priority
 
 
 class StatusHistory(ResponseModel):
+    changedByName: DisplayName = None
     id: Id
     workOrderId: Id
     fromStatus: Status | None
@@ -99,6 +108,9 @@ class StatusHistory(ResponseModel):
 
 
 class AssignmentHistory(ResponseModel):
+    fromTechnicianName: DisplayName = None
+    toTechnicianName: DisplayName = None
+    changedByName: DisplayName = None
     id: Id
     workOrderId: Id
     fromTechnicianId: Id | None

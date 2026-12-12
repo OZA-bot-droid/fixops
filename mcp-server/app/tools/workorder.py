@@ -6,6 +6,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from mcp.server.mcpserver import Context
 from app.core.config import get_settings
+from app.core.workorder_resource_labels import enrich_resource_labels
 from app.core.delegation import DelegatedContext, parse_delegation
 
 Status = Literal["REPORTED","ASSIGNED","IN_PROGRESS","COMPLETED","REJECTED","CANCELLED"]
@@ -56,6 +57,11 @@ def _row(value, context):
             if not isinstance(v,str) or len(v)>40 or datetime.fromisoformat(v.replace("Z","+00:00")).tzinfo is None: raise ValueError()
         except ValueError:
             raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE") from None
+    for k in ("reportedByName", "assignedToName"):
+        v = value.get(k)
+        if v is not None and (not isinstance(v, str) or len(v) > 200):
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        result[k] = v if v and v.strip() else None
     # Deliberately exclude reporter/assignee IDs, free-text descriptions,
     # related orders and booking details from the initial LLM projection.
     return result
@@ -172,6 +178,7 @@ def register(mcp: Any) -> None:
         try:
             if name == "get_work_order":
                 result = await adapter.get_work_order(DetailArguments(**args), context)
+                await enrich_resource_labels(result, context, get_settings())
                 return _success(name, result, context)
             if name == "search_work_orders":
                 arguments = SearchArguments(**args)
@@ -181,6 +188,7 @@ def register(mcp: Any) -> None:
                 result = await adapter.get_my_work_orders(arguments, context)
             else:
                 return _error("INVALID_INPUT")
+            await enrich_resource_labels(result, context, get_settings())
             return _success(name, result, context, arguments.limit)
         except ValidationError:
             return _error("INVALID_INPUT")

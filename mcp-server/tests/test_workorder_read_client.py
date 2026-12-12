@@ -16,7 +16,7 @@ def record(**changes):
         "id": 27, "organizationId": 1, "complexId": 3, "locationId": 187,
         "title": "펌프 고장", "status": "REPORTED", "createdAt": NOW, "updatedAt": NOW,
         "assetId": 10, "priority": "HIGH", "reportedBy": 4, "assignedTo": 5,
-        "description": "private text", "reportedByName": "private name",
+        "description": "private text", "reportedByName": "신고자", "reviewedByName": "검토자", "assignedToName": "기술자",
         "bookingSummary": {"secret": True}, "workOrderId": 30, **changes,
     }
 
@@ -63,7 +63,14 @@ class RestReadTests(unittest.IsolatedAsyncioTestCase):
                     return response(page(record()))
                 result = await getattr(self.client(handler), name)(filters)
                 self.assertEqual(result["count"], 1)
-                for private in ("reportedBy", "reportedByName", "description", "bookingSummary", "assignedTo"):
+                self.assertEqual(result["items"][0]["reportedByName"], "신고자")
+                if "report" in name:
+                    self.assertEqual(result["items"][0]["reviewedByName"], "검토자")
+                    self.assertNotIn("assignedToName", result["items"][0])
+                else:
+                    self.assertEqual(result["items"][0]["assignedToName"], "기술자")
+                    self.assertNotIn("reviewedByName", result["items"][0])
+                for private in ("reportedBy", "description", "bookingSummary", "assignedTo"):
                     self.assertNotIn(private, result["items"][0])
 
     async def test_details(self):
@@ -75,7 +82,17 @@ class RestReadTests(unittest.IsolatedAsyncioTestCase):
                     return response(record())
                 result = await getattr(self.client(handler), name)(27)
                 self.assertEqual(result["workOrderId"], 30)
+                self.assertEqual(result["reportedByName"], "신고자")
+                self.assertEqual(result["reviewedByName"], "검토자")
                 self.assertNotIn("description", result)
+
+    async def test_name_optional_and_invalid(self):
+        result = await self.client(lambda _: response(record(reportedByName=None, reviewedByName=None))).get_report(27)
+        self.assertIsNone(result["reportedByName"])
+        self.assertIsNone(result["reviewedByName"])
+        for invalid in (123, {"name": "not a string"}, "x" * 201):
+            with self.subTest(invalid=invalid), self.assertRaises(ReadError):
+                await self.client(lambda _: response(record(reportedByName=invalid))).get_report(27)
 
     async def test_pagination(self):
         for number, rows, total in [(1, [record()], 3), (2, [], 3), (0, [record(), record(id=28)], 3)]:
@@ -144,13 +161,13 @@ class RestReadTests(unittest.IsolatedAsyncioTestCase):
     async def test_histories(self):
         for name, suffix, fields in (
             ("get_work_order_status_history", "history", {"fromStatus": None, "toStatus": "REPORTED"}),
-            ("get_work_order_assignment_history", "assignment-history", {"fromTechnicianId": None, "toTechnicianId": 5}),
+            ("get_work_order_assignment_history", "assignment-history", {"fromTechnicianId": None, "toTechnicianId": 5, "fromTechnicianName": None, "toTechnicianName": "기술자"}),
         ):
             calls = []
             def handler(request):
                 calls.append(request.url.path)
                 if request.url.path.endswith(suffix):
-                    return response([{"id": i, "workOrderId": 27, "createdAt": NOW, "changedBy": 7, **fields}
+                    return response([{"id": i, "workOrderId": 27, "createdAt": NOW, "changedBy": 7, "changedByName": "변경자", **fields}
                                      for i in (1, 2)])
                 return response(record())
             result = await getattr(self.client(handler), name)(27, 1)
@@ -158,6 +175,10 @@ class RestReadTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["items"][0]["id"], 2)
             self.assertTrue(result["truncated"])
             self.assertNotIn("changedBy", result["items"][0])
+            self.assertEqual(result["items"][0]["changedByName"], "변경자")
+            if suffix == "assignment-history":
+                self.assertIsNone(result["items"][0]["fromTechnicianName"])
+                self.assertEqual(result["items"][0]["toTechnicianName"], "기술자")
 
     async def test_history_wrong_scope_or_id(self):
         for parent, history_id in ((record(organizationId=2), 27), (record(), 28)):

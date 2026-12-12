@@ -62,6 +62,12 @@ def optional(message, field: str):
     )
 
 
+def optional_name(message, field: str) -> str | None:
+    value = optional(message, field)
+    require(value is None or (isinstance(value, str) and len(value) <= 200))
+    return value if value and value.strip() else None
+
+
 def checked_at(response) -> str:
 
     parse_instant(response.checked_at)
@@ -119,6 +125,8 @@ def schedule_item(item, context: DelegatedContext) -> dict:
         "scheduleId": item.schedule_id,
         "workOrderId": item.work_order_id,
         "workOrderTitle": item.work_order_title,
+        "technicianName": optional_name(item, "technician_name"),
+        "requestedByName": optional_name(item, "requested_by_name"),
         "organizationId": item.organization_id,
         "complexId": complex_id,
         "locationId": item.location_id,
@@ -231,6 +239,7 @@ def report_booking_context(response, request) -> dict:
         "workOrderTitle": optional(response, "work_order_title"),
         "workOrderStatus": optional(response, "work_order_status"),
         "estimatedDurationMinutes": duration,
+        "technicianName": optional_name(response, "technician_name"),
         "bookingOwnerRole": optional(response, "booking_owner_role"),
         "hasActiveSchedule": response.has_active_schedule,
         "activeScheduleId": optional(response, "active_schedule_id"),

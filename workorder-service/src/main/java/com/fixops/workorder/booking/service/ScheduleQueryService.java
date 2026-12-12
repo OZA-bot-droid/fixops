@@ -22,6 +22,8 @@ import com.fixops.workorder.workorder.repository.WorkOrderRepository;
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
 
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient.MemberNameContext;
+import com.fixops.workorder.common.security.client.ScopedMemberNames;
+import com.fixops.workorder.common.security.client.ScopedMemberNames.Scope;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -99,7 +101,7 @@ public class ScheduleQueryService {
                 ScheduleSpecifications.search(dto, null, dto.getTechnicianId(), null), pageable);
 
         // 3. 조회 응답 DTO 변환
-        return mapPage(schedules, userId);
+        return mapPage(schedules, userId, bearer);
     }
 
 
@@ -125,7 +127,7 @@ public class ScheduleQueryService {
                 ScheduleSpecifications.search(dto, null, userId, null), pageable);
 
 
-        return mapPage(schedules, userId);
+        return mapPage(schedules, userId, bearer);
     }
 
 
@@ -158,7 +160,7 @@ public class ScheduleQueryService {
 
         Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(specification, pageable);
 
-        return mapPage(schedules, userId);
+        return mapPage(schedules, userId, bearer);
     }
 
 
@@ -312,10 +314,16 @@ public class ScheduleQueryService {
         // 7. 이전 미완료 예약 일괄 조회
         Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(schedules, now);
 
-        // 8. 기존 DTO 변환 로직 유지
+        // 8. 예약 당시 담당자와 요청자의 이름을 기존 권한으로 조회
+        ScopedMemberNames names = new ScopedMemberNames();
+        Scope scope = bookingScope(workOrder);
+        for (MaintenanceSchedule schedule : schedules) {
+            names.add(scope, schedule.getTechnicianId(), schedule.getRequestedBy());
+        }
+        names.resolve(memberAuthorizationClient, bearer, MemberNameContext.BOOKING);
         return schedules.stream().map(
                 schedule -> toReadDTO(schedule, workOrder, getCurrentProposal(schedule, proposals), userId, now,
-                                      overdueEndTimes)).toList();
+                        overdueEndTimes, scheduleNames(names, scope, schedule))).toList();
     }
 
 
@@ -754,7 +762,7 @@ public class ScheduleQueryService {
     }
 
     // 예약 페이지의 DTO 일괄 변환
-    private Page<ScheduleReadDTO> mapPage(Page<MaintenanceSchedule> schedules, Long userId) {
+    private Page<ScheduleReadDTO> mapPage(Page<MaintenanceSchedule> schedules, Long userId, String bearer) {
 
         List<MaintenanceSchedule> content = schedules.getContent();
 
@@ -770,6 +778,16 @@ public class ScheduleQueryService {
         // 기술자별 이전 미완료 예약 일괄 조회
         Map<Long, Instant> overdueEndTimes = loadOverdueEndTimes(content, now);
 
+        ScopedMemberNames names = new ScopedMemberNames();
+        for (MaintenanceSchedule schedule : content) {
+            WorkOrder workOrder = workOrders.get(schedule.getWorkOrderId());
+            if (workOrder == null) {
+                throw new IllegalStateException("예약에 연결된 WorkOrder가 존재하지 않습니다.");
+            }
+            names.add(bookingScope(workOrder), schedule.getTechnicianId(), schedule.getRequestedBy());
+        }
+        names.resolve(memberAuthorizationClient, bearer, MemberNameContext.BOOKING);
+
         return schedules.map(schedule -> {
 
             WorkOrder workOrder = workOrders.get(schedule.getWorkOrderId());
@@ -780,7 +798,8 @@ public class ScheduleQueryService {
 
             ScheduleProposal proposal = getCurrentProposal(schedule, proposals);
 
-            return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes);
+            return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes,
+                    scheduleNames(names, bookingScope(workOrder), schedule));
         });
     }
 
@@ -894,11 +913,17 @@ public class ScheduleQueryService {
     // =====================================
 
 
-    // 기존 예약 목록 및 예약 이력 조회 방식 유지
-    private ScheduleReadDTO toReadDTO(MaintenanceSchedule schedule, WorkOrder workOrder, ScheduleProposal proposal,
-                                      Long userId, Instant now, Map<Long, Instant> overdueEndTimes) {
+    private Scope bookingScope(WorkOrder order) {
+        return new Scope(order.getOrganizationId(), order.getComplexId(), order.getLocationId());
+    }
 
-        return toReadDTO(schedule, workOrder, proposal, userId, now, overdueEndTimes, Map.of());
+    private Map<Long, String> scheduleNames(ScopedMemberNames names, Scope scope, MaintenanceSchedule schedule) {
+        Map<Long, String> result = new HashMap<>();
+        for (Long id : Arrays.asList(schedule.getTechnicianId(), schedule.getRequestedBy())) {
+            String name = names.get(scope, id);
+            if (name != null) result.put(id, name);
+        }
+        return result;
     }
 
     private ScheduleReadDTO toReadDTO(MaintenanceSchedule schedule, WorkOrder workOrder, ScheduleProposal proposal,

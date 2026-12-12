@@ -275,6 +275,7 @@ class ScheduleGrpcServiceTest {
         assertFalse(response.hasWorkOrderId());
 
         assertFalse(response.hasWorkOrderTitle());
+        assertFalse(response.hasTechnicianName());
 
         assertFalse(response.hasWorkOrderStatus());
 
@@ -376,6 +377,8 @@ class ScheduleGrpcServiceTest {
         when(dto.workOrderId()).thenReturn(26L);
 
         when(dto.workOrderTitle()).thenReturn("욕실 누수 수리");
+        when(dto.technicianName()).thenReturn("담당 기술자");
+        when(dto.requestedByName()).thenReturn("예약 요청자");
 
         when(dto.organizationId()).thenReturn(12L);
 
@@ -426,6 +429,24 @@ class ScheduleGrpcServiceTest {
         return dto;
     }
 
+    @Test
+    void reportBookingContextIncludesAuthorizedTechnicianName() {
+        var dto = mock(ReportBookingContextDTO.class);
+        when(dto.reportId()).thenReturn(15L);
+        when(dto.reportStatus()).thenReturn(ReportStatus.ASSIGNED);
+        when(dto.workOrderId()).thenReturn(26L);
+        when(dto.workOrderTitle()).thenReturn("욕실 누수 수리");
+        when(dto.workOrderStatus()).thenReturn(WorkOrderStatus.ASSIGNED);
+        when(dto.technicianName()).thenReturn("담당 기술자");
+        when(dto.bookingState()).thenReturn(ReportBookingState.WAITING_ASSIGNMENT);
+        when(scheduleQueryService.getReportBookingContextForScope(15L, "Bearer test-token", 12L, 34L))
+                .thenReturn(dto);
+        var response = stub(KEY).getReportBookingContext(
+                ReportBookingContextRequest.newBuilder().setReportId(15L).build());
+        assertTrue(response.hasTechnicianName());
+        assertEquals("담당 기술자", response.getTechnicianName());
+    }
+
     // 관리자 방문 예약 목록 정상 조회
     @Test
     void listsSchedulesForAdmin() {
@@ -457,6 +478,8 @@ class ScheduleGrpcServiceTest {
         assertEquals(32L, schedule.getScheduleId());
         assertEquals(26L, schedule.getWorkOrderId());
         assertEquals("욕실 누수 수리", schedule.getWorkOrderTitle());
+        assertEquals("담당 기술자", schedule.getTechnicianName());
+        assertEquals("예약 요청자", schedule.getRequestedByName());
 
         assertEquals(12L, schedule.getOrganizationId());
         assertEquals(34L, schedule.getComplexId());
@@ -721,6 +744,8 @@ class ScheduleGrpcServiceTest {
         assertEquals(32L, schedule.getScheduleId());
         assertEquals(26L, schedule.getWorkOrderId());
         assertEquals("욕실 누수 수리", schedule.getWorkOrderTitle());
+        assertEquals("담당 기술자", schedule.getTechnicianName());
+        assertEquals("예약 요청자", schedule.getRequestedByName());
 
         // 조직 및 단지 정보
         assertEquals(12L, schedule.getOrganizationId());

@@ -59,6 +59,8 @@ def schedule_item(
         "schedule_id": SCHEDULE_ID,
         "work_order_id": WORK_ORDER_ID,
         "work_order_title": "욕실 누수 수리",
+        "technician_name": "담당 기술자",
+        "requested_by_name": "예약 요청자",
         "organization_id": 12,
         "complex_id": 34,
         "location_id": 55,
@@ -199,6 +201,8 @@ async def test_list_schedules(operation):
 
     assert item["scheduleId"] == SCHEDULE_ID
     assert item["workOrderId"] == WORK_ORDER_ID
+    assert item["technicianName"] == "담당 기술자"
+    assert item["requestedByName"] == "예약 요청자"
     assert item["organizationId"] == 12
     assert item["complexId"] == 34
     assert item["status"] == "CONFIRMED"
@@ -299,6 +303,8 @@ async def test_get_schedule():
 
     assert item["scheduleId"] == SCHEDULE_ID
     assert item["workOrderId"] == WORK_ORDER_ID
+    assert item["technicianName"] == "담당 기술자"
+    assert item["requestedByName"] == "예약 요청자"
     assert item["workOrderTitle"] == "욕실 누수 수리"
 
     assert item["organizationId"] == 12
@@ -450,6 +456,7 @@ async def test_get_report_booking_context():
         work_order_id=WORK_ORDER_ID,
         work_order_title="욕실 누수 수리",
         work_order_status="ASSIGNED",
+        technician_name="담당 기술자",
         estimated_duration_minutes=60,
         booking_owner_role="USER",
         has_active_schedule=False,
@@ -484,6 +491,7 @@ async def test_get_report_booking_context():
     assert result["estimatedDurationMinutes"] == 60
 
     assert result["bookingOwnerRole"] == "USER"
+    assert result["technicianName"] == "담당 기술자"
 
     assert result["canRequestBooking"] is True
 
@@ -728,6 +736,8 @@ async def test_create_schedule():
 
     assert item["scheduleId"] == SCHEDULE_ID
     assert item["workOrderId"] == WORK_ORDER_ID
+    assert item["technicianName"] == "담당 기술자"
+    assert item["requestedByName"] == "예약 요청자"
     assert item["status"] == "CONFIRMED"
 
     assert result["processedAt"] == CHECKED_AT
@@ -1210,3 +1220,13 @@ def test_rpc_registry_separation():
         set(QUERY_RPCS)
         & set(COMMAND_RPCS)
     )
+
+def test_schedule_member_names_optional():
+    item = schedule_item()
+    item.ClearField("technician_name")
+    item.ClearField("requested_by_name")
+    request = build_query_request("get_schedule", schedule_id=SCHEDULE_ID)
+    result = adapt_booking_response("get_schedule", pb.ScheduleResponse(
+        schedule=item, checked_at=CHECKED_AT), request, CONTEXT)
+    assert result["schedule"]["technicianName"] is None
+    assert result["schedule"]["requestedByName"] is None

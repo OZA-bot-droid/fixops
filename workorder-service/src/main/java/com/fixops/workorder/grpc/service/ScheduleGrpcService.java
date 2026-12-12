@@ -458,6 +458,10 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
         }
 
 
+        if (dto.technicianName() != null && !dto.technicianName().isBlank()) {
+            builder.setTechnicianName(dto.technicianName());
+        }
+
         // 3. 예상 방문 소요시간
         if (dto.estimatedDurationMinutes() != null) {
 
@@ -878,6 +882,13 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
         if (dto.cancellationReason() != null) {
 
             builder.setCancellationReason(dto.cancellationReason());
+        }
+
+        if (dto.technicianName() != null && !dto.technicianName().isBlank()) {
+            builder.setTechnicianName(dto.technicianName());
+        }
+        if (dto.requestedByName() != null && !dto.requestedByName().isBlank()) {
+            builder.setRequestedByName(dto.requestedByName());
         }
 
         // 9. 최종 응답 생성
