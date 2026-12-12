@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
+from langchain_core.messages import AIMessage
 import pytest
 
 from app.conversations import incremental_summary as summary
@@ -21,7 +22,10 @@ def context(monkeypatch):
     repository.save_summary.return_value = True
     repository.delete_summary.return_value = True
     llm = Mock()
-    llm.invoke.return_value = SimpleNamespace(content="Pump inspection completed.")
+    llm.invoke.return_value = AIMessage(
+        content="Pump inspection completed.",
+        response_metadata={"finish_reason": "stop"},
+    )
     monkeypatch.setattr(summary, "connect_database", lambda: nullcontext(connection))
     monkeypatch.setattr(summary, "repo", repository)
     monkeypatch.setattr(summary, "get_llm", lambda: llm)
@@ -62,6 +66,10 @@ def test_creates_summary_and_returns_checkpoint(context):
     assert saved["summarized_until_seq"] == 2
     assert saved["conversation_id"] == context.scope["conversation_id"]
     assert count_history_tokens(turns, model_name="gpt-4o") <= 1000
+    payload = json.loads(
+        context.llm.invoke.call_args.args[0][-1].content
+    )
+    assert payload["previous_summary"] == ""
 
 
 def test_reuses_summary_without_llm_when_no_new_messages(context):
@@ -146,6 +154,67 @@ def test_all_revoked_batches_do_not_create_summary(context):
 def test_over_budget_generated_summary_is_not_saved(context):
     context.cursor.fetchall.return_value = pair()
     context.scope["token_budget"] = 100
-    context.llm.invoke.return_value = SimpleNamespace(content="pump " * 300)
+    context.llm.invoke.return_value = AIMessage(
+        content="pump " * 300,
+        response_metadata={"finish_reason": "stop"},
+    )
     assert summary.load_or_refresh_summary(**context.scope) == ([], [], 0)
     context.repo.save_summary.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "finish_reason",
+    ["length", "content_filter"],
+)
+def test_incomplete_summary_is_not_saved(
+    context,
+    finish_reason,
+):
+    """비정상 종료된 최초 요약을 저장하지 않는지 검증한다."""
+    context.cursor.fetchall.return_value = pair()
+
+    context.llm.invoke.return_value = AIMessage(
+        content="Incomplete pump inspection summary.",
+        response_metadata={
+            "finish_reason": finish_reason,
+        },
+    )
+
+    assert summary.load_or_refresh_summary(
+        **context.scope
+    ) == ([], [], 0)
+
+    context.llm.invoke.assert_called_once()
+    context.repo.save_summary.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "finish_reason",
+    ["length", "content_filter"],
+)
+def test_incomplete_summary_preserves_checkpoint(
+    context,
+    finish_reason,
+):
+    """증분 요약 실패 시 기존 요약과 Checkpoint를 유지하는지 검증한다."""
+    context.repo.get_summary.return_value = state()
+    context.cursor.fetchall.return_value = pair(3)
+
+    context.llm.invoke.return_value = AIMessage(
+        content="Incomplete updated summary.",
+        response_metadata={
+            "finish_reason": finish_reason,
+        },
+    )
+
+    turns, sources, checkpoint = (
+        summary.load_or_refresh_summary(**context.scope)
+    )
+
+    assert turns[-1].content == state()["summary"]
+    assert sources == []
+    assert checkpoint == 2
+
+    context.llm.invoke.assert_called_once()
+    context.repo.save_summary.assert_not_called()
+    context.repo.delete_summary.assert_not_called()

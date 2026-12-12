@@ -248,7 +248,10 @@ def load_or_refresh_summary(
 
         # 기존 요약과 새로운 메시지를 LLM에 전달할 Payload로 구성
         payload = dict(
-            previous_summary=minimize_text(state["summary"]),
+            previous_summary=(
+                minimize_text(state["summary"])
+                if state else ""
+            ),
             messages=[
                 dict(
                     role=m["role"],
@@ -284,6 +287,12 @@ def load_or_refresh_summary(
                 ],
                 max_tokens=output_budget,
             )
+
+            # LLM 응답의 종료 사유 검증
+            finish_reason = response.response_metadata.get("finish_reason")
+
+            if finish_reason in ("length", "content_filter"):
+                raise ValueError("Incomplete summary response")
 
             # LLM 응답의 유효성 검증
             if (
