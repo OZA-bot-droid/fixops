@@ -1,3 +1,0 @@
-# E-stage 4 statistics audit UI
-
-Baseline 905583a 11/11 CI. Owner-only dashboard panel mounts only with current exact statistics grant, is keyed by account/scope, lazy fetch, abort on close/unmount or cursor change, fail closed on invalid response and clears old rows before requests. Cursor IDs remain strings. Backend pre/post live authorization regression covers forged org/complex, revoked permission after query, changed membership. PostgreSQL fixture checks actual audit SQL with cross-org/complex and factory null scope plus cursor. No Member V28/V31 changes, no automatic retention deletion, Phase 7 held. Full distributed revocation, browser E2E, all history writers and other service bypass validation remain pending.

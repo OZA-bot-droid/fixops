@@ -1,8 +1,0 @@
-# Phase 6.7.5e-1 — Live admin permission policy
-Base: bd8bb1738605bf808b91b628c9f939f1f9d8b140 (6.7.5d CI success).
-
-`AdminPermissionPolicy.require(db, org, actor, complex, codes...)` requires every code. It validates an active organization, verified personal non-platform account, active ADMIN membership, permission catalog and exact resource scope. OWNER is exempt from individual grant rows, not from scope or catalog checks. DELEGATED requires effective permission rows; pending invitations never grant access. Building COMPLEX permissions require live verified complex management and active ADMIN scope. Building ORG permissions and supported FACTORY permissions require null complex ID; null is not a wildcard. Mixed organization/complex permissions require separate calls. No caching or new JWT claims. DB failures propagate without granting permission.
-
-Use only server-resolved target scope, not an unverified client-selected complex. Mutations must hold organization then complex locks through the transaction; permission writes/revocation must follow the same order. Use `requireOwner` for privileged owner-only operations. No changes to active endpoints in this foundation step. V28 and V31 activation gates stay intact. No migration added.
-
-Next: e-2 roster and profiles; e-3 household issue/reset; e-4 membership/technician; e-5 complex/audit; e-6 integration. For multi-operation APIs require all applicable rights. SQL assertions mirror the Java query and cover live owner/scope denials on PostgreSQL; mocked JUnit tests cover Java fail-closed behavior. Actual delegated positive integration remains blocked until final activation gate is deliberately removed after all services are secured.

@@ -1,6 +1,0 @@
-# Phase 6.7.5e-6
-Base 451e2fb. V28/V31 activation gates remain unchanged.
-Legacy /internal/authorization/check is owner-only for ADMIN until callers move to operation-aware authorization in f/g. Assignment-target inherits this gate; WORKORDER_ASSIGN must be enforced with the new client contract. Non-admin personal and household scope remain unchanged. Platform admin is not eligible for the personal membership check.
-Report notification fan-out checks OWNER or exact REPORT_READ grant; V32 applies the same rule at visible inbox read time (including mark-read). Existing V26 household projection is preserved. Unknown future admin event types are owner-only. No grant cache. Notification permission changes do not erase historical stored rows. Session/event propagation and concurrency are still l/m work.
-Existing member schema CI runs all migrations, including V32. Unit tests verify query argument contract, not real delegated activation. Full positive and negative delegated E2E remains blocked by V28/V31; do not remove guards yet.
-Remaining f/g: resource ownership and action checks for every downstream endpoint, organization-wide inventory, assignment-target, AI/MCP/gRPC. No assertion of exhaustive Member audit. Review wait/notification endpoint and every remaining role-only caller before activation.

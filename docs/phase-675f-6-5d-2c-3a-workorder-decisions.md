@@ -1,3 +1,0 @@
-# Phase 6.7.5f-6-5d-2c-3a — live WorkOrder dependency decisions
-
-Baseline 095948e CI 48183451006 success. Resolve private markers through separate Member admin-list and WorkOrder resource checks. Request-local immutable decision contains admin-list flag and exact allowed IDs; no persisted grant cache. A denied batch grants no IDs, with no singleton retry; other successful batches remain independent. Non-403 errors abort resolution. Malformed markers and unsupported roles grant nothing. Strict recheck requires all dependencies. Existing history remains blocked until 2c-3b wires request-scoped decisions, followed by 2c-3c summary and 2c-4 replay/SSE. Existing CI-listed test module extended. Local tests not run. No Tool activation, migration or Phase 7 changes.

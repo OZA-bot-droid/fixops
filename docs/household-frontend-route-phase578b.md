@@ -1,2 +1,0 @@
- # Phase 5.7.8b
-Household UI contract requires accountType HOUSEHOLD, positive occupancyVersion, mustChangePassword false, platformAdmin false, exactly one BUILDING USER membership and authoritative householdScope {organizationId,complexId,locationId}. Backend must emit this before login release. Route allowlist member/workorder/booking; AI remains staff-only until household UI is integrated. RoleGuard now enforces existing roles for all accounts. OrganizationProvider pinning and household dashboard follow in next phase. Backend gates unchanged. No new migration.

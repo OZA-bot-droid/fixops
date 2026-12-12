@@ -1,3 +1,0 @@
-# Phase 6.7.5f-6-5d-2d-3c
-
-Baseline 862535d CI success. Enable three read-only MCP client names and request-scoped WorkOrder tools in START/MESSAGE with shared private sources. Add START pre-persistence and post-persistence live WorkOrder checks; suppress raw staff SSE events and retain route-level buffered delivery. Role-specific prompt and orchestrator defense-in-depth, current facts require current tool data. Existing history/summary/replay gates remain unchanged. Tests cover exact allowlist, role prompts and mocked START persistence/revocation. No local or live integration execution; CI and subsequent full security review pending. Phase 7 excluded.

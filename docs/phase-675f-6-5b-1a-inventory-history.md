@@ -1,5 +1,0 @@
-# Phase 6.7.5f-6-5b-1a — Inventory read recheck and private dependency
-
-AI service key is accepted by the existing inventory-operation/check endpoint ONLY for PART_READ; the same live Inventory policy is used. The AI client validates exact identity, role, organization, complex and operation. Tool checks before and after invocation. Private inventory_read source markers are persisted for new tool-dependent answers; current response and SSE recheck the permission. Marker is stripped from public sources.
-
-Conservative interim policy: marked saved responses, older history and summaries are hidden even for currently authorized staff until a separate live-history capability is propagated to all persistence paths. SSE replay may deny rather than display a masked result. Legacy unmarked MCP-derived answers cannot be identified by source metadata: legacy remediation and tests are mandatory before delegated administrator activation. Do not claim full historical coverage. Next 6-5b-1b must implement authorized history reuse, explicit legacy policy, Member DB and HTTP contract tests, and replay/summary/SSE regression. Phase 7 held.

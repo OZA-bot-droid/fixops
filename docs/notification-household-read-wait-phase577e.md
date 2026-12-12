@@ -1,2 +1,0 @@
- # Phase 5.7.7e
-Household read mutations use verified scope and member row lock with revalidation; legacy PERSONAL paths remain unchanged. Separate Redis household channel carries memberId:occupancyVersion; registry keys separate old/new occupancy while per-member cap remains global. Wait checks Redis and authoritative DB at entry and completion for households. Signals emitted after commit only. Existing login and publisher gates remain closed. Actual DB/broker integration deferred; distributed revocation after final check remains possible.

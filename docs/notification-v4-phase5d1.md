@@ -1,2 +1,0 @@
-# Phase 5-D-1
-Typed V4 decoder and version-aware consumer rejection path only. All candidate types remain unadmitted; valid V4 goes to confirmed DLQ transfer with UNSUPPORTED_V4_EVENT, never legacy ingress. Invalid V4 is rejected with INVALID_EVENT. No active binding, database migration, recipient handler, producer or feature flag change. Next: additive inbox schema and event-specific authorization, then admission. Broker integration remains pending.

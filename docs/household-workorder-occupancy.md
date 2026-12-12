@@ -1,5 +1,0 @@
-# Phase 5.5 — WorkOrder occupancy scope
-Member internal authorization currently returns PERSONAL and omits occupancyVersion; HOUSEHOLD login and authorization remain disabled.
-WorkOrder V19 stores reporter_occupancy_version, nullable for personal accounts. Scope is server-derived; never supplied by client. Own report lists/details/updates/cancel and booking context/history use the same version. Booking USER list, create, availability, read, negotiation and cancel use the linked report version. Staff facility history is unchanged.
-Booking idempotency existing keys are scoped to actor and operation and validate workOrderId and requestHash; authenticated owner checks precede replay. A new occupant cannot replay an old work order through these checks; reuse of the same key on a different work order conflicts. Separate per-occupancy idempotency key storage is deferred.
-Before enabling household login: verify all REST/gRPC/MCP paths, reset races, existing personal compatibility and real database migrations; AI conversation and notifications need isolation. No prior records deleted.

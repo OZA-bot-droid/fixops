@@ -1,3 +1,0 @@
-# Phase 5.7.9b: household authentication response
-
-Internal issueScoped validates the live session, then requires exactly one matching BUILDING USER membership. Household JWT contains account_type and occupancy_version without email; signed memberships remain authoritative only with downstream checks. The member response includes occupancyVersion and householdScope {organizationId, complexId, locationId}, plus existing accountType, loginId, mustChangePassword and memberships. PERSONAL response is unchanged. Complex name is optional in frontend and not queried here. Public login, refresh and /me remain gated. Session creation and refresh/Redis wiring are separate work; no migration.

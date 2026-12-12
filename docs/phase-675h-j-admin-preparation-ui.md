@@ -1,3 +1,0 @@
-# C-stage partial: administrator preparation UI
-
-Baseline bff383d CI success. Existing invitation APIs reused for owner-only pending invitation management, scope and catalog permission preparation. Staff UI gates list, invitation, role edits and removal; ordinary ADMIN edits blocked. Legacy approval disabled consistent with server. V28/V31 unchanged. Owner transfer and active delegated grants are NOT implemented in this commit; they require an explicit atomic lifecycle contract and activation gate. Remaining Asset/WorkOrder/Booking/roster/household/audit UI audit and browser integration still required before C completion. Phase 7 held.
