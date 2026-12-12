@@ -10,6 +10,7 @@ from openai import (
     APITimeoutError,
     InternalServerError,
 )
+from langchain_core.messages import AIMessage, ToolMessage
 
 from app.agent import orchestrator, service
 from app.core.exceptions import AIProviderUnavailableError
@@ -109,11 +110,15 @@ async def test_failed_tool_returns_503(monkeypatch):
 
     result = {
         "messages": [
-            SimpleNamespace(
-                type="tool",
+            ToolMessage(
                 name="search_facility_manuals",
                 status="error",
-                text="Internal tool error",
+                content="Internal tool error",
+                tool_call_id="call_failed",
+            ),
+            AIMessage(
+                content="업무 정보를 확인하지 못했습니다.",
+                response_metadata={"finish_reason": "stop"},
             ),
         ]
     }
@@ -249,4 +254,128 @@ async def test_run_chat_passes_user_context(monkeypatch):
         "hello",
         user,
         None,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_evidence, expected_names",
+    [
+        ([], set()),
+        (
+            ["DOCUMENT_SEARCH"],
+            {"search_facility_manuals"},
+        ),
+        (
+            ["DOCUMENT_LIST"],
+            {"list_facility_documents"},
+        ),
+        (
+            ["DOCUMENT_SEARCH", "DOCUMENT_LIST"],
+            {
+                "search_facility_manuals",
+                "list_facility_documents",
+            },
+        ),
+    ],
+)
+async def test_document_summary_preserves_required_tools(
+    monkeypatch,
+    extra_evidence,
+    expected_names,
+):
+    """문서 요약 이후에도 필요한 문서 Tool을 유지하는지 검증한다."""
+
+    tool_results = []
+
+    if "DOCUMENT_SEARCH" in extra_evidence:
+        tool_results.append(
+            ToolMessage(
+                name="search_facility_manuals",
+                content="접근 가능한 문서에서 관련 내용을 확인하지 못했습니다.",
+                tool_call_id="call_search",
+            )
+        )
+
+    if "DOCUMENT_LIST" in extra_evidence:
+        tool_results.append(
+            ToolMessage(
+                name="list_facility_documents",
+                content="현재 접근 가능한 등록 PDF 문서가 없습니다.",
+                tool_call_id="call_list",
+            )
+        )
+
+    result = {
+        "messages": [
+            *tool_results,
+            AIMessage(
+                content="문서 조회 결과입니다.",
+                response_metadata={"finish_reason": "stop"},
+            ),
+        ],
+    }
+
+    agent = setup_agent(
+        monkeypatch,
+        result=result,
+    )
+
+    monkeypatch.setattr(
+        orchestrator,
+        "classify_request_scope",
+        AsyncMock(
+            return_value=RequestDecision(
+                route="LOOKUP",
+                required_evidence=[
+                    "DOCUMENT_SUMMARY",
+                    *extra_evidence,
+                ],
+            )
+        ),
+    )
+
+    summary_tool = SimpleNamespace(
+        name="summarize_facility_documents",
+        ainvoke=AsyncMock(
+            return_value='{"documents": [], "truncated": false}',
+        ),
+    )
+
+    search_tool = SimpleNamespace(
+        name="search_facility_manuals",
+    )
+
+    list_tool = SimpleNamespace(
+        name="list_facility_documents",
+    )
+
+    answer = await orchestrator.run_agent(
+        "등록 문서에 대해 알려줘.",
+        make_user(),
+        tools=[
+            summary_tool,
+            search_tool,
+            list_tool,
+        ],
+    )
+
+    registered_tools = (
+        orchestrator.create_agent.call_args.kwargs["tools"]
+    )
+
+    assert {
+        tool.name for tool in registered_tools
+    } == expected_names
+
+    assert answer == "문서 조회 결과입니다."
+
+    summary_tool.ainvoke.assert_awaited_once_with({})
+    agent.ainvoke.assert_awaited_once()
+
+    messages = agent.ainvoke.call_args.args[0]["messages"]
+
+    assert (
+        "\n\n[조회된 문서 발췌 JSON]\n"
+        in messages[-1]["content"]
     )
