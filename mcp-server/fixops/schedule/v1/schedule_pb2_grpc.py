@@ -26,7 +26,10 @@ if _version_not_supported:
 
 
 class ScheduleQueryServiceStub:
-    """예약 가능 시간 조회 RPC
+    """=====================================
+    1. 방문 예약 조회 서비스
+    =====================================
+
     """
 
     def __init__(self, channel):
@@ -40,14 +43,114 @@ class ScheduleQueryServiceStub:
                 request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityRequest.SerializeToString,
                 response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityResponse.FromString,
                 _registered_method=True)
+        self.ListSchedules = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/ListSchedules',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+                _registered_method=True)
+        self.ListMySchedules = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/ListMySchedules',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+                _registered_method=True)
+        self.ListRequestedSchedules = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/ListRequestedSchedules',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+                _registered_method=True)
+        self.GetSchedule = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/GetSchedule',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.GetScheduleRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleResponse.FromString,
+                _registered_method=True)
+        self.GetWorkOrderSchedules = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/GetWorkOrderSchedules',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesResponse.FromString,
+                _registered_method=True)
+        self.GetReportBookingContext = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/GetReportBookingContext',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextResponse.FromString,
+                _registered_method=True)
+        self.GetReportBookingHistory = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/GetReportBookingHistory',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryResponse.FromString,
+                _registered_method=True)
+        self.GetClosedDays = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleQueryService/GetClosedDays',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysResponse.FromString,
+                _registered_method=True)
 
 
 class ScheduleQueryServiceServicer:
-    """예약 가능 시간 조회 RPC
+    """=====================================
+    1. 방문 예약 조회 서비스
+    =====================================
+
     """
 
     def GetAvailableSlots(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """예약 가능 시간 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListSchedules(self, request, context):
+        """관리자 예약 목록 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListMySchedules(self, request, context):
+        """기술자 본인 예약 목록 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListRequestedSchedules(self, request, context):
+        """요청자 본인 예약 목록 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetSchedule(self, request, context):
+        """방문 예약 상세 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetWorkOrderSchedules(self, request, context):
+        """작업지시별 방문 예약 이력 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetReportBookingContext(self, request, context):
+        """입주민 본인 신고의 예약 가능 여부 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetReportBookingHistory(self, request, context):
+        """입주민 본인 신고의 예약 이력 조회
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetClosedDays(self, request, context):
+        """월별 방문 예약 제한 날짜 조회
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -60,6 +163,46 @@ def add_ScheduleQueryServiceServicer_to_server(servicer, server):
                     request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityRequest.FromString,
                     response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityResponse.SerializeToString,
             ),
+            'ListSchedules': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSchedules,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.SerializeToString,
+            ),
+            'ListMySchedules': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListMySchedules,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.SerializeToString,
+            ),
+            'ListRequestedSchedules': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListRequestedSchedules,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.SerializeToString,
+            ),
+            'GetSchedule': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSchedule,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.GetScheduleRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleResponse.SerializeToString,
+            ),
+            'GetWorkOrderSchedules': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetWorkOrderSchedules,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesResponse.SerializeToString,
+            ),
+            'GetReportBookingContext': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetReportBookingContext,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextResponse.SerializeToString,
+            ),
+            'GetReportBookingHistory': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetReportBookingHistory,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryResponse.SerializeToString,
+            ),
+            'GetClosedDays': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetClosedDays,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'fixops.schedule.v1.ScheduleQueryService', rpc_method_handlers)
@@ -69,7 +212,10 @@ def add_ScheduleQueryServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class ScheduleQueryService:
-    """예약 가능 시간 조회 RPC
+    """=====================================
+    1. 방문 예약 조회 서비스
+    =====================================
+
     """
 
     @staticmethod
@@ -89,6 +235,354 @@ class ScheduleQueryService:
             '/fixops.schedule.v1.ScheduleQueryService/GetAvailableSlots',
             fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityRequest.SerializeToString,
             fixops_dot_schedule_dot_v1_dot_schedule__pb2.AvailabilityResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListSchedules(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/ListSchedules',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListMySchedules(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/ListMySchedules',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListRequestedSchedules(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/ListRequestedSchedules',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleSearchRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.SchedulePageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSchedule(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/GetSchedule',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.GetScheduleRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetWorkOrderSchedules(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/GetWorkOrderSchedules',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.WorkOrderSchedulesResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetReportBookingContext(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/GetReportBookingContext',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingContextResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetReportBookingHistory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/GetReportBookingHistory',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ReportBookingHistoryResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetClosedDays(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleQueryService/GetClosedDays',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ClosedDaysResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class ScheduleCommandServiceStub:
+    """=====================================
+    2. 방문 예약 변경 서비스
+    사용자 최종 확인 검증 필수
+    =====================================
+
+    """
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.CreateSchedule = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleCommandService/CreateSchedule',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.CreateScheduleRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.FromString,
+                _registered_method=True)
+        self.CancelSchedule = channel.unary_unary(
+                '/fixops.schedule.v1.ScheduleCommandService/CancelSchedule',
+                request_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.CancelScheduleRequest.SerializeToString,
+                response_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.FromString,
+                _registered_method=True)
+
+
+class ScheduleCommandServiceServicer:
+    """=====================================
+    2. 방문 예약 변경 서비스
+    사용자 최종 확인 검증 필수
+    =====================================
+
+    """
+
+    def CreateSchedule(self, request, context):
+        """방문 예약 등록
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CancelSchedule(self, request, context):
+        """방문 예약 취소
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_ScheduleCommandServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'CreateSchedule': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateSchedule,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.CreateScheduleRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.SerializeToString,
+            ),
+            'CancelSchedule': grpc.unary_unary_rpc_method_handler(
+                    servicer.CancelSchedule,
+                    request_deserializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.CancelScheduleRequest.FromString,
+                    response_serializer=fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'fixops.schedule.v1.ScheduleCommandService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('fixops.schedule.v1.ScheduleCommandService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class ScheduleCommandService:
+    """=====================================
+    2. 방문 예약 변경 서비스
+    사용자 최종 확인 검증 필수
+    =====================================
+
+    """
+
+    @staticmethod
+    def CreateSchedule(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleCommandService/CreateSchedule',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.CreateScheduleRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CancelSchedule(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/fixops.schedule.v1.ScheduleCommandService/CancelSchedule',
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.CancelScheduleRequest.SerializeToString,
+            fixops_dot_schedule_dot_v1_dot_schedule__pb2.ScheduleCommandResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -109,7 +109,6 @@ public class MaintenanceScheduleService {
 
         // 3. gRPC 조직 및 단지 인증 범위 검증
         if (enforceScope) {
-
             if (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
                                                                                                   workOrder.getComplexId())) {
 
@@ -231,9 +230,63 @@ public class MaintenanceScheduleService {
     }
 
 
-    // 예약 취소
-    public BookingIdempotencyService.StoredResponse cancelSchedule(Long scheduleId, ScheduleCancelDTO dto,
-                                                                   String bearer, String requestKey) {
+    // =====================================
+    // 기존 REST 방문 예약 취소
+    // =====================================
+    public BookingIdempotencyService.StoredResponse cancelSchedule(Long scheduleId, ScheduleCancelDTO dto, String bearer, String requestKey) {
+
+        return cancelScheduleInternal(
+                scheduleId,
+                dto,
+                bearer,
+                requestKey,
+                null,
+                null,
+                null,
+                false
+        );
+    }
+
+
+    // =====================================
+    // gRPC 인증 범위 기반 방문 예약 취소
+    // =====================================
+    public BookingIdempotencyService.StoredResponse cancelScheduleForScope(Long scheduleId, ScheduleCancelDTO dto,
+                                                                           String bearer, String requestKey,
+                                                                           Long organizationId, Long complexId,
+                                                                           String confirmationToken) {
+
+        // 1. 인증 범위 검증
+        if (organizationId == null || organizationId <= 0 || (complexId != null && complexId <= 0)) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // 2. 사용자 최종 확인 증표 필수
+        if (confirmationToken == null || confirmationToken.isBlank()) {
+
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
+
+        // 3. 증표 길이 제한
+        if (confirmationToken.length() > 4096) {
+
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        // 4. 공통 취소 서비스 호출
+        return cancelScheduleInternal(scheduleId, dto, bearer, requestKey, organizationId, complexId, confirmationToken,
+                true);
+    }
+
+    // =====================================
+    // 공통 방문 예약 취소
+    // =====================================
+    private BookingIdempotencyService.StoredResponse cancelScheduleInternal(Long scheduleId, ScheduleCancelDTO dto,
+                                                                            String bearer, String requestKey,
+                                                                            Long organizationId, Long complexId,
+                                                                            String confirmationToken,
+                                                                            boolean enforceScope) {
 
         // 1. 기본 입력값 검증
         validateScheduleActionInput(scheduleId, requestKey);
@@ -243,67 +296,81 @@ public class MaintenanceScheduleService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-
+        // 2. 취소 사유 정규화
         String reason = hashGenerator.normalizeReason(dto.getReason());
 
-
-        // 2. WorkOrder 및 MaintenanceSchedule 잠금
+        // 3. WorkOrder 및 MaintenanceSchedule 잠금
         BookingLockService.LockedSchedule locked = bookingLockService.lockSchedule(scheduleId);
-
 
         WorkOrder workOrder = locked.workOrder();
 
         MaintenanceSchedule schedule = locked.schedule();
 
+        // 4. gRPC 조직 및 단지 범위 검증
+        if (enforceScope) {
 
-        // Member 권한 및 예약 취소 권한 검증
+            if (!Objects.equals(organizationId, workOrder.getOrganizationId()) || !Objects.equals(complexId,
+                    workOrder.getComplexId())) {
+
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+        }
+
+        // 5. 기존 Member 권한 및 예약 취소 권한 검증
         Long userId = accessPolicy.requireCancelSchedule(bearer, workOrder, schedule);
 
-        // 4. 요청 Hash 생성
+        // 6. 기존 취소 요청 Hash 생성
         String requestHash = hashGenerator.generateCancelHash(scheduleId, reason);
 
+        // 7. gRPC 사용자 최종 확인 증표 검증
+        if (enforceScope) {
 
-        // 5. 멱등성 요청 확인
+            confirmationVerifier.verify(
+                    confirmationToken,
+                    BookingIdempotencyService.CANCEL_SCHEDULE,
+                    userId,
+                    workOrder.getOrganizationId(),
+                    workOrder.getComplexId(),
+                    scheduleId,
+                    requestKey,
+                    requestHash,
+                    clock.instant()
+            );
+        }
+
+        // 8. 기존 멱등성 요청 확인
         BookingIdempotencyService.ClaimResult claim = idempotencyService.claim(workOrder.getId(),
-                                                                               workOrder.getOrganizationId(), userId,
-                                                                               BookingIdempotencyService.CANCEL_SCHEDULE,
-                                                                               requestKey, requestHash,
-                                                                               clock.instant());
+                workOrder.getOrganizationId(), userId, BookingIdempotencyService.CANCEL_SCHEDULE, requestKey,
+                requestHash, clock.instant());
 
-
-        // 6. 기존 성공 요청 응답 반환
+        // 9. 기존 성공 요청 응답 반환
         if (!claim.newlyCreated()) {
 
             return replayScheduleResponse(claim.idempotency());
         }
 
-
-        // 7. 취소 가능한 예약 상태 검증
+        // 10. 취소 가능한 예약 상태 검증
         if (!schedule.getStatus().isActive()) {
 
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
         }
 
-
-        // 8. 현재 Proposal 잠금
+        // 11. 현재 Proposal 잠금
         ScheduleProposal proposal = schedule.getCurrentProposalId() == null ? null : bookingLockService.lockCurrentProposal(
                 schedule, schedule.getCurrentProposalId());
 
-        // 9. 기준 시각 결정
+        // 12. 기준 시각 결정
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
-
-        // 10. 일정 협의 중인 예약 취소
+        // 13. 기존 일정 협의 상태 처리 유지
         if (schedule.getStatus().isNegotiating()) {
 
-            // 협의 중인 예약에는 반드시 PENDING Proposal 존재
             if (proposal == null || !proposal.getStatus().isPending()) {
 
                 throw new IllegalStateException("협의 중인 예약의 현재 Proposal 상태가 올바르지 않습니다.");
             }
 
-
-            // 이미 만료된 협의는 자동 만료 처리 대상으로 유지
+            // 만료된 협의 상태 검증
             schedule.validateNegotiationDeadline(now);
 
             if (proposal.isExpired(now)) {
@@ -311,25 +378,21 @@ public class MaintenanceScheduleService {
                 throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION);
             }
 
-
-            // 현재 Proposal도 취소
+            // 기존 Proposal 취소 처리
             proposal.cancel(userId, reason, now);
-
         } else {
 
-            // 이전 협의 방식으로 생성된 확정 예약만 검증
+            // 이전 협의 방식으로 생성된 예약의 정합성 유지
             if (proposal != null && proposal.getStatus() != ScheduleProposalStatus.ACCEPTED) {
 
                 throw new IllegalStateException("확정 예약의 현재 Proposal 상태가 올바르지 않습니다.");
             }
         }
 
-
-        // 11. MaintenanceSchedule 취소
+        // 14. MaintenanceSchedule 취소
         schedule.cancel(userId, reason, now);
 
-
-        // 12. 변경사항 및 응답 저장
+        // 15. 변경사항 및 최초 응답 저장
         return saveScheduleActionResponse(claim.idempotency(), schedule, proposal);
     }
 

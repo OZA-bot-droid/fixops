@@ -14,6 +14,9 @@ OPTIONAL_RECIPIENTS = {
     "AI_WORKORDER_READ_KEY": frozenset(("ai", "workorder")),
     "MCP_SERVICE_KEY": frozenset(("ai", "mcp")),
     "WORKORDER_GRPC_SERVICE_KEY": frozenset(("workorder", "mcp")),
+
+    # 방문 예약 사용자 최종 확인 증표 검증 키
+    "WORKORDER_GRPC_CONFIRMATION_KEY": frozenset(("workorder",)),
 }
 SCOPED_RECIPIENTS = {**RECIPIENTS, **OPTIONAL_RECIPIENTS}
 MANAGED = {

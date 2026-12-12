@@ -26,7 +26,7 @@ from app.services.schedule_grpc_executor import execute_grpc_tool
 from app.schemas.tool_result import ToolFailure
 
 from fixops.schedule.v1 import schedule_pb2_grpc
-
+from app.tools.booking_extended import register_extended
 
 MAX_INT64 = 2**63 - 1
 
@@ -243,3 +243,6 @@ def register(mcp: Any) -> None:
             target_date=date,
             headers=ctx.headers,
         )
+
+    # 3-3 확장 예약 조회 Tool 등록
+    register_extended(mcp)
