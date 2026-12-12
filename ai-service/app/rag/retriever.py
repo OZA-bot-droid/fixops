@@ -1,3 +1,6 @@
+import math
+
+from app.rag.hybrid_search import reciprocal_rank_fusion
 from app.observability.spans import operation_span
 from app.db.connection import connect_database
 from app.rag.openai_embedding import get_embedding_model
@@ -19,7 +22,7 @@ def retrieve_member_evidence(
     top_k: int = 3,
     min_score: float,
 ) -> list[SearchResult]:
-    """Search authorized evidence without holding a DB connection during embedding."""
+    """접근 가능한 문서를 Hybrid Search로 검색하고 상위 검색 결과 반환"""
     if role not in ("ADMIN", "TECHNICIAN"):
         raise ValueError("Invalid document search role")
 
@@ -37,22 +40,59 @@ def retrieve_member_evidence(
     ):
         raise ValueError("Invalid complex scope")
 
+    # 최종 반환 개수와 검색 후보 개수를 구분
+    candidate_k = max(top_k, 10)
+
     model = get_embedding_model()
+
     with operation_span("rag.embed"):
         embedding = model.embed_query(query)
 
     with operation_span("rag.search"), connect_database() as connection:
-        results = PgVectorStore(connection).search_for_member(
+        store = PgVectorStore(connection)
+
+        # 1. 의미 기반 Vector Search
+        vector_results = store.search_for_member(
             query_embedding=embedding,
             embedding_model=model.model_name,
             member_id=member_id,
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
-            top_k=top_k,
+            top_k=candidate_k,
         )
 
-    return filter_relevant_results(results, min_score=min_score)
+        # 2. 단어 기반 Keyword Search
+        keyword_results = store.search_keywords_for_member(
+            query=query,
+            embedding_model=model.model_name,
+            embedding_dimension=len(embedding),
+            member_id=member_id,
+            organization_id=organization_id,
+            complex_id=complex_id,
+            role=role,
+            top_k=candidate_k,
+        )
+
+    # 3. Vector Search의 코사인 유사도 검증
+    vector_results = filter_relevant_results(
+        vector_results,
+        min_score=min_score,
+    )
+
+    # 4. Keyword Search의 유효한 관련도 점수 확인
+    keyword_results = [
+        result
+        for result in keyword_results
+        if math.isfinite(result.score) and result.score > 0
+    ]
+
+    # 5. RRF 기반 검색 순위 결합
+    return reciprocal_rank_fusion(
+        vector_results=vector_results,
+        keyword_results=keyword_results,
+        top_k=top_k,
+    )
 
 
 class RagRetriever:

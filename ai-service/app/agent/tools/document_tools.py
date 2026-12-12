@@ -53,7 +53,7 @@ def create_document_tools(
             access_token=access_token,
         )
 
-    # 회원별 Grant를 적용한 벡터 검색
+    # 회원별 Grant를 적용한 Hybrid Search
     @tool("search_facility_manuals")
     async def search_facility_manuals(query: str) -> str:
         """설비 매뉴얼이나 PDF 문서의 내용을 검색한다.
