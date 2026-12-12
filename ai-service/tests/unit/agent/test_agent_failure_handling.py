@@ -10,8 +10,13 @@ from openai import (
     APITimeoutError,
     InternalServerError,
 )
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    ToolMessage,
+    AIMessageChunk,
+)
 
+from app.agent.final_answer import stream_final_answer
 from app.agent import orchestrator, service
 from app.core.exceptions import AIProviderUnavailableError
 from app.schemas.auth import VerifiedUserContext
@@ -379,3 +384,180 @@ async def test_document_summary_preserves_required_tools(
         "\n\n[조회된 문서 발췌 JSON]\n"
         in messages[-1]["content"]
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    ["", "   ", "\n\t"],
+)
+async def test_agent_rejects_empty_answer(
+    monkeypatch,
+    content,
+):
+    """내용이 없는 AI 답변을 정상 응답으로 처리하지 않는다."""
+    setup_agent(
+        monkeypatch,
+        result={
+            "messages": [
+                AIMessage(
+                    content=content,
+                    response_metadata={
+                        "finish_reason": "stop",
+                    },
+                ),
+            ],
+        },
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent(
+            "펌프 점검 방법",
+            make_user(),
+        )
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "AI 최종 답변이 비어 있습니다."
+
+
+@pytest.mark.asyncio
+async def test_agent_preserves_answer_content(
+    monkeypatch,
+):
+    """유효한 AI 답변의 공백과 줄바꿈을 유지한다."""
+    content = "\n## 점검 방법\n\n- 베어링 확인\n"
+
+    setup_agent(
+        monkeypatch,
+        result={
+            "messages": [
+                AIMessage(
+                    content=content,
+                    response_metadata={
+                        "finish_reason": "stop",
+                    },
+                ),
+            ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [],
+        [" "],
+        ["\n", "\t"],
+    ],
+)
+async def test_stream_final_answer_rejects_empty_content(
+    chunks,
+):
+    """Streaming 완료 이후 내용이 없는 답변을 거부한다."""
+
+    async def fake_stream(messages):
+        for content in chunks:
+            yield AIMessageChunk(content=content)
+
+        yield AIMessageChunk(
+            content="",
+            response_metadata={
+                "finish_reason": "stop",
+            },
+        )
+
+    model = SimpleNamespace(astream=fake_stream)
+    on_event = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc:
+        await stream_final_answer(
+            model=model,
+            messages=[
+                AIMessage(content="READY"),
+            ],
+            system_text="업무 조회 결과를 설명하세요.",
+            model_name="gpt-4o",
+            input_budget=24000,
+            on_event=on_event,
+        )
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "AI 최종 답변이 비어 있습니다."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "finish_reason",
+    ["length", "content_filter"],
+)
+async def test_stream_final_answer_rejects_incomplete_response(
+    finish_reason,
+):
+    """일부 답변이 생성됐더라도 비정상 종료되면 반환하지 않는다."""
+
+    async def fake_stream(messages):
+        yield AIMessageChunk(
+            content="급수 펌프의 점검 방법은",
+        )
+
+        yield AIMessageChunk(
+            content="",
+            response_metadata={
+                "finish_reason": finish_reason,
+            },
+        )
+
+    model = SimpleNamespace(astream=fake_stream)
+    on_event = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc:
+        await stream_final_answer(
+            model=model,
+            messages=[
+                AIMessage(content="READY"),
+            ],
+            system_text="업무 조회 결과를 설명하세요.",
+            model_name="gpt-4o",
+            input_budget=24000,
+            on_event=on_event,
+        )
+
+    assert exc.value.status_code == 503
+    on_event.assert_awaited_once_with(
+        "delta",
+        {"text": "급수 펌프의 점검 방법은"},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [],
+        [
+            ToolMessage(
+                name="search_facility_manuals",
+                content="검색 결과",
+                tool_call_id="call_search",
+            ),
+        ],
+    ],
+)
+async def test_agent_rejects_invalid_final_message(
+    monkeypatch,
+    messages,
+):
+    """정상적인 최종 AIMessage가 없는 경우 응답을 거부한다."""
+    setup_agent(
+        monkeypatch,
+        result={"messages": messages},
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent(
+            "펌프 점검 방법",
+            make_user(),
+        )
+
+    assert exc.value.status_code == 503

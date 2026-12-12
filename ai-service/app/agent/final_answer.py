@@ -28,6 +28,15 @@ def validate_answer_completion(message) -> None:
         )
 
 
+def validate_answer_content(answer: str) -> None:
+    """최종 답변에 유효한 문자열 내용이 존재하는지 검증."""
+    if not isinstance(answer, str) or not answer.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="AI 최종 답변이 비어 있습니다.",
+        )
+
+
 async def stream_final_answer(
     *,
     model,
@@ -80,7 +89,8 @@ async def stream_final_answer(
                     parts.append(chunk.text)
                     await on_event("delta", {"text": chunk.text})
 
-    if not parts:
-        raise HTTPException(503, "AI 최종 답변이 비어 있습니다.")
+    # 전체 답변을 구성하고 최종 내용 검증
+    answer = "".join(parts)
+    validate_answer_content(answer)
 
-    return "".join(parts)
+    return answer

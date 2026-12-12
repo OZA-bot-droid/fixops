@@ -12,7 +12,11 @@ from app.agent.freshness import required_tool_groups, successful_tools
 from app.agent.token_budget import build_budget_middleware
 from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
-from app.agent.final_answer import stream_final_answer, validate_answer_completion
+from app.agent.final_answer import (
+    stream_final_answer,
+    validate_answer_completion,
+    validate_answer_content,
+)
 from app.core.config import get_settings
 from app.integrations.llm import get_llm
 from app.schemas.auth import VerifiedUserContext
@@ -333,8 +337,28 @@ async def run_agent(
                     detail="AI 작업의 실행 단계 제한을 초과했습니다.",
                 ) from exc
 
-            # Agent의 최종 모델 응답이 비정상적으로 종료되었는지 검증
-            validate_answer_completion(result["messages"][-1])
+            # Agent의 최종 메시지 및 응답 종료 사유 검증
+            result_messages = result["messages"]
+
+            if not result_messages:
+                raise HTTPException(
+                    status_code=503,
+                    detail="AI 최종 응답을 확인할 수 없습니다.",
+                )
+
+            final_message = result_messages[-1]
+
+            if (
+                final_message.type != "ai"
+                or final_message.tool_calls
+                or final_message.invalid_tool_calls
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="AI 최종 답변 생성에 실패했습니다.",
+                )
+
+            validate_answer_completion(final_message)
 
             # 실패한 Tool이 하나라도 있으면 전체 응답을 실패 처리하는 보수적인 정책
             # Tool 실행 결과 메시지의 오류 상태 검증
@@ -405,7 +429,11 @@ async def run_agent(
                     on_event=on_event,
                 )
 
-            return result["messages"][-1].text
+            # 일반 Agent 실행 경로의 최종 답변 내용 검증
+            answer = final_message.text
+            validate_answer_content(answer)
+
+            return answer
 
     # Agent 전체 실행 시간 초과 처리
     except TimeoutError as exc:
