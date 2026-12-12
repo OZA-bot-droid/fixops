@@ -8,6 +8,7 @@ from langchain_core.tools import BaseTool, tool
 from openai import APIConnectionError, APITimeoutError, InternalServerError
 from starlette.concurrency import run_in_threadpool
 
+from app.conversations.access import require_document_acl
 from app.api.dependencies.authorization import authorize_document_access, authorize_document_management
 from app.core.config import get_settings
 from app.db.connection import connect_database
@@ -99,17 +100,26 @@ def create_document_tools(
             ) from exc
 
         await get_scope()
-        # 권한 검사와 DB 검색이 정상 완료된 경우에만 기록
-        if executed_tools is not None:
-            executed_tools.add("search_facility_manuals")
 
-        if not results:
-            return "접근 가능한 문서에서 관련 내용을 확인하지 못했습니다."
+        sections, selected_sources = (
+            build_evidence_context(results)
+            if results else ([], [])
+        )
 
-        sections, selected_sources = build_evidence_context(results)
+        # Agent에 전달할 문서의 현재 접근 권한 재검증
+        await require_document_acl(
+            user,
+            scope.complex_id,
+            selected_sources,
+        )
+
+        # 권한 검증이 완료된 문서 출처 기록
         for source in selected_sources:
             if source not in sources:
                 sources.append(source)
+
+        if executed_tools is not None:
+            executed_tools.add("search_facility_manuals")
 
         if not sections:
             return "접근 가능한 문서에서 관련 내용을 확인하지 못했습니다."
@@ -152,19 +162,29 @@ def create_document_tools(
             ) from exc
 
         await get_scope()
-        # 실제 문서 목록 조회가 정상 완료되었을 때만 기록
-        if executed_tools is not None:
-            executed_tools.add("list_facility_documents")
 
-        # Internal access dependencies are not PDF page citations.
         dependency = {
             "kind": "document_listing",
             "listing_role": user.role,
-            "document_ids": [item["document_id"] for item in documents[:100]],
+            "document_ids": [
+                item["document_id"]
+                for item in documents[:100]
+            ],
         }
+
+        # 실제 반환할 문서 목록의 접근 권한 재검증
+        await require_document_acl(
+            user,
+            scope.complex_id,
+            [dependency],
+        )
 
         if dependency not in sources:
             sources.append(dependency)
+
+        # 접근 권한 검증까지 정상 완료된 경우에만 기록
+        if executed_tools is not None:
+            executed_tools.add("list_facility_documents")
 
         if not documents:
             return "현재 접근 가능한 등록 PDF 문서가 없습니다."
@@ -204,8 +224,21 @@ def create_document_tools(
         dependency = {
             "kind": "document_listing",
             "listing_role": user.role,
-            "document_ids": [d["document_id"] for d in payload["documents"]]
+            "document_ids": [
+                d["document_id"]
+                for d in payload["documents"]
+            ],
         }
+
+        # 요약에 사용될 문서의 현재 접근 권한 재검증
+        await require_document_acl(
+            user,
+            scope.complex_id,
+            [dependency],
+        )
+
+        if dependency not in sources:
+            sources.append(dependency)
 
         if dependency not in sources:
             sources.append(dependency)
