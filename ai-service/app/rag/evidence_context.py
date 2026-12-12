@@ -21,7 +21,7 @@ def build_evidence_context(
     remaining = max_chars
     emitted: dict[tuple[int, int], list[tuple[int, str]]] = {}
 
-    # 유사도 Score가 높은 검색 결과부터 처리
+    # 관련도 Score가 높은 검색 결과부터 처리
     for result in sorted(results, key=lambda item: item.score, reverse=True):
         chunk = result.chunk
         content = chunk.content.strip()[:max_chunk_chars]
