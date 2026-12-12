@@ -73,9 +73,6 @@ def extract_keywords(
         if token not in keywords:
             keywords.append(token)
 
-        if len(keywords) >= MAX_KEYWORDS:
-            break
-
         if limit is not None and len(keywords) >= limit:
             break
 
