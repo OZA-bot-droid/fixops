@@ -55,3 +55,58 @@ async def test_denied_route_never_executes_document_work(monkeypatch,name,permis
     check.assert_awaited_once_with(user=USER,complex_id=3,access_token="fixture",permission_code=permission)
     work.assert_not_awaited()
     if name=="upload_document":args["file"].read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_rechecks_permission_before_persist(
+    monkeypatch,
+):
+    """PDF 업로드 도중 권한이 회수되면 저장을 차단한다."""
+    scope = SimpleNamespace(
+        member_id=1,
+        organization_id=2,
+        complex_id=3,
+    )
+
+    check = AsyncMock(
+        side_effect=[
+            scope,
+            HTTPException(status_code=403),
+        ],
+    )
+
+    monkeypatch.setattr(
+        documents,
+        "authorize_document_management",
+        check,
+    )
+
+    def fake_save_pdf_document(**kwargs):
+        kwargs["before_persist"]()
+
+        pytest.fail(
+            "Persistence must not run after authorization failure"
+        )
+
+    monkeypatch.setattr(
+        documents,
+        "save_pdf_document",
+        fake_save_pdf_document,
+    )
+
+    file = SimpleNamespace(
+        filename="manual.pdf",
+        read=AsyncMock(return_value=b"%PDF-test"),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await documents.upload_document(
+            file=file,
+            complex_id=3,
+            user=USER,
+            access_token="fixture",
+            visibility="RESTRICTED",
+        )
+
+    assert exc.value.status_code == 403
+    assert check.await_count == 2

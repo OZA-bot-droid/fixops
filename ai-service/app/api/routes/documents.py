@@ -10,6 +10,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
+from anyio import from_thread
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -92,6 +93,15 @@ async def upload_document(
             detail="PDF 파일이 너무 큽니다.",
         )
 
+    async def reauthorize_upload():
+        """PDF 저장 전 현재 문서 쓰기 권한을 재검증."""
+        await authorize_document_management(
+            user=user,
+            complex_id=scope.complex_id,
+            access_token=access_token,
+            permission_code="AI_DOCUMENT_WRITE",
+        )
+
     try:
         result = await run_in_threadpool(
             save_pdf_document,
@@ -101,6 +111,9 @@ async def upload_document(
             complex_id=scope.complex_id,
             member_id=scope.member_id,
             visibility=visibility,
+            before_persist=lambda: from_thread.run(
+                reauthorize_upload
+            ),
         )
 
     except PDFProcessingBusy as exc:
