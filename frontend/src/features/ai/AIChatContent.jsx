@@ -41,6 +41,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
     handleDeleteConversation,
     handleSuggestedQuestion: applySuggestedQuestion,
     sendMessage,
+    hasFailedMessage,
+    discardFailedMessage,
   } = useAIChat();
 
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
@@ -660,26 +662,63 @@ export default function AIChatContent({ compact = false, visible = true }) {
                   </div>
 
                   {/* 서버가 재전송 불가능하다고 명시한 오류에 대해서는 재전송 버튼을 표시하지 않음 */}
-                  {item.failed && item.retryable !== false && (
-                    <button
-                      type="button"
-                      disabled={
-                        sending ||
-                        managingConversation ||
-                        loadingHistory ||
-                        loadingMessages
-                      }
-                      onClick={() => sendMessage(item.content, item.id)}
-                      className="
-                        inline-flex cursor-pointer items-center
-                        rounded-md border border-fixops-border
-                        bg-white px-2.5 py-1 mt-2
-                        text-xs font-semibold text-fixops-primary
-                        transition-colors hover:bg-fixops-background
-                      "
-                    >
-                      다시 전송
-                    </button>
+                  {item.failed && (
+                    <>
+                      <p className="mt-2 text-xs text-red-600">
+                        응답을 정상적으로 받지 못했습니다.
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {item.retryable !== false && (
+                          <button
+                            type="button"
+                            disabled={
+                              sending ||
+                              managingConversation ||
+                              loadingHistory ||
+                              loadingMessages
+                            }
+                            onClick={() =>
+                              sendMessage(item.content, item.id)
+                            }
+                            className="
+                              inline-flex cursor-pointer items-center
+                              rounded-md border border-fixops-border
+                              bg-white px-2.5 py-1
+                              text-xs font-semibold text-fixops-primary
+                              transition-colors hover:bg-fixops-background
+                              disabled:cursor-not-allowed disabled:opacity-50
+                            "
+                          >
+                            다시 전송
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={
+                            sending ||
+                            managingConversation ||
+                            loadingHistory ||
+                            loadingMessages
+                          }
+                          onClick={() =>
+                            discardFailedMessage(item.id)
+                          }
+                          className="
+                            inline-flex cursor-pointer items-center
+                            rounded-md border border-fixops-border
+                            bg-white px-2.5 py-1
+                            text-xs font-semibold text-fixops-muted
+                            transition-colors hover:bg-fixops-background
+                            disabled:cursor-not-allowed disabled:opacity-50
+                          "
+                          title="실패한 메시지 표시만 제거합니다."
+                        >
+                          제거
+                        </button>
+                      </div>
+                    </>
                   )}
 
                   {item.role === "assistant" && (
@@ -748,7 +787,11 @@ export default function AIChatContent({ compact = false, visible = true }) {
               onKeyDown={handleKeyDown}
               maxLength={4000}
               rows={1}
-              placeholder="무엇이든 질문해보세요..."
+              placeholder={
+                hasFailedMessage
+                  ? "실패한 메시지를 먼저 처리해 주세요."
+                  : "무엇이든 질문해보세요..."
+              }
               aria-label="AI에게 질문"
               aria-busy={sending}
               className="
@@ -771,6 +814,7 @@ export default function AIChatContent({ compact = false, visible = true }) {
                 managingConversation ||
                 loadingHistory ||
                 loadingMessages ||
+                hasFailedMessage ||
                 !message.trim()
               }
               className="

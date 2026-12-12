@@ -46,6 +46,13 @@ export default function useAIChatSession(enabled = true) {
   const currentRequest = requests[activeKey];
   const messages = currentRequest?.messages ?? historyMessages;
 
+  // 현재 대화에서 해결되지 않은 실패 메시지 확인
+  const failedMessage = currentRequest?.messages.find(
+    (item) => item.failed,
+  );
+  const failedMessageId = failedMessage?.id ?? null;
+  const hasFailedMessage = failedMessageId !== null;
+
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [message, setMessage] = useState("");
@@ -94,6 +101,27 @@ export default function useAIChatSession(enabled = true) {
     if (activeIdRef.current !== id) {
       setMessages([]);
       setLoadingMessages(id !== null);
+
+      if (id !== null) {
+        const key = String(id);
+        const request = requestsRef.current[key];
+
+        // 생성 중인 답변은 유지하고 완료된 서버 이력은 재조회
+        if (request && !request.sending) {
+          const failedMessages = request.messages.filter(
+            (item) => item.failed,
+          );
+
+          if (failedMessages.length > 0) {
+            updateRequest(key, (previous) => ({
+              ...previous,
+              messages: failedMessages,
+            }));
+          } else {
+            clearRequest(key);
+          }
+        }
+      }
     }
 
     activeIdRef.current = id;
@@ -159,20 +187,36 @@ export default function useAIChatSession(enabled = true) {
     }
 
     const key = String(activeId);
-    if (
-      requestsRef.current[key]?.sending ||
-      requestsRef.current[key]?.messages.some((item) => item.failed)
-    ) {
+
+    // 현재 답변을 생성 중인 대화만 상세 조회 생략
+    if (requestsRef.current[key]?.sending) {
       setLoadingMessages(false);
       return;
     }
 
-    // API 요청 취소 및 오래된 응답 방지
-    // 오래된 응답이 React 상태를 변경하는 것을 방지하는 데 도움
     const controller = new AbortController();
+
     async function loadMessages() {
       setLoadingMessages(true);
       setMessages([]);
+
+      // 이전 서버 이력을 다시 표시하지 않고 실패 메시지만 유지
+      const request = requestsRef.current[key];
+
+      if (request) {
+        const failedMessages = request.messages.filter(
+          (item) => item.failed,
+        );
+
+        if (failedMessages.length > 0) {
+          updateRequest(key, (previous) => ({
+            ...previous,
+            messages: failedMessages,
+          }));
+        } else {
+          clearRequest(key);
+        }
+      }
 
       try {
         const detail = await fetchConversationDetail({
@@ -181,27 +225,60 @@ export default function useAIChatSession(enabled = true) {
           signal: controller.signal,
         });
 
-        if (!controller.signal.aborted && activeIdRef.current === activeId) {
-          setMessages(detail.messages ?? []);
+        if (
+          controller.signal.aborted ||
+          activeIdRef.current !== activeId ||
+          requestsRef.current[key]?.sending
+        ) {
+          return;
+        }
+
+        const serverMessages = detail.messages ?? [];
+
+        const failedMessages =
+          requestsRef.current[key]?.messages.filter(
+            (item) => item.failed,
+          ) ?? [];
+
+        setMessages(serverMessages);
+
+        // 최신 서버 이력과 로컬 실패 메시지를 함께 표시
+        if (failedMessages.length > 0) {
+          updateRequest(key, (previous) => ({
+            ...previous,
+            messages: [
+              ...serverMessages,
+              ...failedMessages,
+            ],
+          }));
+        } else {
           clearRequest(key);
         }
       } catch (err) {
-        if (!controller.signal.aborted && activeIdRef.current === activeId) {
+        if (
+          !controller.signal.aborted &&
+          activeIdRef.current === activeId
+        ) {
           setError(getAIErrorMessage(err));
         }
       } finally {
-        if (!controller.signal.aborted && activeIdRef.current === activeId) {
+        if (
+          !controller.signal.aborted &&
+          activeIdRef.current === activeId
+        ) {
           setLoadingMessages(false);
         }
       }
     }
 
     loadMessages();
+
     return () => controller.abort();
-  }, [enabled, activeId, organizationId]);
+  }, [enabled, activeId, organizationId, failedMessageId]);
 
   function startNewChat() {
-    if (loadingHistory || managingConversation || managingRef.current) return false;
+    if (loadingHistory || managingConversation || managingRef.current)
+      return false;
 
     const orgId = organizationId == null ? null : Number(organizationId);
 
@@ -311,6 +388,38 @@ export default function useAIChatSession(enabled = true) {
     return true;
   }
 
+  function discardFailedMessage(messageId) {
+    if (
+      sendingRef.current ||
+      managingRef.current ||
+      loadingHistory ||
+      loadingMessages ||
+      activeIdRef.current !== activeId
+    ) {
+      return;
+    }
+
+    const request = requestsRef.current[activeKey];
+
+    if (!request) return;
+
+    const target = request.messages.find(
+      (item) => item.id === messageId && item.failed,
+    );
+
+    if (!target) return;
+
+    updateRequest(activeKey, (previous) => ({
+      ...previous,
+      messages: previous.messages.filter(
+        (item) => item.id !== messageId,
+      ),
+      error: "",
+    }));
+
+    setError("");
+  }
+
   async function sendMessage(content, failedMessageId = null) {
     const text = content.trim();
 
@@ -326,6 +435,31 @@ export default function useAIChatSession(enabled = true) {
       loadingMessages
     )
       return;
+
+    const failedItem = messages.find(
+      (item) => item.id === failedMessageId && item.failed,
+    );
+
+    // 실패 요청이 남아 있으면 신규 질문 전송 방지
+    if (
+      failedMessageId === null &&
+      requestsRef.current[activeKey]?.messages.some(
+        (item) => item.failed,
+      )
+    ) {
+      setError(
+        "실패한 메시지를 다시 전송하거나 제거해 주세요.",
+      );
+      return;
+    }
+
+    // 유효하지 않은 실패 메시지 재시도 방지
+    if (
+      failedMessageId !== null &&
+      (!failedItem || failedItem.retryable === false)
+    ) {
+      return;
+    }
 
     const orgId = Number(organizationId);
 
@@ -373,7 +507,6 @@ export default function useAIChatSession(enabled = true) {
     };
 
     let key = activeKey;
-    const failedItem = messages.find((item) => item.id === failedMessageId);
     const requestKey = failedItem?.requestKey ?? crypto.randomUUID();
     const streamController = new AbortController();
     streamControllerRef.current = streamController;
@@ -454,9 +587,7 @@ export default function useAIChatSession(enabled = true) {
         // AI 응답 완료를 기다리지 않고 대화 목록에 반영
         setConversations((previous) => [
           created,
-          ...previous.filter(
-            (item) => item.id !== conversationId,
-          ),
+          ...previous.filter((item) => item.id !== conversationId),
         ]);
 
         // 사용자가 다른 대화로 이동하지 않은 경우에만 선택
@@ -484,16 +615,22 @@ export default function useAIChatSession(enabled = true) {
         );
 
         // 서버 메시지 ID를 기준으로 중복 제거
-        const knownIds = new Set(withoutPending.map((item) => item.id));
+        const messagesById = new Map(
+          withoutPending.map((item) => [item.id, item]),
+        );
 
-        const newMessages = [
+        // 서버에서 반환된 최신 메시지를 우선 적용
+        for (const item of [
           result.user_message,
           result.assistant_message,
-        ].filter((item) => !knownIds.has(item.id));
+        ]) {
+          messagesById.set(item.id, item);
+        }
 
-        return [...withoutPending, ...newMessages].sort(
+        return Array.from(messagesById.values()).sort(
           (a, b) =>
-            (a.sequence_number ?? Infinity) - (b.sequence_number ?? Infinity),
+            (a.sequence_number ?? Infinity) -
+            (b.sequence_number ?? Infinity),
         );
       });
 
@@ -557,12 +694,36 @@ export default function useAIChatSession(enabled = true) {
   }
 
   return {
-    organizationId, complexId, activeOrganizationKind, activeRole, capabilities,
-    conversations, conversationQuery, setConversationQuery,
-    activeId, messages, requests, currentRequest,
-    loadingHistory, loadingMessages, message, setMessage, sending,
-    error, setError, managingConversation, streamContent, statusText, activeSending,
-    selectConversation, startNewChat, handleRenameConversation,
-    handleDeleteConversation, handleSuggestedQuestion, sendMessage,
+    organizationId,
+    complexId,
+    activeOrganizationKind,
+    activeRole,
+    capabilities,
+    conversations,
+    conversationQuery,
+    setConversationQuery,
+    activeId,
+    messages,
+    requests,
+    currentRequest,
+    loadingHistory,
+    loadingMessages,
+    message,
+    setMessage,
+    sending,
+    error,
+    setError,
+    managingConversation,
+    streamContent,
+    statusText,
+    activeSending,
+    selectConversation,
+    startNewChat,
+    handleRenameConversation,
+    handleDeleteConversation,
+    handleSuggestedQuestion,
+    sendMessage,
+    hasFailedMessage,
+    discardFailedMessage,
   };
 }
