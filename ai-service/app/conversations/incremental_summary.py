@@ -17,6 +17,7 @@ from app.db.connection import connect_database
 from app.db.repositories import summary_repository as repo
 from app.integrations.llm import get_llm
 from app.schemas.chat import ChatTurn
+from app.integrations.privacy import minimize_text
 
 logger = logging.getLogger(__name__)
 
@@ -247,13 +248,16 @@ def load_or_refresh_summary(
 
         # 기존 요약과 새로운 메시지를 LLM에 전달할 Payload로 구성
         payload = dict(
-            previous_summary=state["summary"] if state else "",
+            previous_summary=minimize_text(state["summary"]),
             messages=[
                 dict(
                     role=m["role"],
-                    content=bounded_excerpt(m["content"], 1000)
+                    content=bounded_excerpt(
+                        minimize_text(m["content"]),
+                        1000,
+                    ),
                 ) for m in messages
-            ]
+            ],
         )
 
         candidate = None
