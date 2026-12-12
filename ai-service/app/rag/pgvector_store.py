@@ -6,6 +6,7 @@ import psycopg
 
 from app.rag.document_models import DocumentChunk
 from app.rag.vector_search import SearchResult
+from app.rag.keyword_search import build_keyword_query
 from app.core.validation import validate_complex_id, validate_positive_ids
 
 
@@ -440,11 +441,17 @@ class PgVectorStore:
 
         validate_complex_id(complex_id)
 
+        # Full Text Search에 사용할 검색 조건 생성
+        keyword_query = build_keyword_query(query)
+
+        if not keyword_query:
+            return []
+
         # 2. GIN 인덱스를 활용한 키워드 검색 및 문서 ACL 검증
         cursor = self.connection.execute(
             """
             WITH search_query AS (
-                SELECT plainto_tsquery('simple', %s) AS query
+                SELECT websearch_to_tsquery('simple', %s) AS query
             )
             SELECT
                 c.document_id,
@@ -493,7 +500,7 @@ class PgVectorStore:
             LIMIT %s
             """,
             (
-                query.strip(),
+                keyword_query,
                 organization_id,
                 complex_id,
                 embedding_model,
