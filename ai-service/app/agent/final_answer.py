@@ -9,6 +9,25 @@ from app.agent.token_budget import estimate_input_tokens
 from app.observability.spans import operation_span
 
 
+def validate_answer_completion(message) -> None:
+    """모델의 답변 생성이 비정상적으로 종료되었는지 검증."""
+    finish_reason = message.response_metadata.get(
+        "finish_reason"
+    )
+
+    if finish_reason == "length":
+        raise HTTPException(
+            status_code=503,
+            detail="AI 답변이 출력 한도에 도달했습니다.",
+        )
+
+    if finish_reason == "content_filter":
+        raise HTTPException(
+            status_code=503,
+            detail="AI 답변 생성이 중단되었습니다.",
+        )
+
+
 async def stream_final_answer(
     *,
     model,
@@ -44,8 +63,18 @@ async def stream_final_answer(
         async with aclosing(model.astream([system, *context])) as stream:
             async for chunk in stream:
 
-                if chunk.tool_calls or chunk.invalid_tool_calls or chunk.tool_call_chunks:
-                    raise HTTPException(503, "AI 최종 답변 생성에 실패했습니다.")
+                # 모델의 비정상적인 답변 생성 종료 검증
+                validate_answer_completion(chunk)
+
+                if (
+                    chunk.tool_calls
+                    or chunk.invalid_tool_calls
+                    or chunk.tool_call_chunks
+                ):
+                    raise HTTPException(
+                        503,
+                        "AI 최종 답변 생성에 실패했습니다.",
+                    )
 
                 if chunk.text:
                     parts.append(chunk.text)

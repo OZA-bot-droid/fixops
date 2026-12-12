@@ -12,7 +12,7 @@ from app.agent.freshness import required_tool_groups, successful_tools
 from app.agent.token_budget import build_budget_middleware
 from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
-from app.agent.final_answer import stream_final_answer
+from app.agent.final_answer import stream_final_answer, validate_answer_completion
 from app.core.config import get_settings
 from app.integrations.llm import get_llm
 from app.schemas.auth import VerifiedUserContext
@@ -311,6 +311,9 @@ async def run_agent(
                     status_code=503,
                     detail="AI 작업의 실행 단계 제한을 초과했습니다.",
                 ) from exc
+
+            # Agent의 최종 모델 응답이 비정상적으로 종료되었는지 검증
+            validate_answer_completion(result["messages"][-1])
 
             # 실패한 Tool이 하나라도 있으면 전체 응답을 실패 처리하는 보수적인 정책
             # Tool 실행 결과 메시지의 오류 상태 검증
