@@ -1,5 +1,4 @@
-import math
-
+from app.rag.evidence_validation import filter_keyword_evidence
 from app.rag.hybrid_search import reciprocal_rank_fusion
 from app.observability.spans import operation_span
 from app.db.connection import connect_database
@@ -80,12 +79,12 @@ def retrieve_member_evidence(
         min_score=min_score,
     )
 
-    # 4. Keyword Search의 유효한 관련도 점수 확인
-    keyword_results = [
-        result
-        for result in keyword_results
-        if math.isfinite(result.score) and result.score > 0
-    ]
+    # 4. 키워드 기반 검색 결과의 유효성 및 근거 검증
+    keyword_results = filter_keyword_evidence(
+        query=query,
+        vector_results=vector_results,
+        keyword_results=keyword_results,
+    )
 
     # 5. RRF 기반 검색 순위 결합
     return reciprocal_rank_fusion(
