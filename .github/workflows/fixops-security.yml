@@ -152,15 +152,16 @@ jobs:
           - service: postgres
             image: fixops-postgres:16-vector0.8.2-hardened
           - service: redis
-            image: redis:7.4-alpine
+            image: fixops-redis:7.4-alpine-hardened
           - service: rabbitmq
             image: rabbitmq:4.2.9-management
     steps:
       - uses: actions/checkout@v4
-      # PostgreSQL uses the hardened Compose build.
-      - name: Prepare isolated PostgreSQL build configuration
-        if: ${{ matrix.service == 'postgres' }}
+      # Prepare Compose environment for hardened images.
+      - name: Prepare isolated infrastructure build configuration
+        if: ${{ matrix.service == 'postgres' || matrix.service == 'redis' }}
         uses: ./.github/actions/ci-fixture
+      # Build hardened PostgreSQL image.
       - name: Build hardened PostgreSQL image
         if: ${{ matrix.service == 'postgres' }}
         shell: bash
@@ -175,9 +176,20 @@ jobs:
             --entrypoint postgres \
             "${{ matrix.image }}" \
             --version
-      # Other infrastructure images are pulled normally.
+      # Build hardened Redis image.
+      - name: Build hardened Redis image
+        if: ${{ matrix.service == 'redis' }}
+        shell: bash
+        run: |
+          docker compose build --pull redis
+          docker image inspect "${{ matrix.image }}" >/dev/null
+          docker run --rm \
+            --entrypoint redis-server \
+            "${{ matrix.image }}" \
+            --version
+      # RabbitMQ still uses the official image.
       - name: Pull infrastructure image
-        if: ${{ matrix.service != 'postgres' }}
+        if: ${{ matrix.service == 'rabbitmq' }}
         run: docker pull "${{ matrix.image }}"
       - name: Scan infrastructure image
         uses: aquasecurity/trivy-action@v0.36.0
