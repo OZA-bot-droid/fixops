@@ -16,8 +16,20 @@ runs:
         for k in list(values):
             if k.endswith('_PASSWORD') and k not in ('MAIL_PASSWORD','PLATFORM_ADMIN_PASSWORD') or k.endswith('_KEY') and k not in ('KAPT_SERVICE_KEY','BUILDING_REGISTER_SERVICE_KEY','OPENAI_API_KEY'):
                 values[k] = secrets.token_urlsafe(32)
-        for k in ('ROSTER_ENCRYPTION_KEY','ROSTER_LOOKUP_KEY'):
-            values[k] = base64.b64encode(secrets.token_bytes(32)).decode()
+        for k in (
+            'ROSTER_ENCRYPTION_KEY',
+            'ROSTER_LOOKUP_KEY',
+            'WORKORDER_GRPC_CONFIRMATION_KEY',
+        ):
+            decoded = base64.b64decode(
+                values[k],
+                validate=True,
+            )
+            if len(decoded) != 32:
+                raise ValueError(
+                    f'Invalid CI key configuration: {k}'
+                )
+        print('CI Base64 key configuration verified')
         values.update(OPENAI_API_KEY='ci-offline-placeholder',OPENAI_MODEL='ci-offline-placeholder',KAPT_SERVICE_KEY='',BUILDING_REGISTER_SERVICE_KEY='',PLATFORM_ADMIN_EMAIL='',PLATFORM_ADMIN_PASSWORD='',VERIFICATION_PROVIDER='disabled',VERIFICATION_EMAIL_PROVIDER='disabled',VERIFICATION_SMS_PROVIDER='disabled',FIXOPS_MESSAGING_ENABLED='true',FIXOPS_NOTIFICATION_CONSUMER_ENABLED='true',FIXOPS_DELEGATED_ADMIN_ENABLED='true',WORKORDER_GRPC_ENABLED='true',MCP_TOOLS_ENABLED='true',BOOKING_TOOLS_ENABLED='true',OTEL_ENABLED='false',KAPT_CATALOG_SYNC_ENABLED='false')
         # CI-only runtime overlay; no new tracked repository files.
         override = pathlib.Path(os.environ['RUNNER_TEMP']) / 'fixops-ci-compose.json'
