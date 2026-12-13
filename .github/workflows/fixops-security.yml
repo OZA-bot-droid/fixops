@@ -18,37 +18,76 @@ jobs:
   source:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Repository dependency, secret and configuration scan
+      # Dependency and secret scanning
+      - name: Repository dependency and secret scan
+        id: dependency-secret
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
-          scanners: vuln,secret,misconfig
+          scanners: vuln,secret
           severity: HIGH,CRITICAL
           exit-code: "1"
           format: table
           output: trivy-source.txt
+      # Misconfiguration scanning
+      # Dockerfile.dockerignore is a build context filter,
+      # not a Dockerfile.
+      - name: Repository configuration scan
+        id: misconfiguration
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig
+          skip-files: workorder-service/Dockerfile.dockerignore
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+          output: trivy-misconfig.txt
       - name: Source security report status
         if: always()
         shell: bash
+        env:
+          DEPENDENCY_RESULT: ${{ steps.dependency-secret.outcome }}
+          MISCONFIG_RESULT: ${{ steps.misconfiguration.outcome }}
         run: |
-          if [[ -f trivy-source.txt ]]; then
-            echo "Source security report generated."
-            echo "Review the uploaded artifact."
-          else
-            echo "::warning::Source security report not found."
-          fi
+          {
+            echo "## Repository Security Scan"
+            echo ""
+            echo "| Scanner | Result |"
+            echo "|---|---|"
+            echo "| Dependency and Secret | $DEPENDENCY_RESULT |"
+            echo "| Misconfiguration | $MISCONFIG_RESULT |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          missing=0
+
+          for report in \
+            trivy-source.txt \
+            trivy-misconfig.txt
+          do
+            if [[ -f "$report" ]]; then
+              echo "Security report generated: $report"
+            else
+              echo "::error::Security report missing: $report"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: trivy-source
-          path: trivy-source.txt
+          path: |
+            trivy-source.txt
+            trivy-misconfig.txt
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
   # ==========================================
   # 2. Application Image Security Scan
   # ==========================================
