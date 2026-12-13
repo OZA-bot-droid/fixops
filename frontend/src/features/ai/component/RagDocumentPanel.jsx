@@ -277,7 +277,7 @@ export default function RagDocumentPanel({
 
     // 2. 업로드 성공 처리
     success(
-      `${result.filename} 등록 완료 (${result.page_count}페이지, ${result.chunk_count}청크)`
+      `${result.filename} 등록 완료 (${result.page_count}페이지)`,
     );
 
     setFile(null);
@@ -325,9 +325,13 @@ export default function RagDocumentPanel({
         ),
       );
 
+      const visibilityLabel = VISIBILITY_OPTIONS.find(
+        (option) => option.value === result.visibility,
+      )?.label ?? result.visibility;
+
       success(
         `${document.filename}의 공개 범위를 ` +
-        `${result.visibility}로 변경했습니다.`
+          `${visibilityLabel}로 변경했습니다.`,
       );
     } catch (error) {
       setActionError(
