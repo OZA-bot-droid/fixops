@@ -17,7 +17,7 @@ from app.schemas.conversation import ConversationStartRequest
 
 @pytest.fixture(autouse=True)
 def mock_start_dependencies(monkeypatch):
-    """멱등성 검증에 필요한 외부 권한 및 업무 Tool 의존성을 대체"""
+    """멱등성 검증에 필요한 외부 권한 및 업무 Tool 의존성을 대체."""
 
     monkeypatch.setattr(
         service,
@@ -43,15 +43,31 @@ def mock_start_dependencies(monkeypatch):
         AsyncMock(return_value=True),
     )
 
+    # Inventory Tool
     monkeypatch.setattr(
         service,
         "create_inventory_tools",
         Mock(return_value=[]),
     )
 
+    # Asset Tool
     monkeypatch.setattr(
         service,
         "create_asset_tools",
+        Mock(return_value=[]),
+    )
+
+    # WorkOrder Tool - 추가
+    monkeypatch.setattr(
+        service,
+        "create_workorder_tools",
+        Mock(return_value=[]),
+    )
+
+    # Booking Tool - 추가
+    monkeypatch.setattr(
+        service,
+        "create_booking_tools",
         Mock(return_value=[]),
     )
 

@@ -20,40 +20,125 @@ def pair(sequence, text):
 
 @pytest.fixture
 def context(monkeypatch):
-    recent = pair(81, "pump " * 450) + pair(83, "valve " * 450)
+    recent = (
+        pair(81, "pump " * 450)
+        + pair(83, "valve " * 450)
+    )
+
     mocks = {
-        "_load_conversation_context": Mock(return_value=(
-            {"complex_id": 3, "next_message_seq": 101}, recent)),
-        "get_settings": Mock(return_value=SimpleNamespace(
-            agent_history_token_budget=1000, openai_model="gpt-4o")),
-        "claim_request": Mock(return_value=(uuid4(), None)),
-        "load_or_refresh_summary": Mock(return_value=([], [], 0)),
-        "_load_older_history": Mock(return_value=[]),
-        "_load_summary_history": Mock(return_value=[]),
-        "create_document_tools": Mock(return_value=[]),
-        "create_inventory_tools": Mock(return_value=[]),
-        "run_chat": AsyncMock(return_value="answer"),
-        "_save_conversation_messages": Mock(return_value=({}, {})),
-        "_sanitize_response": Mock(side_effect=lambda response, **kwargs: response),
+        "_load_conversation_context": Mock(
+            return_value=(
+                {
+                    "complex_id": 3,
+                    "next_message_seq": 101,
+                },
+                recent,
+            )
+        ),
+
+        "get_settings": Mock(
+            return_value=SimpleNamespace(
+                agent_history_token_budget=1000,
+                openai_model="gpt-4o",
+            )
+        ),
+
+        "claim_request": Mock(
+            return_value=(uuid4(), None)
+        ),
+
+        "load_or_refresh_summary": Mock(
+            return_value=([], [], 0)
+        ),
+
+        "_load_older_history": Mock(
+            return_value=[]
+        ),
+
+        "_load_summary_history": Mock(
+            return_value=[]
+        ),
+
+        # 기존 업무 Tool Mock
+        "create_document_tools": Mock(
+            return_value=[]
+        ),
+
+        "create_inventory_tools": Mock(
+            return_value=[]
+        ),
+
+        "create_asset_tools": Mock(
+            return_value=[]
+        ),
+
+        # WorkOrder Tool - 추가
+        "create_workorder_tools": Mock(
+            return_value=[]
+        ),
+
+        # Booking Tool - 추가
+        "create_booking_tools": Mock(
+            return_value=[]
+        ),
+
+        "run_chat": AsyncMock(
+            return_value="answer"
+        ),
+
+        "_save_conversation_messages": Mock(
+            return_value=({}, {})
+        ),
+
+        "_sanitize_response": Mock(
+            side_effect=lambda response, **kwargs: response
+        ),
+
         "release_request": Mock(),
+
         "_recheck_chat_permission": AsyncMock(),
+
         "effective_document_role": AsyncMock(
             return_value="TECHNICIAN",
         ),
+
         "effective_inventory_access": AsyncMock(
             return_value=True,
         ),
+
         "effective_asset_access": AsyncMock(
             return_value=True,
         ),
-        "create_asset_tools": Mock(return_value=[]),
     }
+
     for name, mock in mocks.items():
-        monkeypatch.setattr(service, name, mock)
-    args = {"conversation_id": uuid4(), "request_key": uuid4(), "access_token": "test",
-                "body": SimpleNamespace(message="pump", top_k=3),
-                "user": VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")}
-    return SimpleNamespace(mocks=mocks, args=args)
+        monkeypatch.setattr(
+            service,
+            name,
+            mock,
+        )
+
+    args = {
+        "conversation_id": uuid4(),
+        "request_key": uuid4(),
+        "access_token": "test",
+
+        "body": SimpleNamespace(
+            message="pump",
+            top_k=3,
+        ),
+
+        "user": VerifiedUserContext(
+            member_id=1,
+            organization_id=2,
+            role="TECHNICIAN",
+        ),
+    }
+
+    return SimpleNamespace(
+        mocks=mocks,
+        args=args,
+    )
 
 
 @pytest.mark.asyncio

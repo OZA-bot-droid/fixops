@@ -83,7 +83,7 @@ def setup_context(monkeypatch):
         Mock(return_value=[]),
     )
 
-    # 실제 외부 권한 검증 요청을 발생시키지 않도록 처리
+    # 실제 외부 권한 검증 요청 차단
     monkeypatch.setattr(
         service,
         "_recheck_chat_permission",
@@ -108,16 +108,31 @@ def setup_context(monkeypatch):
         AsyncMock(return_value=True),
     )
 
-    # 멱등성 검증 테스트에서는 실제 업무 Tool을 사용하지 않음
+    # Inventory Tool
     monkeypatch.setattr(
         service,
         "create_inventory_tools",
         Mock(return_value=[]),
     )
 
+    # Asset Tool
     monkeypatch.setattr(
         service,
         "create_asset_tools",
+        Mock(return_value=[]),
+    )
+
+    # WorkOrder Tool - 추가
+    monkeypatch.setattr(
+        service,
+        "create_workorder_tools",
+        Mock(return_value=[]),
+    )
+
+    # Booking Tool - 추가
+    monkeypatch.setattr(
+        service,
+        "create_booking_tools",
         Mock(return_value=[]),
     )
 
