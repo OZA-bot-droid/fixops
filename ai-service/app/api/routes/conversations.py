@@ -216,7 +216,7 @@ async def create_conversation(
             detail="IDEMPOTENCY_KEY_REUSE",
         ) from exc
 
-    except IdempotencyConflict as exc:
+    except IdempotencyConflict:
         raise HTTPException(
             status_code=409,
             detail="Conversation creation conflict",

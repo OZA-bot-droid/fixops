@@ -1,19 +1,17 @@
-"""Alembic environment for the AI database only."""
+"""AI Service 전용 Alembic Migration 실행 환경."""
 from sqlalchemy import create_engine, pool
 
 from alembic import context
+
 from app.db.base import Base
 from app.db.database_url import database_url
+
+# Alembic이 참조할 SQLAlchemy 모델을 Metadata에 등록
 from app.db.models.ai_conversation import AiConversation, AiMessage  # noqa: F401
 from app.db.models.ai_conversation_summary import AiConversationSummary  # noqa: F401
 from app.db.models.ai_message_request import AiMessageRequest  # noqa: F401
-
-# Import all AI SQLAlchemy model modules here once implemented, e.g.
-# from app.models import ai_document
 from app.db.models.rag_chunk import RagChunk  # noqa: F401
 from app.db.models.rag_document import RagDocument, RagDocumentGrant  # noqa: F401
-
-# The current skeleton intentionally has no domain tables.
 
 
 
@@ -28,12 +26,16 @@ config = context.config
 # Alembic이 별도로 실제 DB 스키마를 확인해 두 구조를 비교하는 것
 # ... import Base, ... import RagChunk로 ORM 기반 class와 ORM model이 정의된 module을 가져옴
 # 해당 import가 중요한 이유는 Python이 해당 모듈을 로드하면서 RagChunk 클래스 정의가 실행되고, 테이블 정보가 Base.metadata에 등록되기 때문
+
+# ORM 모델과 실제 DB Schema 비교에 사용할 Metadata
 target_metadata = Base.metadata
 
 # Base.metadata : 등록된 table들의 구조 정보를 담는 객체
 # Alembic은 이 정보를 참조해 실제 DB 스키마와 ORM 모델 사이의 차이를 분석할 수 있음
 
 def run_migrations_offline() -> None:
+    """DB에 직접 연결하지 않고 Migration SQL을 생성한다."""
+
     context.configure(
         url=database_url().render_as_string(hide_password=False),
         target_metadata=target_metadata,
@@ -46,6 +48,8 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """PostgreSQL에 연결하여 Migration을 실행한다."""
+
     engine = create_engine(database_url(), poolclass=pool.NullPool)
     try:
         with engine.connect() as connection:

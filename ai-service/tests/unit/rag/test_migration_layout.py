@@ -1,4 +1,4 @@
-"""Alembic Revision 및 RAG ORM 모델 구조 검증."""
+"""Alembic Revision 및 RAG ORM 모델 구조 검증"""
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -20,10 +20,6 @@ def test_initial_revision_is_discoverable():
     assert revision.revision == "20261119_01"
     assert revision.down_revision is None
 
-
-# AI Service에 모델이 하나도 없는 초기 골격 상태를 검증하던 테스트
-# def test_ai_models_are_not_invented_in_skeleton():
-#     assert list(Base.metadata.tables) == []
 
 # rag_chunks SQLAlchemy 모델을 추가했기 때문
 # Base.metadata.tables는 SQLAlchemy의 Base에 등록된 테이블 목록을 가지고 있음
