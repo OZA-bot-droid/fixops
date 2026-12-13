@@ -44,7 +44,30 @@ jobs:
       # 2. Build application images
       # ==========================================
       - name: Build images
-        run: docker compose build --pull
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG_FILE="$RUNNER_TEMP/fixops-integration-build.log"
+          for attempt in 1 2 3; do
+            echo "Integration build attempt $attempt/3"
+            if docker compose --progress plain --parallel 2 build --pull 2>&1 | tee "$LOG_FILE"; then
+              echo "All images built successfully."
+              exit 0
+            fi
+            if ! grep -Ei 'repo\.maven\.apache\.org' "$LOG_FILE" \
+                | grep -Eiq '429|Too Many Requests'; then
+              echo "::error::Integration build failed for a non-retryable reason."
+              exit 1
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "::error::Maven Central rate limit persisted."
+              exit 1
+            fi
+            delay=$((attempt * 60 + RANDOM % 15))
+            echo "::warning::Maven Central HTTP 429 detected. Retrying in ${delay}s."
+            sleep "$delay"
+          done
+          exit 1
       # ==========================================
       # 3. Start infrastructure
       # ==========================================
