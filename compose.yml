@@ -315,6 +315,10 @@ services:
       ai-migrate: { condition: service_completed_successfully }
       mcp: { condition: service_started }
     restart: on-failure
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # MCP Tool security and Java ACLs must be implemented before domain tool enablement.
 
   mcp:
@@ -338,6 +342,10 @@ services:
       workorder: { condition: service_started }
       inventory: { condition: service_started }
     restart: on-failure
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # No external port publishing: isolate on the Compose network.
 
   gateway:
