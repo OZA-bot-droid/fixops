@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Alert, Button, Modal } from "../../../components/ui";
+import { Alert, Button, Field, Modal } from "../../../components/ui";
 
 import { orders } from "../api/workOrderApi";
 
@@ -15,6 +15,7 @@ import {
 } from "../utils/partReturnPlan.mjs";
 
 import { message } from "../utils/errors";
+import { completionReportValid, normalizeCompletionReport, COMPLETION_REPORT_MAX } from "../utils/completionReport.mjs";
 
 /**
  * 서버에서 처리됐지만 응답이 유실되었을 가능성이 있는 오류
@@ -44,6 +45,8 @@ export function OrderCompleteModal({
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [failureCause, setFailureCause] = useState("");
+  const [workContent, setWorkContent] = useState("");
 
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
@@ -285,7 +288,8 @@ export function OrderCompleteModal({
     }
 
     // 최초 실행인 경우 최종 사용자 확인 필수
-    if (!transaction.current && (!confirmed || planned.error || error)) {
+    if (!transaction.current &&
+        (!confirmed || !completionReportValid(failureCause, workContent) || planned.error || error)) {
       return;
     }
 
@@ -306,6 +310,8 @@ export function OrderCompleteModal({
         const items = buildPartReturnPlan(groups, quantities);
 
         transaction.current = {
+          // 반환 재시도 중에는 동일한 작업 보고서를 유지한다.
+          completionReport: normalizeCompletionReport(failureCause, workContent),
           items: items.map((item) => ({
             ...item,
 
@@ -409,6 +415,7 @@ export function OrderCompleteModal({
       const result = await orders.status(workOrder.id, {
         status: "COMPLETED",
         expectedVersion: latestOrder.version,
+        ...tx.completionReport,
       });
 
       completed.current = true;
@@ -503,14 +510,15 @@ export function OrderCompleteModal({
     !loaded ||
     completionBlocked ||
     !!grouped.error ||
-    (!retryRequired && (!confirmed || !!planned.error || !!error));
+    (!retryRequired && (!confirmed || !completionReportValid(failureCause, workContent) ||
+      !!planned.error || !!error));
 
   return (
     <Modal
       open
       title="작업 완료"
       description={
-        "미사용 부품의 반환 수량을 입력한 후 " + "작업을 완료해 주세요."
+        "미사용 부품의 반환 수량과 작업 보고서를 확인한 후 완료해 주세요."
       }
       onClose={close}
     >
@@ -747,6 +755,46 @@ export function OrderCompleteModal({
             })}
         </div>
 
+        {/* 기술자가 작성하는 내부 작업 보고서 */}
+        <div className="grid gap-3 rounded-xl border border-fixops-border p-4">
+          <h3 className="font-semibold">작업 보고서</h3>
+          <p className="text-xs text-fixops-muted">
+            관리자와 담당 기술자가 확인하는 내부 보고서입니다.
+          </p>
+          <Field
+            label="고장 원인"
+            as="textarea"
+            required
+            maxLength={COMPLETION_REPORT_MAX}
+            value={failureCause}
+            disabled={inputDisabled}
+            placeholder="점검 결과 확인된 고장 원인을 입력하세요."
+            onChange={(e) => {
+              setFailureCause(e.target.value);
+              setConfirmed(false);
+            }}
+          />
+          <p className="text-right text-xs text-fixops-muted">
+            {failureCause.length}/{COMPLETION_REPORT_MAX}자
+          </p>
+          <Field
+            label="작업 내용"
+            as="textarea"
+            required
+            maxLength={COMPLETION_REPORT_MAX}
+            value={workContent}
+            disabled={inputDisabled}
+            placeholder="수리·교체 등 실제 수행한 작업과 점검 결과를 입력하세요."
+            onChange={(e) => {
+              setWorkContent(e.target.value);
+              setConfirmed(false);
+            }}
+          />
+          <p className="text-right text-xs text-fixops-muted">
+            {workContent.length}/{COMPLETION_REPORT_MAX}자
+          </p>
+        </div>
+
         {/* 오류 메시지 */}
         {(error || grouped.error || planned.error) && (
           <Alert tone="error">{error || grouped.error || planned.error}</Alert>
@@ -767,14 +815,14 @@ export function OrderCompleteModal({
             type="checkbox"
             checked={confirmed}
             disabled={
-              inputDisabled || !loaded || !!grouped.error || !!planned.error
+              inputDisabled || !loaded || !completionReportValid(failureCause, workContent) ||
+              !!grouped.error || !!planned.error
             }
             onChange={(e) => setConfirmed(e.target.checked)}
           />
 
           <span className="text-sm">
-            부품 사용 내역과 미사용 부품 반환 수량을 확인했으며 작업 완료에
-            동의합니다.
+            작업 보고서와 부품 사용·반환 내역을 확인했으며 작업 완료에 동의합니다.
           </span>
         </label>
 

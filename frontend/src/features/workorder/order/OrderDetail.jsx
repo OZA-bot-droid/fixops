@@ -28,6 +28,7 @@ import { OrderPartUsageModal } from "../components/OrderPartUsageModal";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { usageCapabilities } from "../../inventory/inventoryPermissionPolicy.mjs";
 import { OrderCompleteModal } from "../components/OrderCompleteModal";
+import { WorkCompletionReport } from "../components/WorkCompletionReport";
 
 // 작업지시 첨부 사진 조회
 import RecordPhotos from "../components/RecordPhotos";
@@ -96,6 +97,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
               <Tabs
                 items={[
                   ["basic", "기본 정보"],
+                  ["completionReport", "작업 보고서"],
                   ["history", "상태 이력"],
 
                   // 관리자에게만 배정 이력 표시
@@ -209,6 +211,8 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     title="첨부 사진"
                   />
                 </>
+              ) : tab === "completionReport" ? (
+                <WorkCompletionReport report={w.completionReport} status={w.status} />
               ) : (
                 <OrderHistory
                   key={`${id}:${tab}`}
