@@ -5,12 +5,23 @@ on:
   pull_request:
     branches: [main, develop, "release/**"]
   workflow_dispatch:
+    inputs:
+      strict:
+        description: Require all mandatory implementations and tests
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      strict:
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: fixops-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+env:
+  STRICT_MODE: ${{ inputs.strict == true || github.ref_name == 'main' || startsWith(github.ref_name, 'release/') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') }}
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -165,7 +176,8 @@ jobs:
         shell: bash
         run: |
           missing=0
-          if [ "${{ matrix.service }}" = "ai-service" ]; then
+          service="${{ matrix.service }}"
+          if [[ "$service" == "ai-service" ]]; then
             files=(
               tests/unit/auth/test_household_occupancy_context.py
               tests/unit/auth/test_member_jwt_auth.py
@@ -173,98 +185,82 @@ jobs:
               tests/unit/auth/test_admin_ai_permission.py
               tests/unit/agent/test_inventory_mcp_tools.py
               tests/unit/agent/test_asset_mcp_tools.py
+              tests/unit/agent/test_workorder_tools.py
+              tests/unit/agent/test_booking_tools.py
+              tests/unit/agent/test_mcp_payload.py
               tests/unit/conversations/test_inventory_history_permission.py
               tests/unit/conversations/test_asset_history_permission.py
-              tests/unit/auth/test_workorder_read_authorization.py
-              tests/unit/agent/test_mcp_payload.py
-              tests/unit/agent/test_booking_tools.py
               tests/unit/conversations/test_stream_cancellation.py
               tests/unit/conversations/test_admin_chat_authorization.py
               tests/unit/conversations/test_rag_delivery_permission.py
+              tests/unit/conversations/test_conversation_message_idempotency.py
+              tests/unit/conversations/test_conversation_start_idempotency.py
+              tests/unit/conversations/test_history_context.py
               tests/unit/documents/test_document_tool_permissions.py
               tests/unit/documents/test_document_management_permission.py
+            )
+            implementations=(
+              app/agent/tools/workorder_tools.py
+              app/agent/tools/booking_tools.py
             )
           else
             files=(
               tests/test_inventory_delegation.py
               tests/test_asset_delegation.py
-              tests/test_workorder_delegation.py
+              tests/test_workorder_tool.py
+              tests/test_booking_tool.py
               tests/test_schedule_grpc_client.py
-              tests/test_booking_adapter.py
               tests/test_schedule_grpc_executor.py
               tests/test_schedule_grpc_integration.py
               tests/test_grpc_error_mapper.py
+              tests/test_http_tool_executor.py
               tests/test_mcp_grpc_integration.py
               tests/test_mcp_grpc_end_to_end.py
             )
-          fi
-          for f in "${files[@]}"; do
-            if [[ -f "$f" ]]; then
-              continue
-            fi
 
-            case "${{ matrix.service }}/$f" in
-              ai-service/tests/unit/auth/test_workorder_read_authorization.py|\
-              ai-service/tests/unit/agent/test_booking_tools.py|\
-              mcp-server/tests/test_workorder_delegation.py|\
-              mcp-server/tests/test_booking_adapter.py)
-                echo "::warning file=${{ matrix.service }}/$f::Test pending implementation"
-                ;;
-              *)
-                echo "::error file=${{ matrix.service }}/$f::Required test missing"
-                missing=1
-                ;;
-            esac
+            implementations=(
+              app/tools/workorder.py
+              app/tools/booking.py
+              fixops/schedule/v1/schedule_pb2.py
+              fixops/schedule/v1/schedule_pb2_grpc.py
+            )
+          fi
+          echo "Service: $service"
+          echo "Strict mode: $STRICT_MODE"
+          for f in "${implementations[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "::error file=$service/$f::Required implementation missing"
+              missing=1
+            fi
           done
-          exit "$missing"
+          for f in "${files[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "::error file=$service/$f::Required test missing"
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+          echo "All required implementations and tests exist."
       - name: AI unit tests
         if: ${{ !cancelled() && matrix.service == 'ai-service' && (steps.required.outcome == 'success' || steps.required.outcome == 'failure') }}
         shell: bash
         run: |
-          ignore_args=()
-          if [[ ! -f app/agent/tools/booking_tools.py ]]; then
-            echo "::warning::AI Booking Tool implementation pending"
-            ignore_args+=(
-              --ignore=tests/unit/agent/test_booking_tools.py
-            )
-          fi
-          if [[ ! -f app/agent/tools/workorder_tools.py ]] \
-            && [[ -f tests/unit/auth/test_workorder_read_authorization.py ]] \
-            && grep -q 'from app.agent.tools import workorder_tools' \
-              tests/unit/auth/test_workorder_read_authorization.py; then
-            echo "::warning::AI WorkOrder Tool implementation pending"
-            ignore_args+=(
-              --ignore=tests/unit/auth/test_workorder_read_authorization.py
-            )
-          fi
           uv run --locked pytest \
-            -q --tb=short tests/unit \
+            -q \
+            --tb=short \
+            tests/unit \
             -m 'not db and not external' \
-            "${ignore_args[@]}" \
             --junitxml=ci-tests.xml
       - name: MCP tests
         if: ${{ !cancelled() && matrix.service == 'mcp-server' && (steps.required.outcome == 'success' || steps.required.outcome == 'failure') }}
         shell: bash
         run: |
-          ignore_args=()
-
-          if [[ ! -f app/tools/workorder.py ]]; then
-            echo "::warning::WorkOrder Tool implementation pending"
-            ignore_args+=(
-              --ignore=tests/test_workorder_tool.py
-              --ignore=tests/test_workorder_delegation.py
-            )
-          fi
-          if [[ ! -f app/tools/booking.py ]]; then
-            echo "::warning::Booking Tool implementation pending"
-            ignore_args+=(
-              --ignore=tests/test_booking_tool.py
-              --ignore=tests/test_booking_adapter.py
-            )
-          fi
           uv run --locked python -m pytest \
-            -q --tb=short tests \
-            "${ignore_args[@]}" \
+            -q \
+            --tb=short \
+            tests \
             --junitxml=ci-tests.xml
       - name: Inventory legacy migration PostgreSQL regression
         if: ${{ !cancelled() && matrix.service == 'ai-service' && (steps.required.outcome == 'success' || steps.required.outcome == 'failure') }}
