@@ -83,7 +83,17 @@ services:
       - "${REDIS_BIND_IP:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
 
   rabbitmq:
-    image: rabbitmq:4.2.9-management
+    image: fixops-rabbitmq:4.2.9-management-hardened
+    pull_policy: build
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM rabbitmq:4.2.9-management
+        # Apply available Ubuntu security updates
+        RUN apt-get update \
+            && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+            && apt-get clean \
+            && rm -rf /var/lib/apt/lists/*
     hostname: rabbitmq
     restart: unless-stopped
     environment:
@@ -100,7 +110,8 @@ services:
     ports:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
-    # Refuse to start with missing/placeholder credentials; existing volumes retain credentials.
+    # Refuse to start with missing/placeholder credentials;
+    # existing volumes retain credentials.
     command:
       [
         "sh",

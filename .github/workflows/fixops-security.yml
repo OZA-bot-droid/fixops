@@ -154,20 +154,23 @@ jobs:
           - service: redis
             image: fixops-redis:7.4-alpine-hardened
           - service: rabbitmq
-            image: rabbitmq:4.2.9-management
+            image: fixops-rabbitmq:4.2.9-management-hardened
     steps:
       - uses: actions/checkout@v4
-      # Prepare Compose environment for hardened images.
+      # Prepare isolated Compose configuration.
       - name: Prepare isolated infrastructure build configuration
-        if: ${{ matrix.service == 'postgres' || matrix.service == 'redis' }}
         uses: ./.github/actions/ci-fixture
-      # Build hardened PostgreSQL image.
-      - name: Build hardened PostgreSQL image
+      # Build the actual hardened infrastructure image.
+      - name: Build hardened infrastructure image
+        shell: bash
+        run: |
+          docker compose build --pull ${{ matrix.service }}
+          docker image inspect "${{ matrix.image }}" >/dev/null
+      # Verify PostgreSQL runtime.
+      - name: Verify PostgreSQL runtime
         if: ${{ matrix.service == 'postgres' }}
         shell: bash
         run: |
-          docker compose build --pull postgres
-          docker image inspect "${{ matrix.image }}" >/dev/null
           docker run --rm \
             --entrypoint /usr/local/bin/gosu \
             "${{ matrix.image }}" \
@@ -176,21 +179,28 @@ jobs:
             --entrypoint postgres \
             "${{ matrix.image }}" \
             --version
-      # Build hardened Redis image.
-      - name: Build hardened Redis image
+      # Verify Redis runtime.
+      - name: Verify Redis runtime
         if: ${{ matrix.service == 'redis' }}
         shell: bash
         run: |
-          docker compose build --pull redis
-          docker image inspect "${{ matrix.image }}" >/dev/null
           docker run --rm \
             --entrypoint redis-server \
             "${{ matrix.image }}" \
             --version
-      # RabbitMQ still uses the official image.
-      - name: Pull infrastructure image
+      # Verify RabbitMQ runtime.
+      - name: Verify RabbitMQ runtime
         if: ${{ matrix.service == 'rabbitmq' }}
-        run: docker pull "${{ matrix.image }}"
+        shell: bash
+        run: |
+          docker run --rm \
+            --entrypoint dpkg-query \
+            "${{ matrix.image }}" \
+            -W libc-bin libc6
+          docker run --rm \
+            --entrypoint rabbitmq-plugins \
+            "${{ matrix.image }}" \
+            list -m -e
       - name: Scan infrastructure image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
