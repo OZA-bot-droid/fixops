@@ -2,14 +2,14 @@
 
 import json
 from typing import Literal
-
-from fastapi import HTTPException
-from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import (
     BaseModel,
     ConfigDict,
     model_validator,
 )
+
+from fastapi import HTTPException
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agent.token_budget import estimate_input_tokens
 from app.integrations.privacy import minimize_text
@@ -54,6 +54,7 @@ class RequestDecision(BaseModel):
 
     route: RequestRoute
     required_evidence: list[EvidenceType]
+    clarification: str | None = None
 
     # 필드 간의 관계 검증
     @model_validator(mode="after")
@@ -69,6 +70,22 @@ class RequestDecision(BaseModel):
 
         if len(self.required_evidence) != len(set(self.required_evidence)):
             raise ValueError("Duplicate evidence types")
+
+        if self.route != "UNCLEAR" and self.clarification is not None:
+            raise ValueError("Only UNCLEAR may include clarification")
+
+        if self.clarification is not None:
+            # 조회 결과 대신 짧은 추가 질문만 허용. 부적절한 문구는 기존 안내로 대체.
+            question = minimize_text(self.clarification.strip())
+            if (
+                not question
+                or len(question) > 240
+                or not question.endswith("?")
+                or not question.isprintable()
+            ):
+                self.clarification = None
+            else:
+                self.clarification = question
 
         return self
 
@@ -97,8 +114,9 @@ UNCLEAR_MESSAGE = (
 
 SCOPE_SYSTEM_MESSAGE = (
     "당신은 FixOps AI의 사용자 요청 분류기입니다. "
-    "사용자에게 직접 답변하거나 업무를 실행하지 말고 "
-    "실행 경로와 필요한 조회 근거만 결정하세요. "
+    "업무를 실행하거나 조회 결과를 답변하지 말고 "
+    "실행 경로와 필요한 조회 근거를 결정하세요. "
+    "UNCLEAR인 경우에만 사용자에게 전달할 추가 질문을 작성하세요. "
 
     "FixOps는 시설 관리, 설비, 점검, 문서, "
     "부품 재고, 작업 및 예약 업무를 지원합니다. "
@@ -107,8 +125,17 @@ SCOPE_SYSTEM_MESSAGE = (
     "OUT_OF_SCOPE: FixOps 업무와 무관한 "
     "일상 대화, 일반 상식, 오락, 창작 등의 요청. "
 
-    "UNCLEAR: 이전 업무 대화를 참고해도 "
-    "요청의 대상이나 목적을 판단할 수 없는 경우. "
+    "UNCLEAR: 이전 업무 대화를 참고해도 요청의 목적이나 대상이 "
+    "불명확하거나 조회에 필수적인 정보가 부족한 경우. "
+    "업무 목적이 명확하고 조회 조건이 충분하면 LOOKUP으로 분류하세요. "
+    "UNCLEAR의 clarification에는 부족한 정보만 묻는 240자 이하의 "
+    "자연스러운 한국어 존댓말 질문 하나를 작성하고 물음표로 끝내세요. "
+    "이전 대화에서 이미 확인한 정보는 다시 묻지 마세요. "
+    "짧은 후속 입력도 직전 추가 질문에 대한 답변인지 먼저 확인하세요. "
+    "업무 종류만 명시된 경우 해당 업무에서 무엇을 확인할지 질문하세요. "
+    "조회 결과, 추측한 업무 정보, 비밀 정보, 과거 조회값 또는 "
+    "사용할 수 있다고 확인되지 않은 기능을 추가 질문에 포함하지 마세요. "
+    "UNCLEAR 이외의 clarification은 반드시 null입니다. "
 
     "IDENTITY: FixOps AI 자신의 정체성, 이름, "
     "역할 및 지원 기능에 관한 단독 질문. "
@@ -180,7 +207,12 @@ SCOPE_SYSTEM_MESSAGE = (
     "작업지시의 현재 목록이나 상태는 LOOKUP으로 분류하고 필요한 근거를 지정하세요. "
     "특정 작업지시 ID가 확인되지 않은 방문 가능 시간 요청은 대화에서 대상을 "
     "확인하거나 작업지시 검색 근거를 함께 지정하세요. "
-    "대상이나 날짜가 불명확하여 조회할 수 없으면 UNCLEAR로 분류하세요. "
+    "대상이나 날짜가 불명확하여 조회할 수 없으면 UNCLEAR로 분류하고 "
+    "작업지시 ID와 방문 희망 날짜 중 아직 필요한 정보만 질문하세요. "
+    "예를 들어 방문 가능 시간을 확인하고 싶다는 요청에 두 정보가 모두 없으면 "
+    "어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요? 라고 질문하세요. "
+    "이미 작업지시가 확인되고 날짜만 없다면 날짜만 질문하세요. "
+    "대상과 날짜가 후속 대화에서 확인되면 BOOKING_AVAILABILITY 조회로 분류하세요. "
     "별도의 조회 없이 예약 생성, 변경, 취소 또는 확정만 요청하면 MUTATION_ONLY입니다. "
     "방문 가능 시간 확인과 예약 변경이 함께 요청되면 LOOKUP입니다. "
     "예약 내역, 작업 상태 변경 이력 및 최종 리포트 본문 조회는 현재 지원하지 않으므로 "

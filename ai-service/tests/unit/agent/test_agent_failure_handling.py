@@ -1,26 +1,26 @@
-import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
-from langchain_core.messages import (
-    AIMessage,
-    AIMessageChunk,
-    ToolMessage,
-)
 from openai import (
     APIConnectionError,
     APITimeoutError,
     InternalServerError,
 )
+from langchain_core.messages import (
+    AIMessage,
+    ToolMessage,
+    AIMessageChunk,
+)
 
-from app.agent import orchestrator, service
 from app.agent.final_answer import stream_final_answer
-from app.agent.request_scope import RequestDecision
+from app.agent import orchestrator, service
 from app.core.exceptions import AIProviderUnavailableError
 from app.schemas.auth import VerifiedUserContext
+from app.agent.request_scope import RequestDecision
 
 
 def make_user():
@@ -561,3 +561,39 @@ async def test_agent_rejects_invalid_final_message(
         )
 
     assert exc.value.status_code == 503
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "clarification, expected",
+    [
+        ("어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요?",
+         "어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요?"),
+        ("방문 희망 날짜를 알려주시겠어요?", "방문 희망 날짜를 알려주시겠어요?"),
+        ("설비와 관련해 어떤 정보를 확인할까요?", "설비와 관련해 어떤 정보를 확인할까요?"),
+        (None, orchestrator.UNCLEAR_MESSAGE),
+        ("   ", orchestrator.UNCLEAR_MESSAGE),
+        ("조회가 완료되었습니다.", orchestrator.UNCLEAR_MESSAGE),
+        ("가" * 241 + "?", orchestrator.UNCLEAR_MESSAGE),
+    ],
+)
+async def test_unclear_returns_clarification_without_agent(monkeypatch, clarification, expected):
+    agent = setup_agent(monkeypatch)
+    classify = AsyncMock(return_value=RequestDecision(
+        route="UNCLEAR", required_evidence=[], clarification=clarification,
+    ))
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    tool = SimpleNamespace(name="get_available_slots", ainvoke=AsyncMock())
+
+    answer = await orchestrator.run_agent(
+        "작업지시의 방문 가능 시간을 확인하고 싶어.",
+        make_user(),
+        tools=[tool],
+    )
+
+    assert answer == expected
+    classify.assert_awaited_once()
+    orchestrator.create_agent.assert_not_called()
+    agent.ainvoke.assert_not_awaited()
+    tool.ainvoke.assert_not_awaited()

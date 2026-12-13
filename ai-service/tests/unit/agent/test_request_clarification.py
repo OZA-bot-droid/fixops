@@ -1,0 +1,71 @@
+import json
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from pydantic import ValidationError
+
+from app.agent.request_scope import RequestDecision, classify_request_scope
+from app.schemas.chat import ChatTurn
+
+
+@pytest.mark.parametrize("route,evidence", [
+    ("LOOKUP", ["BOOKING_AVAILABILITY"]),
+    ("DIRECT_ANSWER", []),
+    ("OUT_OF_SCOPE", []),
+    ("MUTATION_ONLY", []),
+    ("IDENTITY", []),
+])
+def test_clarification_is_only_allowed_for_unclear(route, evidence):
+    with pytest.raises(ValidationError):
+        RequestDecision(
+            route=route, required_evidence=evidence, clarification="어떤 정보가 필요하세요?",
+        )
+
+
+def test_unclear_cannot_require_lookup():
+    with pytest.raises(ValidationError):
+        RequestDecision(
+            route="UNCLEAR", required_evidence=["BOOKING_AVAILABILITY"],
+            clarification="어느 날짜를 확인할까요?",
+        )
+
+
+def test_clarification_minimizes_recognizable_sensitive_text():
+    decision = RequestDecision(
+        route="UNCLEAR", required_evidence=[],
+        clarification="test@example.com 관련 정보를 확인할까요?",
+    )
+    assert decision.clarification == "[EMAIL] 관련 정보를 확인할까요?"
+
+
+@pytest.mark.asyncio
+async def test_classifier_uses_history_for_follow_up():
+    decision = RequestDecision(
+        route="LOOKUP", required_evidence=["BOOKING_AVAILABILITY"], clarification=None,
+    )
+    structured = Mock()
+    structured.ainvoke = AsyncMock(return_value={"parsed": decision, "parsing_error": None})
+    model = Mock()
+    model.with_structured_output.return_value = structured
+    history = [
+        ChatTurn(role="user", content="작업지시의 방문 가능 시간을 확인하고 싶어."),
+        ChatTurn(role="assistant", content="어떤 작업지시의 어느 날짜를 확인할까요?"),
+        ChatTurn(role="user", content="작업지시 3번"),
+        ChatTurn(role="assistant", content="방문 희망 날짜를 알려주시겠어요?"),
+    ]
+
+    result = await classify_request_scope(
+        model=model, message="2026-12-14", history=history,
+        model_name="gpt-4o", input_budget=24000,
+    )
+
+    assert result == decision
+    model.with_structured_output.assert_called_once_with(
+        RequestDecision, method="json_schema", strict=True, include_raw=True,
+    )
+    system, user = structured.ainvoke.call_args.args[0]
+    assert "이미 확인한 정보는 다시 묻지 마세요" in system.content
+    assert json.loads(user.content) == {
+        "history": [turn.model_dump() for turn in history],
+        "message": "2026-12-14",
+    }
