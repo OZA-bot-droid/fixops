@@ -1,5 +1,7 @@
 
+import json
 from types import SimpleNamespace
+from mcp.server.mcpserver.exceptions import ToolError
 from unittest.mock import Mock
 
 import httpx
@@ -161,6 +163,8 @@ async def test_search_work_orders_success(
     )
 
     assert result["ok"] is True
+    assert result["toolName"] == "search_work_orders"
+    assert result["traceId"]
     assert result["data"]["count"] == 1
     assert result["data"]["truncated"] is False
 
@@ -249,10 +253,14 @@ async def test_invalid_service_key(
         handler,
     )
 
-    result = await search_work_orders(
-        title="소화펌프",
-        ctx=make_context(key="invalid"),
-    )
+    with pytest.raises(ToolError) as exc:
+        await search_work_orders(
+            title="소화펌프",
+            ctx=make_context(key="invalid"),
+        )
+    result = json.loads(str(exc.value))
+    assert result["toolName"] == "search_work_orders"
+    assert result["traceId"]
 
     assert result["ok"] is False
 
@@ -281,11 +289,15 @@ async def test_invalid_organization(
         handler,
     )
 
-    result = await search_work_orders(
-        ctx=make_context(
-            organization_id="-1",
-        ),
-    )
+    with pytest.raises(ToolError) as exc:
+        await search_work_orders(
+            ctx=make_context(
+                organization_id="-1",
+            ),
+        )
+    result = json.loads(str(exc.value))
+    assert result["toolName"] == "search_work_orders"
+    assert result["traceId"]
 
     assert result["ok"] is False
 
@@ -312,9 +324,13 @@ async def test_workorder_access_denied(
         handler,
     )
 
-    result = await search_work_orders(
-        ctx=make_context(),
-    )
+    with pytest.raises(ToolError) as exc:
+        await search_work_orders(
+            ctx=make_context(),
+        )
+    result = json.loads(str(exc.value))
+    assert result["toolName"] == "search_work_orders"
+    assert result["traceId"]
 
     assert result["ok"] is False
 
@@ -346,9 +362,13 @@ async def test_workorder_dependency_unavailable(
         handler,
     )
 
-    result = await search_work_orders(
-        ctx=make_context(),
-    )
+    with pytest.raises(ToolError) as exc:
+        await search_work_orders(
+            ctx=make_context(),
+        )
+    result = json.loads(str(exc.value))
+    assert result["toolName"] == "search_work_orders"
+    assert result["traceId"]
 
     assert result["ok"] is False
 

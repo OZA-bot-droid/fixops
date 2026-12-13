@@ -14,6 +14,7 @@ from pydantic import Field
 from mcp.server.mcpserver import Context
 
 from app.core.config import get_settings
+from app.core.mcp_result_adapter import adapt_tool_result
 from app.core.delegation import parse_delegation
 from app.core.grpc_error_mapper import map_grpc_error
 
@@ -23,7 +24,7 @@ from app.clients.schedule_grpc_client import (
 )
 
 from app.services.schedule_grpc_executor import execute_grpc_tool
-from app.schemas.tool_result import ToolFailure
+from app.schemas.tool_result import ToolFailure, build_tool_success, build_tool_failure
 
 from fixops.schedule.v1 import schedule_pb2_grpc
 from app.tools.booking_extended import register_extended
@@ -34,16 +35,17 @@ MAX_INT64 = 2**63 - 1
 # Booking MCP 오류 응답
 def _error(
     code: str,
+    *,
+    trace_id: str,
     retryable: bool = False,
 ) -> dict[str, Any]:
 
-    return {
-        "ok": False,
-        "error": {
-            "code": code,
-            "retryable": retryable,
-        },
-    }
+    return build_tool_failure(
+        tool_name="get_available_slots",
+        code=code,
+        retryable=retryable,
+        trace_id=trace_id,
+    ).model_dump(by_alias=True)
 
 
 # 예약 가능 시간 조회 실행
@@ -53,6 +55,7 @@ async def execute_booking(
     headers,
 ) -> dict[str, Any]:
 
+    trace_id = str(uuid4())
     settings = get_settings()
 
     # 1. 위임 인증 검증
@@ -62,7 +65,7 @@ async def execute_booking(
     )
 
     if context is None:
-        return _error("UNAUTHENTICATED")
+        return _error("UNAUTHENTICATED", trace_id=trace_id)
 
     # 2. Booking 및 gRPC 활성화 여부 확인
     if (
@@ -71,6 +74,7 @@ async def execute_booking(
     ):
         return _error(
             "DEPENDENCY_UNAVAILABLE",
+            trace_id=trace_id,
             retryable=True,
         )
 
@@ -84,15 +88,13 @@ async def execute_booking(
             target_date,
         )
     ):
-        return _error("INVALID_INPUT")
+        return _error("INVALID_INPUT", trace_id=trace_id)
 
     try:
         date.fromisoformat(target_date)
 
     except ValueError:
-        return _error("INVALID_INPUT")
-
-    trace_id = str(uuid4())
+        return _error("INVALID_INPUT", trace_id=trace_id)
 
     try:
 
@@ -151,6 +153,7 @@ async def execute_booking(
 
             return _error(
                 result.error.code,
+                trace_id=trace_id,
                 retryable=result.error.retryable,
             )
 
@@ -167,10 +170,11 @@ async def execute_booking(
         ]
 
         # 8. MCP 성공 응답
-        return {
-            "ok": True,
-            "data": data,
-            "meta": {
+        return build_tool_success(
+            tool_name="get_available_slots",
+            trace_id=trace_id,
+            data=data,
+            meta={
                 "sourceService": "workorder",
                 "visibility": (
                     "complex"
@@ -183,7 +187,7 @@ async def execute_booking(
                 "complexId": context.complex_id,
                 "operation": "BOOKING_WRITE",
             },
-        }
+        ).model_dump(by_alias=True)
 
     except grpc.RpcError as exc:
 
@@ -195,6 +199,7 @@ async def execute_booking(
 
         return _error(
             failure.error.code,
+            trace_id=trace_id,
             retryable=failure.error.retryable,
         )
 
@@ -206,6 +211,7 @@ async def execute_booking(
     ):
         return _error(
             "DEPENDENCY_UNAVAILABLE",
+            trace_id=trace_id,
             retryable=True,
         )
 
@@ -214,6 +220,7 @@ async def execute_booking(
 def register(mcp: Any) -> None:
 
     @mcp.tool()
+    @adapt_tool_result
     async def get_available_slots(
         workOrderId: Annotated[
             int,

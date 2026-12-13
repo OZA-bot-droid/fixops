@@ -112,6 +112,8 @@ async def test_booking_tool_success():
         )
 
         assert result["ok"] is True
+        assert result["toolName"] == "get_available_slots"
+        assert result["traceId"]
 
         assert result["meta"]["sourceService"] == "workorder"
         assert result["meta"]["resourceId"] == "26"

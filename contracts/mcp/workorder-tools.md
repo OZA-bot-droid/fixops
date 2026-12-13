@@ -85,3 +85,7 @@
 ## 5. 검증
 
 기존 `test_workorder_tool.py`, `test_workorder_client.py`, 신규 `test_workorder_read_client.py`, `test_workorder_read_tools.py` 회귀 통과. AI 연동 후 현재 권한 재검증/과거 답변 마스킹은 AI 담당 범위.
+
+
+### AI 연동 공통 응답 (기본 조회 Tool)
+`search_work_orders`, `get_my_work_orders`, `get_work_order`, `get_available_slots`는 공통 `toolName`, `traceId`를 성공·실패 응답에 포함한다. 성공의 기존 `data`, `meta`는 유지하고, 실패는 기존 `error.code`, `error.retryable`을 보존하여 MCP `ToolError` (`isError=true`)로 반환한다. 그 외 확장 Tool 및 변경 Gateway의 계약과 활성화 정책은 변경하지 않는다.

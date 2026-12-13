@@ -126,3 +126,7 @@ Proto 성공: schedule(ScheduleItem, technicianName/requestedByName 포함), pro
 - Java 9 query + 2 command RPC, Python booking client/extended 테스트, 3-5 gateway 신규 2개 테스트 및 전체 331개 테스트 통과 로그 확인.
 - 원격 3-3 확장 Python 소스 미확인: 로컬 `tools/list`로 9개 조회 Tool 인자/기본값/limit 및 응답 meta 확인, 실제 create/cancel 결과 확인 후 본 계약 최종 승인.
 - AI 사용자 확인 UI 및 토큰 발급은 AI 담당자 연동 필요. 세대 계정의 MCP 활성화는 현재 AI 접근 정책 및 Java 권한 검증을 별도 확인한다.
+
+
+### AI 연동 공통 응답 (기본 조회 Tool)
+`search_work_orders`, `get_my_work_orders`, `get_work_order`, `get_available_slots`는 공통 `toolName`, `traceId`를 성공·실패 응답에 포함한다. 성공의 기존 `data`, `meta`는 유지하고, 실패는 기존 `error.code`, `error.retryable`을 보존하여 MCP `ToolError` (`isError=true`)로 반환한다. 그 외 확장 Tool 및 변경 Gateway의 계약과 활성화 정책은 변경하지 않는다.
