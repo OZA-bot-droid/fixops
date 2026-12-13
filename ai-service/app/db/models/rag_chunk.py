@@ -2,11 +2,11 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Integer,
     ForeignKey,
+    Index,
+    Integer,
     Text,
     UniqueConstraint,
-    Index,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column

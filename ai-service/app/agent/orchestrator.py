@@ -8,25 +8,25 @@ from langchain.agents import create_agent
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 
-from app.agent.freshness import required_tool_groups, successful_tools
-from app.agent.token_budget import build_budget_middleware
-from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
 from app.agent.final_answer import (
     stream_final_answer,
     validate_answer_completion,
     validate_answer_content,
 )
+from app.agent.freshness import required_tool_groups, successful_tools
+from app.agent.privacy import ModelPrivacyMiddleware
+from app.agent.request_scope import (
+    OUT_OF_SCOPE_MESSAGE,
+    READ_ONLY_MESSAGE,
+    UNCLEAR_MESSAGE,
+    classify_request_scope,
+)
+from app.agent.token_budget import build_budget_middleware
 from app.core.config import get_settings
 from app.integrations.llm import get_llm
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.chat import ChatTurn
-from app.agent.request_scope import (
-    classify_request_scope,
-    OUT_OF_SCOPE_MESSAGE,
-    UNCLEAR_MESSAGE,
-    READ_ONLY_MESSAGE,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -584,7 +584,7 @@ def build_system_message(
         "지원 가능한 기능을 소개할 때는 현재 실제로 제공된 "
         "Tool과 구현된 기능만 설명하세요. "
         "향후 구현 예정인 기능을 현재 사용할 수 있는 "
-        "기능처럼 소개하지 마세요. "
+        "기능처럼 소개하지 마세요. ",
 
         # 답변 스타일
         "사용자의 질문에 명확하고 정확하게 답변하세요.",

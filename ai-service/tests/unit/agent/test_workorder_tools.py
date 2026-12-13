@@ -8,7 +8,9 @@ from pydantic import ValidationError
 
 from app.agent.tools import workorder_tools
 from app.conversations.access import (
-    WorkOrderAccess, collect_workorder_dependencies, message_is_accessible,
+    WorkOrderAccess,
+    collect_workorder_dependencies,
+    message_is_accessible,
     workorder_sources_accessible,
 )
 from app.schemas.auth import VerifiedUserContext

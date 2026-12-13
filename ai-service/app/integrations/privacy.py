@@ -4,7 +4,6 @@ Do not use this as an ACL or a substitute for synthetic demo data.
 """
 import re
 
-
 _PATTERNS = (
     (re.compile(r"(?i)\bBearer[ \t]+[A-Za-z0-9._~+/\-=]{8,}"), "Bearer [REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"), "[JWT]"),

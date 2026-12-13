@@ -6,7 +6,10 @@ from app.conversations.access import require_workorder_sources
 from app.core.config import get_settings
 from app.integrations.mcp_client import invoke_tool
 from app.integrations.workorder_arguments import (
-    Priority, Status, WorkOrderDetailArguments, WorkOrderSearchArguments,
+    Priority,
+    Status,
+    WorkOrderDetailArguments,
+    WorkOrderSearchArguments,
 )
 from app.schemas.auth import VerifiedUserContext
 

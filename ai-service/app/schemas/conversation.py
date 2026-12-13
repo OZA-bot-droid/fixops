@@ -4,8 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.rag_source import RagSource
 from app.schemas.mcp_source import McpSource
+from app.schemas.rag_source import RagSource
 
 
 # 새로운 대화 생성 요청 데이터 model

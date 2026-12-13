@@ -8,8 +8,8 @@ from openai import (
     RateLimitError,
 )
 
-from app.core.exceptions import AIProviderUnavailableError
 from app.core.config import get_settings
+from app.core.exceptions import AIProviderUnavailableError
 from app.integrations.privacy import minimize_text
 
 

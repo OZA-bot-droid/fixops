@@ -3,7 +3,9 @@ import importlib.util
 import os
 from pathlib import Path
 from types import SimpleNamespace
+
 import psycopg
+
 
 def test_legacy_dependency_migration_preserves_data(monkeypatch):
     path=Path("alembic/versions/20261209_001_inventory_history_dependencies.py")

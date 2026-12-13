@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
-from unittest.mock import AsyncMock
-from types import SimpleNamespace
 from fastapi import HTTPException
+
 from app.api.dependencies import authorization as auth
 from app.schemas.auth import VerifiedUserContext
 

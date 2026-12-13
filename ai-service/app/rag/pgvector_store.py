@@ -4,10 +4,10 @@ import math
 
 import psycopg
 
-from app.rag.document_models import DocumentChunk
-from app.rag.vector_search import SearchResult
-from app.rag.keyword_search import build_keyword_query
 from app.core.validation import validate_complex_id, validate_positive_ids
+from app.rag.document_models import DocumentChunk
+from app.rag.keyword_search import build_keyword_query
+from app.rag.vector_search import SearchResult
 
 
 # PostgreSQL에서 반환한 데이터를 프로그램 내부의 검색 결과 객체로 변환하는 모듈 내부 보조 함수

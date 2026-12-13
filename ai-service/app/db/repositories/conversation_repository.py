@@ -1,3 +1,4 @@
+import hashlib
 import json
 from uuid import UUID, uuid4
 
@@ -5,12 +6,12 @@ import psycopg
 from fastapi.encoders import jsonable_encoder
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-import hashlib
 
 from app.db.repositories.idempotency_repository import (
     IdempotencyConflict,
     IdempotencyKeyReuse,
 )
+
 
 class ConversationConflictError(Exception):
     """조회 이후 다른 요청이 대화를 변경한 경우"""

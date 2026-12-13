@@ -14,8 +14,8 @@ from app.db.repositories.idempotency_repository import (
     IdempotencyConflict,
     IdempotencyKeyReuse,
 )
-from app.schemas.conversation import MessageCreate
 from app.schemas.auth import VerifiedUserContext
+from app.schemas.conversation import MessageCreate
 
 
 def make_params():

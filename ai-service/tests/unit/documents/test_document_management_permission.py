@@ -1,9 +1,11 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from fastapi import HTTPException
+
 from app.api.dependencies import authorization as auth
 from app.api.routes import documents
 from app.schemas.auth import VerifiedUserContext

@@ -9,20 +9,20 @@ from typing import Annotated
 from langchain_core.tools import tool
 from pydantic import Field
 
-from app.core.config import get_settings
-from app.api.dependencies.authorization import authorize_inventory_read
-from app.schemas.auth import VerifiedUserContext
-from app.integrations.mcp_client import invoke_tool
-from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
-from app.integrations.inventory_arguments import (
-    PartStockArguments,
-    LowStockArguments,
-    SearchPartsArguments,
-)
 from app.agent.tools.mcp_tool_executor import (
     McpToolExecutor,
     build_mcp_headers,
 )
+from app.api.dependencies.authorization import authorize_inventory_read
+from app.core.config import get_settings
+from app.integrations.inventory_arguments import (
+    LowStockArguments,
+    PartStockArguments,
+    SearchPartsArguments,
+)
+from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
+from app.integrations.mcp_client import invoke_tool
+from app.schemas.auth import VerifiedUserContext
 
 
 def create_inventory_tools(

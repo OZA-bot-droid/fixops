@@ -3,27 +3,26 @@
 import asyncio
 from dataclasses import dataclass
 
-from fastapi import HTTPException
 import psycopg
+from fastapi import HTTPException
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app.db.connection import connect_database
 from app.api.dependencies.authorization import (
-    authorize_inventory_read,
     authorize_asset_read,
     authorize_document_management,
+    authorize_inventory_read,
     authorize_workorder_admin_read,
     authorize_workorder_my_read,
 )
+from app.db.connection import connect_database
+from app.integrations.booking_authorization import authorize_booking_availability
 from app.integrations.workorder_authorization import (
     MAX_BATCH,
     MAX_ID,
-    authorize_workorder_items
+    authorize_workorder_items,
 )
 from app.schemas.mcp_source import McpSource
-from app.integrations.booking_authorization import authorize_booking_availability
-
 
 # 실제 문서 ID와 구분되는 내부 접근 권한 식별자
 _DOCUMENT_LISTING_ADMIN = -1

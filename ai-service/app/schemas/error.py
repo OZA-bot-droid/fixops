@@ -3,7 +3,6 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-
 class ErrorDetail(BaseModel):
     """오류 코드와 메시지를 담는 model class"""
     code: str

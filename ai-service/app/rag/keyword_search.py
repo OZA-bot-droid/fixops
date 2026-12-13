@@ -2,7 +2,6 @@
 
 import re
 
-
 # 검색과 직접적인 관련성이 낮은 질문 표현
 _STOP_WORDS = frozenset({
     "알려줘",

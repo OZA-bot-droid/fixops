@@ -7,8 +7,8 @@ import pytest
 
 from app.conversations import service
 from app.conversations.history import count_history_tokens
-from app.schemas.chat import ChatTurn
 from app.schemas.auth import VerifiedUserContext
+from app.schemas.chat import ChatTurn
 
 
 def pair(sequence, text):

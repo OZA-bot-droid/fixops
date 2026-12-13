@@ -2,10 +2,10 @@
 import json
 
 from app.agent.request_scope import RequestDecision
-from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
 from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
-from app.integrations.workorder_response import ALLOWED_WORKORDER_TOOLS
 from app.integrations.booking_response import ALLOWED_BOOKING_TOOLS
+from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
+from app.integrations.workorder_response import ALLOWED_WORKORDER_TOOLS
 
 # | : 두 집합의 합집합을 만드는 연산자
 MCP_TOOLS = (

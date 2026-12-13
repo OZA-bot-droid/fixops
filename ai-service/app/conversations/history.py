@@ -1,7 +1,8 @@
 """DB에 저장된 메시지를 Agent의 대화 이력으로 변환하고 Token Budget을 관리"""
 
-import tiktoken
 import re
+
+import tiktoken
 
 from app.schemas.chat import ChatTurn
 

@@ -2,24 +2,33 @@
 import asyncio
 import json
 import logging
+from urllib.parse import urlsplit
 
 import httpx2
-from opentelemetry.trace import SpanKind
-from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from urllib.parse import urlsplit
+from opentelemetry.trace import SpanKind
 
 from app.core.config import get_settings
-from app.integrations.inventory_response import validate_inventory_response, ALLOWED_INVENTORY_TOOLS
-from app.integrations.inventory_arguments import validate_inventory_arguments
-from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_response
 from app.integrations.asset_arguments import validate_asset_arguments
-from app.integrations.workorder_arguments import validate_workorder_arguments
-from app.integrations.workorder_response import ALLOWED_WORKORDER_TOOLS, validate_workorder_response
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_response
 from app.integrations.booking_arguments import validate_booking_arguments
-from app.integrations.booking_response import ALLOWED_BOOKING_TOOLS, validate_booking_response
+from app.integrations.booking_response import (
+    ALLOWED_BOOKING_TOOLS,
+    validate_booking_response,
+)
+from app.integrations.inventory_arguments import validate_inventory_arguments
+from app.integrations.inventory_response import (
+    ALLOWED_INVENTORY_TOOLS,
+    validate_inventory_response,
+)
+from app.integrations.workorder_arguments import validate_workorder_arguments
+from app.integrations.workorder_response import (
+    ALLOWED_WORKORDER_TOOLS,
+    validate_workorder_response,
+)
+from app.observability.spans import operation_span, trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -244,8 +253,7 @@ async def _invoke_tool(
             if response.is_error:
                 prefix = f"Error executing tool {name}: "
 
-                if raw_text.startswith(prefix):
-                    raw_text = raw_text[len(prefix):]
+                raw_text = raw_text.removeprefix(prefix)
 
             payload = json.loads(raw_text)
 

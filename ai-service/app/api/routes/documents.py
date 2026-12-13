@@ -1,6 +1,7 @@
 """요청 파라미터 검증, HTTP 응답"""
 from typing import Literal
 
+from anyio import from_thread
 from fastapi import (
     APIRouter,
     Depends,
@@ -10,7 +11,6 @@ from fastapi import (
     Query,
     UploadFile,
 )
-from anyio import from_thread
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -19,6 +19,7 @@ from app.api.dependencies.authentication import (
     require_verified_user,
 )
 from app.api.dependencies.authorization import authorize_document_management
+from app.api.exception_handlers import build_error_response
 from app.db.connection import connect_database
 from app.documents.service import (
     DuplicateDocumentError,
@@ -26,13 +27,14 @@ from app.documents.service import (
     revoke_pdf_document_grant,
     save_pdf_document,
     update_pdf_document_visibility,
+)
+from app.documents.service import (
     list_documents as get_documents_list,
 )
-from app.api.exception_handlers import build_error_response
 from app.rag.pdf_extractor import MAX_PDF_BYTES, PDFValidationError
 from app.rag.pdf_isolation import PDFProcessingBusy, PDFProcessingTimeout
-from app.schemas.success import SuccessResponse, build_success_response
 from app.schemas.auth import VerifiedUserContext
+from app.schemas.success import SuccessResponse, build_success_response
 
 router = APIRouter(
     prefix="/ai/documents",

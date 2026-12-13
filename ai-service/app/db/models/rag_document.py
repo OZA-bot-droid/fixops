@@ -1,14 +1,14 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    DateTime,
     BigInteger,
     Boolean,
     CheckConstraint,
+    DateTime,
     ForeignKey,
     Index,
-    Text,
     Integer,
+    Text,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column

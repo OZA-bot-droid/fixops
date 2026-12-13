@@ -1,8 +1,9 @@
 """AI 문서 Tool의 역할별 노출 정책 테스트."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi import HTTPException
-from unittest.mock import AsyncMock
 
 from app.agent.tools.document_tools import create_document_tools
 from app.schemas.auth import VerifiedUserContext
@@ -262,6 +263,7 @@ async def test_denied_listing_does_not_record_execution(
 @pytest.mark.asyncio
 async def test_admin_search_revoked_after_retrieval(monkeypatch):
     from unittest.mock import AsyncMock, Mock, call
+
     from app.agent.tools import document_tools
 
     scope = SimpleNamespace(member_id=10, organization_id=20, complex_id=None)
@@ -311,6 +313,7 @@ async def test_summary_scope_rechecked_after_retrieval(
     """문서 요약 자료 조회 이후 권한 검증 실패 시 자료 전달을 차단한다."""
 
     from unittest.mock import AsyncMock, call
+
     from app.agent.tools import document_tools
 
     scope = SimpleNamespace(
@@ -456,6 +459,7 @@ async def test_document_tool_rejects_revoked_acl(
 ):
     """문서 ACL 검증 실패 시 근거 및 실행 성공 기록을 남기지 않는다."""
     from unittest.mock import AsyncMock, Mock
+
     from app.agent.tools import document_tools
 
     scope = SimpleNamespace(

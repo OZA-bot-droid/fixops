@@ -1,26 +1,26 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    ToolMessage,
+)
 from openai import (
     APIConnectionError,
     APITimeoutError,
     InternalServerError,
 )
-from langchain_core.messages import (
-    AIMessage,
-    ToolMessage,
-    AIMessageChunk,
-)
 
-from app.agent.final_answer import stream_final_answer
 from app.agent import orchestrator, service
+from app.agent.final_answer import stream_final_answer
+from app.agent.request_scope import RequestDecision
 from app.core.exceptions import AIProviderUnavailableError
 from app.schemas.auth import VerifiedUserContext
-from app.agent.request_scope import RequestDecision
 
 
 def make_user():

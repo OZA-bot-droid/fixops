@@ -7,8 +7,10 @@ from fastapi import HTTPException
 
 from app.agent.tools import booking_tools
 from app.conversations.access import (
-    WorkOrderAccess, collect_workorder_dependencies, message_is_accessible,
+    WorkOrderAccess,
+    collect_workorder_dependencies,
     inherited_access_dependencies,
+    message_is_accessible,
 )
 from app.schemas.auth import VerifiedUserContext
 

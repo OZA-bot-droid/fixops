@@ -11,8 +11,8 @@ from app.db.repositories.idempotency_repository import (
     IdempotencyConflict,
     IdempotencyKeyReuse,
 )
-from app.schemas.conversation import ConversationStartRequest
 from app.schemas.auth import VerifiedUserContext
+from app.schemas.conversation import ConversationStartRequest
 
 
 @pytest.fixture(autouse=True)

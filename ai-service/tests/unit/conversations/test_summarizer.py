@@ -1,5 +1,5 @@
-from app.conversations.summarizer import build_older_summary
 from app.conversations.history import count_history_tokens
+from app.conversations.summarizer import build_older_summary
 
 
 def test_summary_is_bounded_and_preserves_roles():

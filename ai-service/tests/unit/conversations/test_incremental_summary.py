@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage
 import pytest
+from langchain_core.messages import AIMessage
 
 from app.conversations import incremental_summary as summary
 from app.conversations.history import count_history_tokens

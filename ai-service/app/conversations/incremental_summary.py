@@ -6,9 +6,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from psycopg.rows import dict_row
 
 from app.conversations.access import (
+    filter_history_messages,
+    get_allowed_document_ids,
     inherited_access_dependencies,
-    filter_history_messages, get_allowed_document_ids,
-    message_is_accessible, referenced_document_ids,
+    message_is_accessible,
+    referenced_document_ids,
     workorder_sources_accessible,
 )
 from app.conversations.history import count_history_tokens
@@ -16,8 +18,8 @@ from app.conversations.text_limits import bounded_excerpt
 from app.db.connection import connect_database
 from app.db.repositories import summary_repository as repo
 from app.integrations.llm import get_llm
-from app.schemas.chat import ChatTurn
 from app.integrations.privacy import minimize_text
+from app.schemas.chat import ChatTurn
 
 logger = logging.getLogger(__name__)
 

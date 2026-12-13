@@ -159,6 +159,7 @@ async def test_verified_stream_final_content_mismatch_blocks_done():
 @pytest.mark.asyncio
 async def test_parallel_access_checks_wait_for_all_and_preserve_denial():
     from fastapi import HTTPException
+
     from app.conversations.access import await_access_checks
 
     entered = asyncio.Event()

@@ -1,37 +1,34 @@
-from uuid import UUID
-
 from copy import deepcopy
-from fastapi.responses import StreamingResponse
-from app.conversations.streaming import stream_agent_response
+from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.schemas.success import SuccessResponse, build_success_response
 from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
 from app.api.dependencies.authorization import (
+    authorize_admin_permission,
     authorize_document_access,
     authorize_household_chat,
-    authorize_admin_permission
 )
 from app.conversations.access import (
-    await_access_checks,
-    get_allowed_document_ids,
-    effective_document_role,
-    require_document_sources,
-    require_inventory_sources,
-    effective_inventory_access,
-    effective_asset_access,
-    require_asset_sources,
     ASSET_READ,
     INVENTORY_READ,
-    message_is_accessible,
+    await_access_checks,
+    effective_asset_access,
+    effective_document_role,
+    effective_inventory_access,
+    get_allowed_document_ids,
     mask_inaccessible_messages,
+    message_is_accessible,
     referenced_document_ids,
+    require_asset_sources,
+    require_document_sources,
+    require_inventory_sources,
     resolve_workorder_access,
     workorder_sources_accessible,
 )
@@ -39,8 +36,13 @@ from app.conversations.service import (
     send_conversation_message,
     start_conversation_message,
 )
+from app.conversations.streaming import stream_agent_response
 from app.db.connection import connect_database
 from app.db.repositories import conversation_repository as repo
+from app.db.repositories.idempotency_repository import (
+    IdempotencyConflict,
+    IdempotencyKeyReuse,
+)
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.conversation import (
     ConversationCreate,
@@ -52,8 +54,7 @@ from app.schemas.conversation import (
     MessageCreate,
     SendMessageResponse,
 )
-from app.db.repositories.idempotency_repository import IdempotencyKeyReuse, IdempotencyConflict
-
+from app.schemas.success import SuccessResponse, build_success_response
 
 router = APIRouter(
     prefix="/ai/conversations",

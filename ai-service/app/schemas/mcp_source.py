@@ -3,10 +3,10 @@
 from typing import Annotated, Literal
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    AwareDatetime,
     model_validator,
 )
 

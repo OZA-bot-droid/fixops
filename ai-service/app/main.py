@@ -1,15 +1,15 @@
+import logging
 from contextlib import asynccontextmanager
 
-import logging
 import psycopg
-
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.dependencies.authorization import member_authorization_lifespan
 from app.api.exception_handlers import (
     ai_provider_exception_handler,
     database_pool_exception_handler,
@@ -18,14 +18,15 @@ from app.api.exception_handlers import (
     unexpected_exception_handler,
     validation_exception_handler,
 )
-from app.api.dependencies.authorization import member_authorization_lifespan
-from app.api.upload_protection import UploadProtectionMiddleware
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.documents import router as document_router
-from app.core.safe_logging import configure_safe_logging
-from app.api.routes.notification_verification import router as notification_verification_router
+from app.api.routes.notification_verification import (
+    router as notification_verification_router,
+)
+from app.api.upload_protection import UploadProtectionMiddleware
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
-from app.db.connection import close_database_pool, open_database_pool, get_database_pool
+from app.core.safe_logging import configure_safe_logging
+from app.db.connection import close_database_pool, get_database_pool, open_database_pool
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
 
 

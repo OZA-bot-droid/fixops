@@ -3,8 +3,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.conversations.access import (
-    get_allowed_document_ids, referenced_document_ids,
-    message_is_accessible, mask_inaccessible_messages, REVOKED_MESSAGE,
+    REVOKED_MESSAGE,
+    get_allowed_document_ids,
+    mask_inaccessible_messages,
+    message_is_accessible,
+    referenced_document_ids,
 )
 from app.conversations.history import build_conversation_history
 

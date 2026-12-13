@@ -1,13 +1,13 @@
 import pytest
 
-from app.rag.vector_search import SearchResult, filter_relevant_results
 from app.rag.document_models import DocumentChunk
+from app.rag.evidence_validation import filter_keyword_evidence
+from app.rag.hybrid_search import reciprocal_rank_fusion
 from app.rag.keyword_search import (
     build_keyword_query,
     extract_identifiers,
 )
-from app.rag.evidence_validation import filter_keyword_evidence
-from app.rag.hybrid_search import reciprocal_rank_fusion
+from app.rag.vector_search import SearchResult, filter_relevant_results
 
 
 def result(score, *, chunk_index=0, content="pump"):

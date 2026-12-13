@@ -1,10 +1,10 @@
 """WorkOrder MCP 조회 응답과 인증 범위의 정합성을 검증."""
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.integrations.workorder_arguments import Status, Priority
+from app.integrations.workorder_arguments import Priority, Status
 
 ALLOWED_WORKORDER_TOOLS = frozenset({
     "search_work_orders", "get_my_work_orders", "get_work_order",

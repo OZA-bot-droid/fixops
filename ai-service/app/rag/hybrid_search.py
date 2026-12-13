@@ -4,7 +4,6 @@ from app.core.validation import validate_positive_ids
 from app.rag.document_models import DocumentChunk
 from app.rag.vector_search import SearchResult
 
-
 # 검색 순위에 따른 점수 차이를 조절하는 상수
 _RRF_K = 60
 

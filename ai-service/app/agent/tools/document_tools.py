@@ -8,17 +8,19 @@ from langchain_core.tools import BaseTool, tool
 from openai import APIConnectionError, APITimeoutError, InternalServerError
 from starlette.concurrency import run_in_threadpool
 
+from app.api.dependencies.authorization import (
+    authorize_document_access,
+    authorize_document_management,
+)
 from app.conversations.access import require_document_acl
-from app.api.dependencies.authorization import authorize_document_access, authorize_document_management
 from app.core.config import get_settings
 from app.db.connection import connect_database
-from app.documents.service import list_documents as get_accessible_documents
 from app.db.repositories.document_repository import list_searchable_documents
 from app.db.repositories.document_summary_repository import fetch_summary_excerpts
-from app.rag.retriever import retrieve_member_evidence
+from app.documents.service import list_documents as get_accessible_documents
 from app.rag.evidence_context import build_evidence_context
+from app.rag.retriever import retrieve_member_evidence
 from app.schemas.auth import VerifiedUserContext
-
 
 logger = logging.getLogger(__name__)
 
