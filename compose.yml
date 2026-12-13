@@ -277,6 +277,13 @@ services:
 
   ai-migrate:
     build: { context: ./ai-service }
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
     environment: &ai_db_env
       DB_HOST: postgres
       DB_PORT: 5432
