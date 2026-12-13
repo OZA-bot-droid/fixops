@@ -1,6 +1,7 @@
 import grpc
 import pytest
 import pytest_asyncio
+
 from app.core.delegation import DelegatedContext
 
 CONTEXT = DelegatedContext("test-token", 12, 34)
@@ -8,7 +9,6 @@ KEY = "g" * 48
 
 
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
-
 from fixops.schedule.v1 import (
     schedule_pb2,
     schedule_pb2_grpc,

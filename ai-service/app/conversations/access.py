@@ -3,27 +3,26 @@
 import asyncio
 from dataclasses import dataclass
 
-from fastapi import HTTPException
 import psycopg
+from fastapi import HTTPException
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app.db.connection import connect_database
 from app.api.dependencies.authorization import (
-    authorize_inventory_read,
     authorize_asset_read,
     authorize_document_management,
+    authorize_inventory_read,
     authorize_workorder_admin_read,
     authorize_workorder_my_read,
 )
+from app.db.connection import connect_database
+from app.integrations.booking_authorization import authorize_booking_availability
 from app.integrations.workorder_authorization import (
     MAX_BATCH,
     MAX_ID,
-    authorize_workorder_items
+    authorize_workorder_items,
 )
 from app.schemas.mcp_source import McpSource
-from app.integrations.booking_authorization import authorize_booking_availability
-
 
 # 실제 문서 ID와 구분되는 내부 접근 권한 식별자
 _DOCUMENT_LISTING_ADMIN = -1
@@ -176,14 +175,28 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
         if kind is not None and not isinstance(kind, str):
             raise ValueError("Invalid source kind")
 
-        if kind not in _WORKORDER_KINDS:
+        if kind == "mcp" and source.get("source_service") == "workorder":
+            # 공개 Source 자체에서도 정확한 권한 의존성을 복원한다.
+            mcp_source = McpSource.model_validate(source)
+            if mcp_source.tool_name == "search_work_orders":
+                dependency = WorkOrderDependencies(True, (tuple(mcp_source.resource_ids),))
+            elif mcp_source.tool_name == "get_my_work_orders":
+                dependency = WorkOrderDependencies(False, (tuple(mcp_source.resource_ids),), True)
+            elif mcp_source.tool_name == "get_available_slots":
+                item_id = int(mcp_source.resource_id.split(":", 1)[1])
+                dependency = WorkOrderDependencies(False, (), booking_batches=((item_id,),))
+            else:
+                item_id = int(mcp_source.resource_id.split(":", 1)[1])
+                dependency = WorkOrderDependencies(False, ((item_id,),))
+        elif kind in _WORKORDER_KINDS:
+            dependency = parse_workorder_marker(source)
+        else:
             continue
 
         marker_count += 1
         if marker_count > MAX_WORKORDER_MARKERS:
             raise ValueError("Too many WorkOrder markers")
 
-        dependency = parse_workorder_marker(source)
         admin_read |= dependency.admin_read
         my_read |= dependency.my_read
 
@@ -493,9 +506,8 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
                 except ValidationError:
                     continue
 
-                ids.add(
-                    _MCP_SERVICE_MARKERS[mcp_source.source_service]
-                )
+                if mcp_source.source_service in _MCP_SERVICE_MARKERS:
+                    ids.add(_MCP_SERVICE_MARKERS[mcp_source.source_service])
                 continue
 
             # 업무별 접근 권한 의존성 수집
@@ -655,6 +667,15 @@ def message_is_accessible(
             except ValidationError:
                 return False
 
+            if mcp_source.source_service == "workorder":
+                try:
+                    collect_workorder_dependencies(sources)
+                except ValueError:
+                    return False
+                if not pending_workorder and not workorder_sources_accessible(sources, workorder_access):
+                    return False
+                continue
+
             marker = _MCP_SERVICE_MARKERS[mcp_source.source_service]
 
             if marker not in allowed_ids:
@@ -796,7 +817,10 @@ async def filter_workorder_history(messages, *, user, complex_id, access_token):
 
 def has_workorder_dependency(sources):
     return isinstance(sources, list) and any(
-        isinstance(source, dict) and source.get("kind") in _WORKORDER_KINDS
+        isinstance(source, dict) and (
+            source.get("kind") in _WORKORDER_KINDS
+            or (source.get("kind") == "mcp" and source.get("source_service") == "workorder")
+        )
         for source in sources
     )
 

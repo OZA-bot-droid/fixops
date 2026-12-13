@@ -1,7 +1,9 @@
 """Live booking availability decisions. No grant cache, redirect or fallback."""
 import re
+
 import httpx
 from fastapi import HTTPException
+
 from app.core.config import get_settings
 from app.schemas.auth import VerifiedUserContext
 

@@ -9,11 +9,12 @@ MCP 응답 변환 함수
 """
 
 import json
-from typing import Any
 from functools import wraps
+from typing import Any
+
 from mcp.server.mcpserver.exceptions import ToolError
 
-from app.schemas.tool_result import ToolFailure, ToolSuccess
+from app.schemas.tool_result import ToolFailure, ToolSuccess, ToolSuccessWithMeta
 
 
 def to_mcp_result(
@@ -46,9 +47,8 @@ def adapt_tool_result(tool):
         result = await tool(*args, **kwargs)
 
         if result["ok"] is True:
-            return to_mcp_result(
-                ToolSuccess.model_validate(result)
-            )
+            model = ToolSuccessWithMeta if "meta" in result else ToolSuccess
+            return to_mcp_result(model.model_validate(result))
 
         return to_mcp_result(
             ToolFailure.model_validate(result)

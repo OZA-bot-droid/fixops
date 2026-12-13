@@ -1,30 +1,35 @@
 import Icon from "../../../components/ui/Icon.jsx";
 
 // 실제 구현된 조회 Tool 범위 내의 질문 예시이며 접근 권한을 부여하지 않는다.
-const questions = [
-  {
-    title: "설비 검색",
-    icon: "settings",
-    prompt: "등록된 급수 펌프를 찾아줘.",
-  },
-  {
-    title: "부품 재고 조회",
-    icon: "boxes",
-    prompt: "등록된 부품과 현재 재고 수량을 알려줘.",
-  },
-  {
-    title: "부족 재고 확인",
-    icon: "clipboard-check",
-    prompt: "안전재고 미만인 부품을 알려줘.",
-  },
-  {
-    title: "시설 매뉴얼 검색",
-    icon: "file-search",
-    prompt: "급수 펌프의 점검 방법을 등록된 매뉴얼에서 찾아줘.",
-  },
-];
+function getQuestions(role) {
+  return [
+    {
+      title: "설비 검색",
+      icon: "settings",
+      prompt: "등록된 급수 펌프 설비 정보를 알려줘.",
+    },
+    {
+      title: "부품 재고 조회",
+      icon: "boxes",
+      prompt: "안전재고 미만인 부품을 알려줘.",
+    },
+    {
+      title: "작업지시 조회",
+      icon: "clipboard",
+      prompt: role === "TECHNICIAN"
+        ? "나에게 배정된 작업지시를 알려줘."
+        : "현재 진행 중인 작업지시를 알려줘.",
+    },
+    {
+      title: "방문 가능 시간 조회",
+      icon: "calendar",
+      prompt: "작업지시의 방문 가능 시간을 확인하고 싶어.",
+    },
+  ];
+}
 
-export default function SuggestedQuestions({ onSelect, compact = false }) {
+export default function SuggestedQuestions({ onSelect, compact = false, role }) {
+  const questions = getQuestions(role);
   return (
     <div className="mx-auto my-auto w-full max-w-2xl py-4 sm:py-6">
       <div className="mb-5 text-center">

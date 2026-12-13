@@ -21,6 +21,8 @@ import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
 import com.fixops.workorder.common.client.AssetClient;
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient.MemberNameContext;
+import com.fixops.workorder.common.security.client.ScopedMemberNames;
+import com.fixops.workorder.common.security.client.ScopedMemberNames.Scope;
 import lombok.extern.slf4j.Slf4j;
 
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -239,7 +242,7 @@ public class WorkOrderService {
                         assignedTo,
                         keyword,
                         pageable
-                )
+                ), bearer
         );
     }
 
@@ -478,8 +481,18 @@ public class WorkOrderService {
         // 관리자 작업지시 조회 권한 확인
         workOrderAuthorization.requireAdminRead(bearer, workOrder.getOrganizationId(), workOrder.getComplexId());
 
-        return workOrderAssignmentHistoryRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId())
-                                                    .stream().map(WorkOrderAssignmentHistoryResponseDTO::fromEntity).toList();
+        List<WorkOrderAssignmentHistory> histories =
+                workOrderAssignmentHistoryRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId());
+        List<Long> memberIds = histories.stream()
+                .flatMap(history -> Stream.of(history.getFromTechnicianId(), history.getToTechnicianId(), history.getChangedBy()))
+                .filter(Objects::nonNull).distinct().toList();
+        ScopedMemberNames names = new ScopedMemberNames();
+        Scope scope = workOrderScope(workOrder);
+        names.add(scope, memberIds.toArray(Long[]::new));
+        names.resolve(memberAuthorizationClient, bearer, MemberNameContext.WORKORDER);
+        return histories.stream().map(history -> WorkOrderAssignmentHistoryResponseDTO.fromEntity(history,
+                names.get(scope, history.getFromTechnicianId()), names.get(scope, history.getToTechnicianId()),
+                names.get(scope, history.getChangedBy()))).toList();
     }
 
     // 작업자(TECHNICIAN) 본인에게 배정된 작업 조회
@@ -526,7 +539,7 @@ public class WorkOrderService {
                         userId,
                         keyword,
                         pageable
-                )
+                ), bearer
         );
     }
 
@@ -546,12 +559,22 @@ public class WorkOrderService {
     }
 
     // 작업지시 목록의 예약 상태 일괄 조회 및 DTO 변환
-    private Page<WorkOrderResponseDTO> toBookingReadPage(Page<WorkOrder> page) {
+    private Page<WorkOrderResponseDTO> toBookingReadPage(Page<WorkOrder> page, String bearer) {
 
         Map<Long, WorkOrderBookingSummary> summaries = bookingSummaryService.getSummaries(page.getContent());
+        ScopedMemberNames names = new ScopedMemberNames();
+        for (WorkOrder order : page.getContent()) {
+            names.add(workOrderScope(order), order.getReportedBy(), order.getAssignedTo());
+        }
+        names.resolve(memberAuthorizationClient, bearer, MemberNameContext.WORKORDER);
 
-        return page.map(
-                order -> WorkOrderResponseDTO.fromEntity(order, null, null, null, summaries.get(order.getId())));
+        return page.map(order -> WorkOrderResponseDTO.fromEntity(order, null, null, null, summaries.get(order.getId()),
+                names.get(workOrderScope(order), order.getReportedBy()),
+                names.get(workOrderScope(order), order.getAssignedTo())));
+    }
+
+    private Scope workOrderScope(WorkOrder order) {
+        return new Scope(order.getOrganizationId(), order.getComplexId(), order.getLocationId());
     }
 
     // 작업지시 상세 표시용 관련 회원 이름 조회

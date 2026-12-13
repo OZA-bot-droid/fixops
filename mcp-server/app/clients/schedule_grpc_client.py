@@ -6,12 +6,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from opentelemetry.trace import SpanKind
 
+from app.core.delegation import DelegatedContext
 from app.core.telemetry import (
     operation_span,
     trace_metadata,
 )
-from app.core.delegation import DelegatedContext
-
 from fixops.schedule.v1 import (
     schedule_pb2,
     schedule_pb2_grpc,
@@ -90,7 +89,7 @@ def validate_response(response, work_order_id: int, target_date: str):
             ids.add(slot.slot_id)
             starts.add(start)
             previous = start
-    except (ValueError, TypeError, OverflowError, ZoneInfoNotFoundError) as exc:
+    except (ValueError, TypeError, OverflowError, ZoneInfoNotFoundError):
         raise ValueError("Invalid schedule response") from None
     return response
 

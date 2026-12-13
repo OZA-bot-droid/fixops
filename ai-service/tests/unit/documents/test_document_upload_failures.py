@@ -123,3 +123,48 @@ def test_persist_failure_skips_grant(monkeypatch):
 
     # persist 실패 후 Grant 부여가 진행되지 않음
     store.grant_document_access.assert_not_called()
+
+
+def test_authorization_failure_does_not_persist(
+    monkeypatch,
+):
+    """PDF 준비 이후 권한 검증에 실패하면 저장하지 않는다."""
+    from fastapi import HTTPException
+
+    connections = setup_fake_connections(monkeypatch)
+
+    pipeline = MagicMock()
+    pipeline.prepare.return_value = MagicMock()
+
+    monkeypatch.setattr(
+        document_service,
+        "RagIngestionPipeline",
+        MagicMock(return_value=pipeline),
+    )
+
+    monkeypatch.setattr(
+        document_service,
+        "get_embedding_model",
+        MagicMock(),
+    )
+
+    reauthorize = MagicMock(
+        side_effect=HTTPException(
+            status_code=403,
+            detail="Document access denied",
+        ),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        document_service.save_pdf_document(
+            **upload_params(),
+            before_persist=reauthorize,
+        )
+
+    assert exc.value.status_code == 403
+
+    pipeline.prepare.assert_called_once()
+    reauthorize.assert_called_once_with()
+    pipeline.persist.assert_not_called()
+
+    assert len(connections) == 1

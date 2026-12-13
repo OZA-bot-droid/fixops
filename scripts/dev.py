@@ -107,7 +107,7 @@ def env_for(service,integrate=False):
         env['DATABASE_URL']=f'postgresql://{ROLES[service]}:{vals[service.upper()+"_DB_PASSWORD"]}@{host}:5432/{name}'
     for name in ('member','asset','workorder','inventory','ai'):
         env[name.upper()+'_SERVICE_URL']=f'http://127.0.0.1:{dict(member=8081,asset=8082,workorder=8083,inventory=8084,ai=8085)[name]}'
-    for key in ('WORKORDER_GRPC_TARGET','WORKORDER_GRPC_ENABLED','WORKORDER_GRPC_HOST','WORKORDER_GRPC_PORT'):
+    for key in ('WORKORDER_GRPC_TARGET','WORKORDER_GRPC_ENABLED','WORKORDER_GRPC_HOST','WORKORDER_GRPC_PORT','WORKORDER_GRPC_COMMAND_ENABLED',):
         env.pop(key,None)
     if service == 'mcp':
         env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
@@ -190,6 +190,12 @@ def env_for(service,integrate=False):
         env['WORKORDER_GRPC_SERVICE_KEY'] = vals.get(
             'WORKORDER_GRPC_SERVICE_KEY',
             ''
+        )
+
+        # 방문 예약 변경 RPC 활성화 여부
+        env['WORKORDER_GRPC_COMMAND_ENABLED'] = vals.get(
+            'WORKORDER_GRPC_COMMAND_ENABLED',
+            'false'
         )
     for name in ('MCP_TOOLS_ENABLED', 'BOOKING_TOOLS_ENABLED'):
         env.pop(name, None)

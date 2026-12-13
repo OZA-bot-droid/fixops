@@ -1,18 +1,17 @@
 """SSE transport with live agent events and authoritative persisted completion."""
 import asyncio
-import anyio
 import json
 import logging
 from collections.abc import AsyncIterator
-
 from time import monotonic
-from fastapi.encoders import jsonable_encoder
+
+import anyio
 from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
 from psycopg_pool import PoolTimeout
 
-from app.schemas.success import build_success_response
 from app.core.exceptions import AIProviderUnavailableError
-
+from app.schemas.success import build_success_response
 
 logger = logging.getLogger(__name__)
 STREAM_CHUNK_SIZE = 32

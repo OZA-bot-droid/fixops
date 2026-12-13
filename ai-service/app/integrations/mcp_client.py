@@ -2,20 +2,33 @@
 import asyncio
 import json
 import logging
+from urllib.parse import urlsplit
 
 import httpx2
-from opentelemetry.trace import SpanKind
-from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from urllib.parse import urlsplit
+from opentelemetry.trace import SpanKind
 
 from app.core.config import get_settings
-from app.integrations.inventory_response import validate_inventory_response, ALLOWED_INVENTORY_TOOLS
-from app.integrations.inventory_arguments import validate_inventory_arguments
-from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_response
 from app.integrations.asset_arguments import validate_asset_arguments
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS, validate_asset_response
+from app.integrations.booking_arguments import validate_booking_arguments
+from app.integrations.booking_response import (
+    ALLOWED_BOOKING_TOOLS,
+    validate_booking_response,
+)
+from app.integrations.inventory_arguments import validate_inventory_arguments
+from app.integrations.inventory_response import (
+    ALLOWED_INVENTORY_TOOLS,
+    validate_inventory_response,
+)
+from app.integrations.workorder_arguments import validate_workorder_arguments
+from app.integrations.workorder_response import (
+    ALLOWED_WORKORDER_TOOLS,
+    validate_workorder_response,
+)
+from app.observability.spans import operation_span, trace_headers
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +53,14 @@ ERROR_CODES = {
 }
 
 
-def validate_payload(payload: object) -> dict:
+BOOKING_ERROR_CODES = ERROR_CODES | {
+    "INVALID_STATE_TRANSITION", "RESOURCE_LOCK_CONFLICT", "INTERNAL_ERROR",
+    "SESSION_NOT_ACTIVE", "SESSION_STORE_UNAVAILABLE", "BOOKING_CONFLICT",
+    "RESOURCE_VERSION_CONFLICT", "IDEMPOTENCY_KEY_REUSE", "AI_PROVIDER_UNAVAILABLE",
+}
+
+
+def validate_payload(payload: object, *, allowed_errors=ERROR_CODES) -> dict:
     """MCP Tool의 공통 성공·실패 응답 구조와 Metadata를 검증"""
 
     if not isinstance(payload, dict):
@@ -74,7 +94,7 @@ def validate_payload(payload: object) -> dict:
         payload.get("ok") is not False
         or not isinstance(error, dict)
         or not isinstance(error.get("code"), str)
-        or error["code"] not in ERROR_CODES
+        or error["code"] not in allowed_errors
         or type(error.get("retryable")) is not bool
     ):
         raise ValueError("Invalid MCP error response")
@@ -154,6 +174,8 @@ async def _invoke_tool(
     if (
         name not in ALLOWED_INVENTORY_TOOLS
         and name not in ALLOWED_ASSET_TOOLS
+        and name not in ALLOWED_WORKORDER_TOOLS
+        and name not in ALLOWED_BOOKING_TOOLS
     ):
         raise HTTPException(
             status_code=403,
@@ -169,6 +191,10 @@ async def _invoke_tool(
 
         elif name in ALLOWED_ASSET_TOOLS:
             validate_asset_arguments(name, arguments)
+        elif name in ALLOWED_WORKORDER_TOOLS:
+            validate_workorder_arguments(name, arguments)
+        else:
+            validate_booking_arguments(name, arguments)
 
         # 인증된 MCP 요청의 조직·단지 범위 검증
         organization_id, complex_id = _get_request_scope(headers)
@@ -227,13 +253,14 @@ async def _invoke_tool(
             if response.is_error:
                 prefix = f"Error executing tool {name}: "
 
-                if raw_text.startswith(prefix):
-                    raw_text = raw_text[len(prefix):]
+                raw_text = raw_text.removeprefix(prefix)
 
             payload = json.loads(raw_text)
 
         # 4. 공통 응답 구조 검증
-        payload = validate_payload(payload)
+        payload = validate_payload(
+            payload, allowed_errors=(BOOKING_ERROR_CODES if name in ALLOWED_BOOKING_TOOLS else ERROR_CODES),
+        )
 
         # 5. 요청한 Tool과 응답 Tool 일치 여부 확인
         if payload["toolName"] != name:
@@ -250,6 +277,13 @@ async def _invoke_tool(
                 arguments,
                 payload,
             )
+
+        if name in ALLOWED_WORKORDER_TOOLS:
+            return validate_workorder_response(name, arguments, payload,
+                organization_id=organization_id, complex_id=complex_id)
+        if name in ALLOWED_BOOKING_TOOLS:
+            return validate_booking_response(name, arguments, payload,
+                organization_id=organization_id, complex_id=complex_id)
 
         return validate_asset_response(
             name,

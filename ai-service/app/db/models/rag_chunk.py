@@ -2,10 +2,12 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Integer,
     ForeignKey,
+    Index,
+    Integer,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -108,5 +110,10 @@ class RagChunk(Base):
             "page_number",
             "chunk_index",
             name="uq_rag_document_page_chunk",
+        ),
+        Index(
+            "ix_rag_chunks_content_fts",
+            text("to_tsvector('simple', content)"),
+            postgresql_using="gin",
         ),
     )

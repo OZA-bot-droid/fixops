@@ -1,6 +1,7 @@
 const serviceLabels = {
   inventory: "Inventory (부품·재고)",
   asset: "Asset (설비)",
+  workorder: "WorkOrder (작업지시·예약)",
 };
 
 const toolLabels = {
@@ -9,6 +10,10 @@ const toolLabels = {
   get_low_stock_parts: "안전재고 미만 부품 조회",
   get_asset_info: "개별 설비 정보 조회",
   search_assets: "설비 검색",
+  search_work_orders: "작업지시 검색",
+  get_my_work_orders: "담당 작업지시 조회",
+  get_work_order: "작업지시 상세 조회",
+  get_available_slots: "방문 가능 시간 조회",
 };
 
 const scopeLabels = {

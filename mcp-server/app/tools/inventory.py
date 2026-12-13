@@ -16,31 +16,31 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
-from opentelemetry.trace import SpanKind, Status, StatusCode
 from mcp.server.mcpserver import Context
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import Field, ValidationError
 
-from app.core.mcp_result_adapter import adapt_tool_result
-from app.core.telemetry import operation_span
 from app.clients.http_client import (
     FixOpsHTTPClient,
-    inventory_client_for_context,
     get_with_retry,
+    inventory_client_for_context,
 )
 from app.core.delegated_context import delegated_headers
+from app.core.mcp_result_adapter import adapt_tool_result
+from app.core.telemetry import operation_span
 from app.core.tool_error_mapper import map_http_error
-from app.schemas.tool_result import (
-    build_tool_success,
-    build_tool_failure,
-)
 from app.schemas.inventory import (
-    PartStockResponse,
-    PartPageResponse,
     LowStockPageResponse,
+    PartPageResponse,
+    PartStockResponse,
+)
+from app.schemas.tool_result import (
+    build_tool_failure,
+    build_tool_success,
 )
 
 MAX_ITEMS = 50   # 목록은 최대 50건 (설계서 1장 출력 한도)
@@ -370,4 +370,4 @@ def _part(p: dict[str, Any], fields: list[str]) -> tuple[dict[str, Any], bool]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

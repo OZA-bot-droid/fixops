@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
-from unittest.mock import AsyncMock
-from types import SimpleNamespace
 from fastapi import HTTPException
+
 from app.api.dependencies import authorization as auth
 from app.schemas.auth import VerifiedUserContext
 
@@ -13,9 +15,9 @@ from app.schemas.auth import VerifiedUserContext
 async def test_live_household_response(monkeypatch, changes, status):
     user = VerifiedUserContext(member_id=1, organization_id=2, role="USER",
                                account_type="HOUSEHOLD", occupancy_version=2)
-    data = dict(memberId=1, organizationId=2, complexId=3, membershipId=4,
-                role="USER", accountType="HOUSEHOLD", organizationKind="BUILDING",
-                occupancyVersion=2, allowed=True)
+    data = {"memberId": 1, "organizationId": 2, "complexId": 3, "membershipId": 4,
+                "role": "USER", "accountType": "HOUSEHOLD", "organizationKind": "BUILDING",
+                "occupancyVersion": 2, "allowed": True}
     data.update(changes)
     monkeypatch.setattr(auth, "get_settings", lambda: SimpleNamespace(ai_authz_key="x"*43))
     monkeypatch.setattr(auth, "_request_member_authorization",

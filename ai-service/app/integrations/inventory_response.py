@@ -1,5 +1,5 @@
 """읽기 전용 Inventory MCP Tool의 응답 Contract를 정의하고 데이터 정합성을 검증"""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -89,14 +89,14 @@ def validate_inventory_response(
 
     # Source 정보 및 조회 시각 검증
     meta = InventoryMeta.model_validate(payload["data"])
-    checked = datetime.fromisoformat(meta.checkedAt.replace("Z", "+00:00"))
+    checked = datetime.fromisoformat(meta.checkedAt)
 
     # Timezone 정보가 없는 조회 시각은 허용하지 않음
     if checked.utcoffset() is None:
         raise ValueError("Inventory timestamp requires timezone")
 
     # 조회 시각을 UTC 기준 ISO 8601 문자열로 정규화
-    meta.checkedAt = checked.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    meta.checkedAt = checked.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
     if name == "get_part_stock":
 

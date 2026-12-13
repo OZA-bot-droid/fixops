@@ -1,10 +1,12 @@
-import pytest
-import httpx
-from unittest.mock import AsyncMock
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
 from fastapi import HTTPException
-from app.conversations import access
+
 from app.api.dependencies import authorization as auth
+from app.conversations import access
 from app.schemas.auth import VerifiedUserContext
 
 USER=VerifiedUserContext(member_id=1,organization_id=2,role="ADMIN")

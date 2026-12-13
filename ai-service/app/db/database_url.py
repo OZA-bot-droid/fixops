@@ -1,7 +1,4 @@
-"""AI database connection settings shared with Alembic and future repositories.
-
-Use URL.create rather than manually interpolating passwords into a connection string.
-"""
+"""AI Service의 PostgreSQL 연결 URL 생성."""
 
 from sqlalchemy.engine import URL
 
@@ -9,6 +6,7 @@ from app.core.config import get_database_settings
 
 
 def database_url() -> URL:
+    """환경변수를 기반으로 PostgreSQL 연결 URL을 생성한다."""
     settings = get_database_settings()
 
     # drivername : DB 종류와 driver 지정
@@ -17,6 +15,8 @@ def database_url() -> URL:
     # host : DB server 주소
     # port : DB server port
     # database : 접속할 테이터베이스 이름
+
+    # 비밀번호의 특수문자를 안전하게 처리하기 위해 URL.create 사용
     return URL.create(
         drivername="postgresql+psycopg",
         username=settings.db_user,
@@ -25,8 +25,6 @@ def database_url() -> URL:
         port=settings.db_port,
         database=settings.db_name,
     )
-
-
 
 
 

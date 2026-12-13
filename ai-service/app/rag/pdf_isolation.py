@@ -6,7 +6,7 @@ import sys
 import threading
 
 from app.rag.document_models import DocumentPage
-from app.rag.pdf_extractor import ExtractedPDF, PDFValidationError, MAX_PDF_BYTES
+from app.rag.pdf_extractor import MAX_PDF_BYTES, ExtractedPDF, PDFValidationError
 
 PDF_EXTRACTION_TIMEOUT = 20
 _slots = threading.BoundedSemaphore(2)

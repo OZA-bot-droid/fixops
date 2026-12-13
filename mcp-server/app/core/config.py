@@ -1,7 +1,8 @@
 from functools import lru_cache
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_FILE = PROJECT_ROOT / ".env"
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     mcp_service_key: str = Field(default="", repr=False)
     workorder_grpc_enabled: bool = False
     booking_tools_enabled: bool = False
+    workorder_resource_labels_enabled: bool = False
     inventory_timeout_seconds: float = Field(default=3.0, gt=0)
     asset_timeout_seconds: float = Field(default=3.0, gt=0)
 

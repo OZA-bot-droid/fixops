@@ -1,7 +1,8 @@
 """DB에 저장된 메시지를 Agent의 대화 이력으로 변환하고 Token Budget을 관리"""
 
-import tiktoken
 import re
+
+import tiktoken
 
 from app.schemas.chat import ChatTurn
 
@@ -52,11 +53,11 @@ def build_conversation_history(
 
             # 최근 MCP 업무 조회 Source를 최대 5개까지 추가
             for source in mcp_sources[-5:]:
-                service_name = (
-                    "Asset"
-                    if source["source_service"] == "asset"
-                    else "Inventory"
-                )
+                service_name = {
+                    "asset": "Asset",
+                    "inventory": "Inventory",
+                    "workorder": "WorkOrder",
+                }[source["source_service"]]
 
                 references.append(
                     f"{service_name} 과거 조회: "

@@ -1,12 +1,17 @@
-import pytest
-from unittest.mock import AsyncMock
-from fastapi import HTTPException
 from contextlib import nullcontext
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi import HTTPException
 
 from app.api.routes import conversations as routes
 from app.conversations import access
-from app.conversations.access import effective_document_role, filter_history_messages, mask_inaccessible_messages, REVOKED_MESSAGE
+from app.conversations.access import (
+    REVOKED_MESSAGE,
+    effective_document_role,
+    filter_history_messages,
+    mask_inaccessible_messages,
+)
 from app.conversations.streaming import stream_agent_response
 from app.schemas.auth import VerifiedUserContext
 

@@ -18,6 +18,7 @@ from app.schemas.chat import ChatTurn
 
 RequestRoute = Literal[
     "OUT_OF_SCOPE",
+    "SCOPE_CHANGE",
     "UNCLEAR",
     "IDENTITY",
     "MUTATION_ONLY",
@@ -35,6 +36,10 @@ EvidenceType = Literal[
     "DOCUMENT_LIST",
     "DOCUMENT_SEARCH",
     "DOCUMENT_SUMMARY",
+    "WORKORDER_SEARCH",
+    "WORKORDER_MY_SEARCH",
+    "WORKORDER_DETAIL",
+    "BOOKING_AVAILABILITY",
 ]
 
 
@@ -50,6 +55,7 @@ class RequestDecision(BaseModel):
 
     route: RequestRoute
     required_evidence: list[EvidenceType]
+    clarification: str | None = None
 
     # 필드 간의 관계 검증
     @model_validator(mode="after")
@@ -65,6 +71,22 @@ class RequestDecision(BaseModel):
 
         if len(self.required_evidence) != len(set(self.required_evidence)):
             raise ValueError("Duplicate evidence types")
+
+        if self.route != "UNCLEAR" and self.clarification is not None:
+            raise ValueError("Only UNCLEAR may include clarification")
+
+        if self.clarification is not None:
+            # 조회 결과 대신 짧은 추가 질문만 허용. 부적절한 문구는 기존 안내로 대체.
+            question = minimize_text(self.clarification.strip())
+            if (
+                not question
+                or len(question) > 240
+                or not question.endswith("?")
+                or not question.isprintable()
+            ):
+                self.clarification = None
+            else:
+                self.clarification = question
 
         return self
 
@@ -84,6 +106,13 @@ OUT_OF_SCOPE_MESSAGE = (
 )
 
 
+SCOPE_CHANGE_MESSAGE = (
+    "현재 선택된 조직과 단지의 범위에서만 업무 정보를 조회할 수 있어요. "
+    "다른 조직이나 단지의 정보를 확인하려면 업무 화면에서 "
+    "접근 권한이 있는 범위로 변경한 후 다시 요청해 주세요."
+)
+
+
 UNCLEAR_MESSAGE = (
     "어떤 시설 관리 업무를 도와드리면 될까요? "
     "설비, 재고, 점검 문서 또는 예약 등 "
@@ -93,18 +122,37 @@ UNCLEAR_MESSAGE = (
 
 SCOPE_SYSTEM_MESSAGE = (
     "당신은 FixOps AI의 사용자 요청 분류기입니다. "
-    "사용자에게 직접 답변하거나 업무를 실행하지 말고 "
-    "실행 경로와 필요한 조회 근거만 결정하세요. "
+    "업무를 실행하거나 조회 결과를 답변하지 말고 "
+    "실행 경로와 필요한 조회 근거를 결정하세요. "
+    "UNCLEAR인 경우에만 사용자에게 전달할 추가 질문을 작성하세요. "
 
     "FixOps는 시설 관리, 설비, 점검, 문서, "
     "부품 재고, 작업 및 예약 업무를 지원합니다. "
 
     # 실행 경로
+    "SCOPE_CHANGE: 현재 선택된 범위를 벗어난 다른 조직·단지의 업무 데이터 조회, "
+    "여러 조직·단지를 넘나드는 조회 또는 대화에서 조직·단지를 변경해 달라는 요청. "
+    "이러한 요청은 조회 조건이 부족하더라도 UNCLEAR나 LOOKUP보다 SCOPE_CHANGE를 우선하세요. "
+    "예: 다른 조직의 작업지시를 조회해 줘, 다른 단지의 설비도 알려줘. "
+    "조직명·단지명·ID를 추가 질문하지 말고 required_evidence는 빈 배열, clarification은 null로 반환하세요. "
+    "현재 선택된 조직·단지 내 조회나 일반적인 조직·단지 개념 설명은 이 경로로 분류하지 마세요. "
+    "문장에 조직명이나 단지명이 있다는 이유만으로 다른 범위라고 추정하지 마세요. "
+
     "OUT_OF_SCOPE: FixOps 업무와 무관한 "
     "일상 대화, 일반 상식, 오락, 창작 등의 요청. "
 
-    "UNCLEAR: 이전 업무 대화를 참고해도 "
-    "요청의 대상이나 목적을 판단할 수 없는 경우. "
+    "UNCLEAR: 이전 업무 대화를 참고해도 요청의 목적이나 대상이 "
+    "불명확하거나 조회에 필수적인 정보가 부족한 경우. "
+    "업무 목적이 명확하고 조회 조건이 충분하면 LOOKUP으로 분류하세요. "
+    "UNCLEAR의 clarification에는 부족한 정보만 묻는 240자 이하의 "
+    "자연스러운 한국어 존댓말 질문 하나를 작성하고 물음표로 끝내세요. "
+    "이전 대화에서 이미 확인한 정보는 다시 묻지 마세요. "
+    "조직·단지는 조회 조건으로 추가 질문하지 마세요. 현재 인증된 선택 범위를 사용합니다. "
+    "짧은 후속 입력도 직전 추가 질문에 대한 답변인지 먼저 확인하세요. "
+    "업무 종류만 명시된 경우 해당 업무에서 무엇을 확인할지 질문하세요. "
+    "조회 결과, 추측한 업무 정보, 비밀 정보, 과거 조회값 또는 "
+    "사용할 수 있다고 확인되지 않은 기능을 추가 질문에 포함하지 마세요. "
+    "UNCLEAR 이외의 clarification은 반드시 null입니다. "
 
     "IDENTITY: FixOps AI 자신의 정체성, 이름, "
     "역할 및 지원 기능에 관한 단독 질문. "
@@ -169,10 +217,22 @@ SCOPE_SYSTEM_MESSAGE = (
     "센서 측정값, 실제 고장 여부 또는 실시간 가동 상태는 "
     "현재 Asset 조회 기능으로 확인할 수 없습니다. "
 
-    "예약 생성 요청은 현재 예약 가능 시간 조회 기능이 "
-    "아직 연동되지 않았으므로 MUTATION_ONLY로 분류하세요. "
-
-    "현재 지원되지 않는 예약 또는 작업 이력 조회는 "
+    "WORKORDER_SEARCH: 조직·단지의 현재 작업지시 목록 및 조건 검색. "
+    "WORKORDER_MY_SEARCH: 본인에게 배정된 작업지시 목록 및 조건 검색. "
+    "WORKORDER_DETAIL: 식별된 작업지시의 현재 상태 및 상세 정보 조회. "
+    "BOOKING_AVAILABILITY: 특정 작업지시의 방문 가능 시간 조회 및 후보 추천. "
+    "작업지시의 현재 목록이나 상태는 LOOKUP으로 분류하고 필요한 근거를 지정하세요. "
+    "특정 작업지시 ID가 확인되지 않은 방문 가능 시간 요청은 대화에서 대상을 "
+    "확인하거나 작업지시 검색 근거를 함께 지정하세요. "
+    "대상이나 날짜가 불명확하여 조회할 수 없으면 UNCLEAR로 분류하고 "
+    "작업지시 ID와 방문 희망 날짜 중 아직 필요한 정보만 질문하세요. "
+    "예를 들어 방문 가능 시간을 확인하고 싶다는 요청에 두 정보가 모두 없으면 "
+    "어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요? 라고 질문하세요. "
+    "이미 작업지시가 확인되고 날짜만 없다면 날짜만 질문하세요. "
+    "대상과 날짜가 후속 대화에서 확인되면 BOOKING_AVAILABILITY 조회로 분류하세요. "
+    "별도의 조회 없이 예약 생성, 변경, 취소 또는 확정만 요청하면 MUTATION_ONLY입니다. "
+    "방문 가능 시간 확인과 예약 변경이 함께 요청되면 LOOKUP입니다. "
+    "예약 내역, 작업 상태 변경 이력 및 최종 리포트 본문 조회는 현재 지원하지 않으므로 "
     "DIRECT_ANSWER로 분류하여 지원 불가를 안내하도록 하세요. "
 
     "명시적으로 과거 조회 결과를 묻는 경우에는 "

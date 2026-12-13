@@ -6,9 +6,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from psycopg.rows import dict_row
 
 from app.conversations.access import (
+    filter_history_messages,
+    get_allowed_document_ids,
     inherited_access_dependencies,
-    filter_history_messages, get_allowed_document_ids,
-    message_is_accessible, referenced_document_ids,
+    message_is_accessible,
+    referenced_document_ids,
     workorder_sources_accessible,
 )
 from app.conversations.history import count_history_tokens
@@ -16,6 +18,7 @@ from app.conversations.text_limits import bounded_excerpt
 from app.db.connection import connect_database
 from app.db.repositories import summary_repository as repo
 from app.integrations.llm import get_llm
+from app.integrations.privacy import minimize_text
 from app.schemas.chat import ChatTurn
 
 logger = logging.getLogger(__name__)
@@ -70,22 +73,22 @@ def load_or_refresh_summary(
         return [], [], 0
 
     # 대화 요약의 소유자 정보 및 점유 상태
-    owner = dict(
-        conversation_id=conversation_id,
-        member_id=member_id,
-        organization_id=organization_id,
-        occupancy_version=occupancy_version,
-    )
+    owner = {
+        "conversation_id": conversation_id,
+        "member_id": member_id,
+        "organization_id": organization_id,
+        "occupancy_version": occupancy_version,
+    }
 
     # 문서 및 업무별 접근 권한 검증에 사용할 사용자 범위
-    scope = dict(
-        member_id=member_id,
-        organization_id=organization_id,
-        complex_id=complex_id,
-        role=role,
-        inventory_allowed=inventory_allowed,
-        asset_allowed=asset_allowed,
-    )
+    scope = {
+        "member_id": member_id,
+        "organization_id": organization_id,
+        "complex_id": complex_id,
+        "role": role,
+        "inventory_allowed": inventory_allowed,
+        "asset_allowed": asset_allowed,
+    }
 
     def live_access(sources):
         """WorkOrder 및 Booking Source의 현재 접근 권한을 검증"""
@@ -246,15 +249,21 @@ def load_or_refresh_summary(
                     return [], [], 0
 
         # 기존 요약과 새로운 메시지를 LLM에 전달할 Payload로 구성
-        payload = dict(
-            previous_summary=state["summary"] if state else "",
-            messages=[
-                dict(
-                    role=m["role"],
-                    content=bounded_excerpt(m["content"], 1000)
-                ) for m in messages
-            ]
-        )
+        payload = {
+            "previous_summary": (
+                minimize_text(state["summary"])
+                if state else ""
+            ),
+            "messages": [
+                {
+                    "role": m["role"],
+                    "content": bounded_excerpt(
+                        minimize_text(m["content"]),
+                        1000,
+                    ),
+                } for m in messages
+            ],
+        }
 
         candidate = None
 
@@ -280,6 +289,12 @@ def load_or_refresh_summary(
                 ],
                 max_tokens=output_budget,
             )
+
+            # LLM 응답의 종료 사유 검증
+            finish_reason = response.response_metadata.get("finish_reason")
+
+            if finish_reason in ("length", "content_filter"):
+                raise ValueError("Incomplete summary response")
 
             # LLM 응답의 유효성 검증
             if (

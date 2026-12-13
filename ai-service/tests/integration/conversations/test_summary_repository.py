@@ -34,7 +34,7 @@ def database():
                 CHECK (jsonb_typeof(sources) = 'array')
             )
         """)
-        scope = dict(conversation_id=uuid4(), member_id=1, organization_id=2)
+        scope = {"conversation_id": uuid4(), "member_id": 1, "organization_id": 2}
         connection.execute(
             "INSERT INTO ai_conversations (id, member_id, organization_id, next_message_seq) VALUES (%s, %s, %s, 21)",
             (scope["conversation_id"], scope["member_id"], scope["organization_id"]),

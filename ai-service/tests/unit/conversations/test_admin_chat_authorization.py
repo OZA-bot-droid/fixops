@@ -1,6 +1,8 @@
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
 from fastapi import HTTPException
+
 from app.api.routes import conversations as routes
 from app.conversations import service
 from app.conversations.streaming import stream_agent_response

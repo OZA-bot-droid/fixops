@@ -8,7 +8,6 @@ from app.clients.workorder_client import (
     WorkOrderRestClient,
 )
 
-
 REQUEST_ARGS = {
     "bearer": "Bearer test-token",
     "organization_id": 1,

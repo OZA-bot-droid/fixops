@@ -1,14 +1,14 @@
 import asyncio
 import logging
-from dataclasses import dataclass
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 import httpx
-from opentelemetry.trace import SpanKind
-from app.observability.spans import operation_span, trace_headers
 from fastapi import HTTPException
+from opentelemetry.trace import SpanKind
 
 from app.core.config import get_settings
+from app.observability.spans import operation_span, trace_headers
 from app.schemas.auth import VerifiedUserContext
 
 logger = logging.getLogger(__name__)

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import HTTPException
 
+from app.core.exceptions import LookupUnavailable
 from app.schemas.mcp_source import McpSource
 from app.schemas.auth import VerifiedUserContext
 
@@ -84,15 +85,23 @@ class McpToolExecutor:
         allowed_tools: frozenset[str],
         headers: dict[str, str],
         invoke_tool: Callable[..., Awaitable[dict]],
-        authorize_read: Callable[[], Awaitable[None]],
+        authorize_read: Callable[[], Awaitable[None]] | None = None,
         sources: list[dict] | None = None,
+        authorize_dependencies: Callable[[list[dict]], Awaitable[None]] | None = None,
     ):
         self.source_service = source_service
         self.allowed_tools = allowed_tools
         self.headers = dict(headers)
         self.invoke_tool = invoke_tool
         self.authorize_read = authorize_read
+        self.authorize_dependencies = authorize_dependencies
         self.sources = sources
+
+        if source_service == "workorder":
+            if authorize_dependencies is None or sources is None:
+                raise ValueError("WorkOrder requires live authorization and sources")
+        elif authorize_read is None:
+            raise ValueError("MCP requires live authorization")
 
         self.successful_results: dict[
             tuple[str, str], str
@@ -127,9 +136,28 @@ class McpToolExecutor:
             asyncio.Lock(),
         ):
             # MCP 호출 및 기존 결과 재사용 전 현재 접근 권한 검증
-            await self.authorize_read()
+            try:
+                await self._authorize(name, arguments)
+            except HTTPException as exc:
+                # 신규 개별 대상의 거부만 대화 안내 대상으로 분류한다.
+                # 캐시 및 조회 이후 권한 철회는 기존 오류 경로를 유지한다.
+                if (
+                    self.source_service == "workorder"
+                    and name in ("get_work_order", "get_available_slots")
+                    and key not in self.successful_results
+                    and exc.status_code == 403
+                ):
+                    logger.warning(
+                        "[workorder MCP] initial resource check denied: tool=%s",
+                        name,
+                    )
+                    raise LookupUnavailable(403, tool_name=name) from exc
+                raise
 
             if key in self.successful_results:
+                if self.source_service == "workorder":
+                    cached = json.loads(self.successful_results[key])
+                    await self._authorize(name, arguments, cached["data"])
                 logger.info(
                     "[%s MCP] reused request-local result: %s",
                     self.source_service,
@@ -144,7 +172,7 @@ class McpToolExecutor:
             if payload["ok"] is True:
 
                 # 조회 중 권한이 철회되었는지 재검증
-                await self.authorize_read()
+                await self._authorize(name, arguments, payload["data"])
 
                 self._collect_source(
                     name,
@@ -154,6 +182,29 @@ class McpToolExecutor:
                 self.successful_results[key] = result
 
             return result
+
+    @staticmethod
+    def _workorder_dependencies(name: str, arguments: dict, data: dict | None = None) -> list[dict]:
+        """조회 전에는 요청 범위, 조회 후에는 반환된 모든 작업지시를 검증."""
+        if name == "get_available_slots":
+            return [{"kind": "booking_availability_read", "work_order_ids": [arguments["workOrderId"]]}]
+        if name == "get_work_order":
+            return [{"kind": "workorder_item_read", "work_order_ids": [arguments["workOrderId"]]}]
+        if name not in ("search_work_orders", "get_my_work_orders"):
+            raise ValueError("Unsupported WorkOrder tool")
+        dependencies = [{"kind": "workorder_read" if name == "search_work_orders" else "workorder_my_read"}]
+        if data is not None and data["resourceIds"]:
+            dependencies.append({
+                "kind": "workorder_item_read",
+                "work_order_ids": [int(value) for value in data["resourceIds"]],
+            })
+        return dependencies
+
+    async def _authorize(self, name: str, arguments: dict, data: dict | None = None) -> None:
+        if self.source_service == "workorder":
+            await self.authorize_dependencies(self._workorder_dependencies(name, arguments, data))
+        else:
+            await self.authorize_read()
 
     def _collect_source(
         self,
@@ -172,10 +223,20 @@ class McpToolExecutor:
             checked_at=data["checkedAt"],
             tool_name=name,
             visibility=data["visibility"],
+            **({"resource_ids": [int(value) for value in data["resourceIds"]]}
+               if name in ("search_work_orders", "get_my_work_orders") else {}),
         ).model_dump(mode="json")
 
         if source["source_service"] != self.source_service:
             raise ValueError("Mismatched MCP source service")
+
+        if self.source_service == "workorder":
+            arguments = ({"workOrderId": int(data["resourceId"].split(":", 1)[1])}
+                         if name in ("get_work_order", "get_available_slots") else {})
+            for item in [source, *self._workorder_dependencies(name, arguments, data)]:
+                if item not in self.sources:
+                    self.sources.append(item)
+            return
 
         # 업무별 내부 접근 권한 의존성
         dependency_kinds = {
@@ -227,7 +288,13 @@ class McpToolExecutor:
 
         service = self.source_service.capitalize()
 
-        if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED"):
+        if code == "RESOURCE_NOT_FOUND":
+            raise LookupUnavailable(404, tool_name=name)
+
+        if code == "INVALID_INPUT":
+            raise LookupUnavailable(422, tool_name=name)
+
+        if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED", "SESSION_NOT_ACTIVE"):
             raise HTTPException(
                 status_code=403,
                 detail=f"{service} access denied",
@@ -239,7 +306,7 @@ class McpToolExecutor:
                 detail=f"{service} rate limit exceeded",
             )
 
-        if code == "DEPENDENCY_UNAVAILABLE":
+        if code in ("DEPENDENCY_UNAVAILABLE", "SESSION_STORE_UNAVAILABLE", "INTERNAL_ERROR", "AI_PROVIDER_UNAVAILABLE"):
             raise HTTPException(
                 status_code=503,
                 detail=f"{service} service unavailable",

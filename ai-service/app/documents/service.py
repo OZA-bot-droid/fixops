@@ -1,5 +1,7 @@
 """문서 업로드 및 목록 조회의 처리 흐름"""
+from collections.abc import Callable
 from hashlib import sha256
+
 import psycopg
 
 from app.db.connection import connect_database
@@ -21,8 +23,9 @@ def save_pdf_document(
     complex_id: int | None,
     member_id: int,
     visibility: str = "RESTRICTED",
+    before_persist: Callable[[], None] | None = None,
 ) -> dict:
-    """PDF 중복 검사, 준비 및 DB 저장을 분리한다."""
+    """PDF 중복 검사, 준비 및 DB 저장 분리"""
 
     # 1. PDF 원본의 SHA-256 해시 생성
     content_hash = sha256(pdf_bytes).hexdigest()
@@ -77,6 +80,10 @@ def save_pdf_document(
         filename=filename,
         visibility=visibility,
     )
+
+    # DB 저장 전 필요한 접근 권한 재검증
+    if before_persist is not None:
+        before_persist()
 
     # 4. 문서, Chunk, 메타데이터, Grant를 원자적으로 저장
     try:

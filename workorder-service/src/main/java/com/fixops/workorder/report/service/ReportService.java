@@ -23,6 +23,8 @@ import com.fixops.workorder.booking.repository.MaintenanceScheduleRepository;
 import com.fixops.workorder.common.client.AssetClient;
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient;
 import com.fixops.workorder.common.security.client.MemberAuthorizationClient.MemberNameContext;
+import com.fixops.workorder.common.security.client.ScopedMemberNames;
+import com.fixops.workorder.common.security.client.ScopedMemberNames.Scope;
 
 import org.springframework.transaction.annotation.Isolation;
 import java.util.Map;
@@ -128,7 +130,8 @@ public class ReportService {
                     ? reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus, keyword, pageable)
                     : reportRepository.findMyReportsForOccupancy(userId, organizationId, complexId, locationId, decision.occupancyVersion(), reportStatus, keyword, pageable),
 
-                decision.role() == MemberRole.USER
+                decision.role() == MemberRole.USER, bearer,
+                decision.role() == MemberRole.USER ? MemberNameContext.REPORT_OWNER : MemberNameContext.REPORT_STAFF
         );
     }
 
@@ -233,7 +236,7 @@ public class ReportService {
 
             return toReadPage(
                     reportRepository.findAvailableReports(organizationId, complexId, locationId, ReportStatus.REPORTED,
-                                                          keyword, pageable));
+                                                          keyword, pageable), false, bearer, MemberNameContext.REPORT_STAFF);
         }
 
 
@@ -244,7 +247,7 @@ public class ReportService {
     // 관리자 신고 목록에도 방문 예약 상태 포함
         return toReadPage(
                 reportRepository.findAdminReports(organizationId, complexId, locationId, reportStatus, keyword,
-                        pageable), decision.role() == MemberRole.ADMIN);
+                        pageable), decision.role() == MemberRole.ADMIN, bearer, MemberNameContext.REPORT_STAFF);
     }
 
     // 신고 상세 조회
@@ -341,14 +344,14 @@ public class ReportService {
         return ReportResponseDTO.fromEntity(report, workOrderTitle, null, reportedByName, reviewedByName);
     }
 
-    // 방문 예약 상태를 포함하지 않는 신고 목록 조회
-    private Page<ReportResponseDTO> toReadPage(Page<Report> reports) {
-
-        return toReadPage(reports, false);
-    }
-
-    // 신고 목록 및 방문 예약 상태 일괄 조회 - 신고 목록에서 각 작업지시를 개별 조회하면 N+1 문제가 발생할 수 있으므로 일괄 조회
-    private Page<ReportResponseDTO> toReadPage(Page<Report> reports, boolean includeBookingState) {
+    // 신고 목록 및 방문 예약 상태 일괄 조회
+    private Page<ReportResponseDTO> toReadPage(Page<Report> reports, boolean includeBookingState,
+                                                String bearer, MemberNameContext context) {
+        ScopedMemberNames names = new ScopedMemberNames();
+        for (Report report : reports.getContent()) {
+            names.add(reportScope(report), report.getReportedBy(), report.getReviewedBy());
+        }
+        names.resolve(memberAuthorizationClient, bearer, context);
 
         // 1. 연결된 작업지시 ID 수집
         var workOrderIds = reports.getContent().stream().map(Report::getWorkOrderId).filter(
@@ -415,7 +418,9 @@ public class ReportService {
                 bookingState = reportBookingDisplayPolicy.resolve(report, order, activeSchedule, latestSchedule);
             }
 
-            return ReportResponseDTO.fromEntity(report, title, bookingState);
+            Scope scope = reportScope(report);
+            return ReportResponseDTO.fromEntity(report, title, bookingState,
+                    names.get(scope, report.getReportedBy()), names.get(scope, report.getReviewedBy()));
         });
     }
 
@@ -563,6 +568,10 @@ public class ReportService {
         }
     }
 
+
+    private Scope reportScope(Report report) {
+        return new Scope(report.getOrganizationId(), report.getComplexId(), report.getLocationId());
+    }
 
     // 신고 상세 표시용 회원 이름 조회
     private Map<Long, String> resolveReportMemberNames(Report report, String bearer, MemberNameContext context) {

@@ -4,9 +4,10 @@ import math
 
 import psycopg
 
-from app.rag.document_models import DocumentChunk
-from app.rag.vector_search import SearchResult
 from app.core.validation import validate_complex_id, validate_positive_ids
+from app.rag.document_models import DocumentChunk
+from app.rag.keyword_search import build_keyword_query
+from app.rag.vector_search import SearchResult
 
 
 # PostgreSQL에서 반환한 데이터를 프로그램 내부의 검색 결과 객체로 변환하는 모듈 내부 보조 함수
@@ -397,6 +398,116 @@ class PgVectorStore:
                 member_id,
                 vector,
                 vector,
+                top_k,
+            ),
+        )
+
+        return _map_search_result(cursor.fetchall())
+
+    def search_keywords_for_member(
+        self,
+        *,
+        query: str,
+        embedding_model: str,
+        embedding_dimension: int,
+        member_id: int,
+        organization_id: int,
+        complex_id: int | None,
+        top_k: int = 3,
+        role: str,
+    ) -> list[SearchResult]:
+        """현재 문서 접근 권한을 적용하여 키워드 기반 검색을 수행."""
+
+        # 1. 검색 권한 및 검색 조건 검증
+        if role not in ("ADMIN", "TECHNICIAN"):
+            raise ValueError("Invalid document search role")
+
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Query must not be empty")
+
+        if (
+            not isinstance(embedding_model, str)
+            or not embedding_model.strip()
+        ):
+            raise ValueError("Invalid embedding model")
+
+        validate_positive_ids(
+            member_id,
+            organization_id,
+            top_k,
+            embedding_dimension,
+            message="Invalid search scope",
+        )
+
+        validate_complex_id(complex_id)
+
+        # Full Text Search에 사용할 검색 조건 생성
+        keyword_query = build_keyword_query(query)
+
+        if not keyword_query:
+            return []
+
+        # 2. GIN 인덱스를 활용한 키워드 검색 및 문서 ACL 검증
+        cursor = self.connection.execute(
+            """
+            WITH search_query AS (
+                SELECT websearch_to_tsquery('simple', %s) AS query
+            )
+            SELECT
+                c.document_id,
+                d.organization_id,
+                d.complex_id,
+                d.filename,
+                c.page_number,
+                c.chunk_index,
+                c.content,
+                ts_rank_cd(
+                    to_tsvector('simple', c.content),
+                    q.query
+                ) AS score
+            FROM rag_chunks AS c
+            JOIN rag_documents AS d
+              ON d.id = c.document_id
+             AND d.organization_id = c.organization_id
+             AND d.complex_id
+                 IS NOT DISTINCT FROM c.complex_id
+            CROSS JOIN search_query AS q
+            WHERE d.organization_id = %s
+              AND d.complex_id IS NOT DISTINCT FROM %s
+              AND d.is_active = TRUE
+              AND d.embedding_model = %s
+              AND d.embedding_dimension = %s
+              AND vector_dims(c.embedding) = %s
+              AND (
+                  %s = 'ADMIN'
+                  OR d.visibility = 'COMPLEX'
+                  OR (
+                      d.visibility = 'RESTRICTED'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM rag_document_grants AS g
+                          WHERE g.document_id = d.id
+                            AND g.member_id = %s
+                      )
+                  )
+              )
+              AND to_tsvector('simple', c.content) @@ q.query
+            ORDER BY
+                score DESC,
+                c.document_id,
+                c.page_number,
+                c.chunk_index
+            LIMIT %s
+            """,
+            (
+                keyword_query,
+                organization_id,
+                complex_id,
+                embedding_model,
+                embedding_dimension,
+                embedding_dimension,
+                role,
+                member_id,
                 top_k,
             ),
         )

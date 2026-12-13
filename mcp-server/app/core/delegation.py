@@ -1,8 +1,8 @@
 """Transport-only delegation; downstream services must validate JWT and live grants."""
-from dataclasses import dataclass, field
 import hmac
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 _MAX_ID = 2**63 - 1
 

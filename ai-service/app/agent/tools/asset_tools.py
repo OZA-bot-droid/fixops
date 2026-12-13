@@ -6,24 +6,21 @@ from typing import Annotated
 from langchain_core.tools import tool
 from pydantic import Field
 
-from app.core.config import get_settings
-from app.schemas.auth import VerifiedUserContext
-
-from app.api.dependencies.authorization import (
-    authorize_asset_read,
-)
-
 from app.agent.tools.mcp_tool_executor import (
     McpToolExecutor,
     build_mcp_headers,
 )
-
-from app.integrations.mcp_client import invoke_tool
-from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
+from app.api.dependencies.authorization import (
+    authorize_asset_read,
+)
+from app.core.config import get_settings
 from app.integrations.asset_arguments import (
     GetAssetInfoArgument,
     SearchAssetsArgument,
 )
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
+from app.integrations.mcp_client import invoke_tool
+from app.schemas.auth import VerifiedUserContext
 
 
 def create_asset_tools(

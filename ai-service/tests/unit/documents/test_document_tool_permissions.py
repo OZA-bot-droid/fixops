@@ -1,5 +1,7 @@
 """AI 문서 Tool의 역할별 노출 정책 테스트."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi import HTTPException
 
@@ -167,6 +169,14 @@ async def test_admin_listing_records_successful_execution(
         lambda connection, **kwargs: documents,
     )
 
+    acl_check = AsyncMock()
+
+    monkeypatch.setattr(
+        document_tools,
+        "require_document_acl",
+        acl_check,
+    )
+
     user = VerifiedUserContext(
         member_id=10,
         organization_id=20,
@@ -197,6 +207,12 @@ async def test_admin_listing_records_successful_execution(
         "listing_role": "ADMIN",
         "document_ids": [document["document_id"] for document in documents],
     }]
+
+    acl_check.assert_awaited_once_with(
+        user,
+        None,
+        sources,
+    )
 
 
 @pytest.mark.asyncio
@@ -247,6 +263,7 @@ async def test_denied_listing_does_not_record_execution(
 @pytest.mark.asyncio
 async def test_admin_search_revoked_after_retrieval(monkeypatch):
     from unittest.mock import AsyncMock, Mock, call
+
     from app.agent.tools import document_tools
 
     scope = SimpleNamespace(member_id=10, organization_id=20, complex_id=None)
@@ -296,6 +313,7 @@ async def test_summary_scope_rechecked_after_retrieval(
     """문서 요약 자료 조회 이후 권한 검증 실패 시 자료 전달을 차단한다."""
 
     from unittest.mock import AsyncMock, call
+
     from app.agent.tools import document_tools
 
     scope = SimpleNamespace(
@@ -397,3 +415,133 @@ async def test_summary_scope_rechecked_after_retrieval(
         expected_check,
         expected_check,
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool_name, arguments, retrieval_result",
+    [
+        (
+            "search_facility_manuals",
+            {"query": "manual"},
+            [object()],
+        ),
+        (
+            "list_facility_documents",
+            {},
+            [{"document_id": 100}],
+        ),
+        (
+            "summarize_facility_documents",
+            {},
+            {
+                "documents": [
+                    {
+                        "document_id": 100,
+                        "filename": "manual.pdf",
+                        "excerpts": [
+                            {
+                                "page_number": 1,
+                                "text": "Private manual",
+                            }
+                        ],
+                    }
+                ]
+            },
+        ),
+    ],
+)
+async def test_document_tool_rejects_revoked_acl(
+    monkeypatch,
+    tool_name,
+    arguments,
+    retrieval_result,
+):
+    """문서 ACL 검증 실패 시 근거 및 실행 성공 기록을 남기지 않는다."""
+    from unittest.mock import AsyncMock, Mock
+
+    from app.agent.tools import document_tools
+
+    scope = SimpleNamespace(
+        member_id=10,
+        organization_id=20,
+        complex_id=None,
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "authorize_document_access",
+        AsyncMock(return_value=scope),
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "get_settings",
+        Mock(
+            return_value=SimpleNamespace(
+                rag_min_similarity=0.5,
+            )
+        ),
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "run_in_threadpool",
+        AsyncMock(return_value=retrieval_result),
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "build_evidence_context",
+        Mock(return_value=(
+            ["Private manual"],
+            [{
+                "document_id": 100,
+                "filename": "manual.pdf",
+                "page_number": 1,
+            }],
+        )),
+    )
+
+    acl_check = AsyncMock(
+        side_effect=HTTPException(
+            status_code=403,
+            detail="Document source access changed",
+        ),
+    )
+
+    monkeypatch.setattr(
+        document_tools,
+        "require_document_acl",
+        acl_check,
+    )
+
+    sources = []
+    executed_tools = set()
+
+    tools = create_document_tools(
+        user=VerifiedUserContext(
+            member_id=10,
+            organization_id=20,
+            role="TECHNICIAN",
+        ),
+        complex_id=None,
+        access_token="fixture",
+        top_k=3,
+        sources=sources,
+        executed_tools=executed_tools,
+    )
+
+    selected_tool = next(
+        tool for tool in tools
+        if tool.name == tool_name
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await selected_tool.ainvoke(arguments)
+
+    assert exc.value.status_code == 403
+    assert sources == []
+    assert executed_tools == set()
+
+    acl_check.assert_awaited_once()

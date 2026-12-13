@@ -3,7 +3,6 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
-
 # TypeVar("T") : 데이터 타입을 가변적으로 지정
 T = TypeVar("T")
 

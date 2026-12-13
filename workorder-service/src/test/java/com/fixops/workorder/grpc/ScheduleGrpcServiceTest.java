@@ -18,7 +18,15 @@ import com.fixops.workorder.grpc.v1.ScheduleSearchRequest;
 import com.fixops.workorder.report.domain.ReportStatus;
 import com.fixops.workorder.workorder.domain.WorkOrderStatus;
 import com.fixops.workorder.grpc.v1.GetScheduleRequest;
+import com.fixops.workorder.booking.holiday.service.HolidayCalendarService;
+import com.fixops.workorder.booking.dto.AvailabilityResponseDTO;
+import com.fixops.workorder.booking.dto.AvailableSlotDTO;
+import com.fixops.workorder.booking.dto.ReportBookingHistoryDTO;
+import com.fixops.workorder.booking.holiday.dto.ClosedDaysResponseDTO;
 
+import com.fixops.workorder.grpc.v1.WorkOrderSchedulesRequest;
+import com.fixops.workorder.grpc.v1.ReportBookingHistoryRequest;
+import com.fixops.workorder.grpc.v1.ClosedDaysRequest;
 import io.grpc.*;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
@@ -50,6 +58,8 @@ class ScheduleGrpcServiceTest {
 
     private ScheduleQueryService scheduleQueryService;
 
+    private HolidayCalendarService holidayCalendarService;
+
     @BeforeEach
     void start() throws Exception {
 
@@ -57,26 +67,16 @@ class ScheduleGrpcServiceTest {
 
         scheduleQueryService = mock(ScheduleQueryService.class);
 
+        holidayCalendarService = mock(HolidayCalendarService.class);
+
         String name = InProcessServerBuilder.generateName();
 
-
-        server = InProcessServerBuilder.forName(name)
-
-                .directExecutor()
-
-                .addService(
-                        ServerInterceptors.intercept(new ScheduleGrpcService(availabilityService, scheduleQueryService),
-                                                     new GrpcAuthInterceptor(KEY)))
-
-                .build()
-
-                .start();
-
+        server = InProcessServerBuilder.forName(name).directExecutor().addService(ServerInterceptors.intercept(
+                new ScheduleGrpcService(availabilityService, scheduleQueryService, holidayCalendarService),
+                new GrpcAuthInterceptor(KEY))).build().start();
 
         channel = InProcessChannelBuilder.forName(name)
-
                 .directExecutor()
-
                 .build();
     }
 
@@ -275,6 +275,7 @@ class ScheduleGrpcServiceTest {
         assertFalse(response.hasWorkOrderId());
 
         assertFalse(response.hasWorkOrderTitle());
+        assertFalse(response.hasTechnicianName());
 
         assertFalse(response.hasWorkOrderStatus());
 
@@ -376,6 +377,8 @@ class ScheduleGrpcServiceTest {
         when(dto.workOrderId()).thenReturn(26L);
 
         when(dto.workOrderTitle()).thenReturn("욕실 누수 수리");
+        when(dto.technicianName()).thenReturn("담당 기술자");
+        when(dto.requestedByName()).thenReturn("예약 요청자");
 
         when(dto.organizationId()).thenReturn(12L);
 
@@ -426,6 +429,24 @@ class ScheduleGrpcServiceTest {
         return dto;
     }
 
+    @Test
+    void reportBookingContextIncludesAuthorizedTechnicianName() {
+        var dto = mock(ReportBookingContextDTO.class);
+        when(dto.reportId()).thenReturn(15L);
+        when(dto.reportStatus()).thenReturn(ReportStatus.ASSIGNED);
+        when(dto.workOrderId()).thenReturn(26L);
+        when(dto.workOrderTitle()).thenReturn("욕실 누수 수리");
+        when(dto.workOrderStatus()).thenReturn(WorkOrderStatus.ASSIGNED);
+        when(dto.technicianName()).thenReturn("담당 기술자");
+        when(dto.bookingState()).thenReturn(ReportBookingState.WAITING_ASSIGNMENT);
+        when(scheduleQueryService.getReportBookingContextForScope(15L, "Bearer test-token", 12L, 34L))
+                .thenReturn(dto);
+        var response = stub(KEY).getReportBookingContext(
+                ReportBookingContextRequest.newBuilder().setReportId(15L).build());
+        assertTrue(response.hasTechnicianName());
+        assertEquals("담당 기술자", response.getTechnicianName());
+    }
+
     // 관리자 방문 예약 목록 정상 조회
     @Test
     void listsSchedulesForAdmin() {
@@ -457,6 +478,8 @@ class ScheduleGrpcServiceTest {
         assertEquals(32L, schedule.getScheduleId());
         assertEquals(26L, schedule.getWorkOrderId());
         assertEquals("욕실 누수 수리", schedule.getWorkOrderTitle());
+        assertEquals("담당 기술자", schedule.getTechnicianName());
+        assertEquals("예약 요청자", schedule.getRequestedByName());
 
         assertEquals(12L, schedule.getOrganizationId());
         assertEquals(34L, schedule.getComplexId());
@@ -721,6 +744,8 @@ class ScheduleGrpcServiceTest {
         assertEquals(32L, schedule.getScheduleId());
         assertEquals(26L, schedule.getWorkOrderId());
         assertEquals("욕실 누수 수리", schedule.getWorkOrderTitle());
+        assertEquals("담당 기술자", schedule.getTechnicianName());
+        assertEquals("예약 요청자", schedule.getRequestedByName());
 
         // 조직 및 단지 정보
         assertEquals(12L, schedule.getOrganizationId());
@@ -907,4 +932,308 @@ class ScheduleGrpcServiceTest {
 
         verifyNoMoreInteractions(scheduleQueryService);
     }
+
+
+    @Test
+    void getsAvailableSlots() {
+
+        var date = LocalDate.of(2026, 12, 14);
+
+        var startAt = Instant.parse("2026-12-14T05:00:00Z");
+
+        var endAt = Instant.parse("2026-12-14T06:00:00Z");
+
+        var dto = new AvailabilityResponseDTO(
+                1L,
+                66L,
+                date,
+                "Asia/Seoul",
+                60,
+                30,
+                Instant.parse("2026-12-11T01:00:00Z"),
+                List.of(
+                        new AvailableSlotDTO(
+                                "internal-slot-id",
+                                startAt,
+                                endAt
+                        )
+                ),
+                null
+        );
+
+        when(availabilityService.getAvailableSlotsForScope(
+                1L, date, "Bearer test-token", 12L, 34L
+        )).thenReturn(dto);
+
+        var response = stub(KEY).getAvailableSlots(
+                request("2026-12-14")
+        );
+
+        assertEquals(1L, response.getWorkOrderId());
+        assertEquals("2026-12-14", response.getDate());
+        assertEquals("Asia/Seoul", response.getTimeZone());
+        assertEquals(60, response.getDurationMinutes());
+        assertEquals(1, response.getSlotsCount());
+
+        var slot = response.getSlots(0);
+
+        assertEquals(startAt.toString(), slot.getStartAt());
+        assertEquals(endAt.toString(), slot.getEndAt());
+
+        assertFalse(slot.getSlotId().isBlank());
+        assertNotEquals("internal-slot-id", slot.getSlotId());
+    }
+
+    // 예약 가능 시간 정상 조회 및 응답 정합성
+    @Test
+    void rejectsAvailabilityResponseIdMismatch() {
+
+        var date = LocalDate.of(2026, 12, 14);
+
+        var dto = mock(AvailabilityResponseDTO.class);
+
+        when(dto.workOrderId()).thenReturn(999L);
+        when(dto.date()).thenReturn(date);
+        when(dto.slots()).thenReturn(List.of());
+
+        when(availabilityService.getAvailableSlotsForScope(1L, date, "Bearer test-token", 12L, 34L)).thenReturn(dto);
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getAvailableSlots(request("2026-12-14")));
+
+        assertEquals(Status.Code.INTERNAL, ex.getStatus().getCode());
+    }
+
+    @Test
+    void getsWorkOrderSchedules() {
+
+        // 1. 테스트용 DTO를 먼저 생성
+        ScheduleReadDTO dto = scheduleListItem();
+
+        // 2. Query Service 응답 설정
+        when(scheduleQueryService.getWorkOrderSchedulesForScope(26L, "Bearer test-token", 12L, 34L, 20)).thenReturn(
+                List.of(dto));
+
+        // 3. gRPC 요청 생성
+        var request = WorkOrderSchedulesRequest.newBuilder().setWorkOrderId(26L).build();
+
+        // 4. gRPC 호출
+        var response = stub(KEY).getWorkOrderSchedules(request);
+
+        // 5. 응답 검증
+        assertEquals(26L, response.getWorkOrderId());
+
+        assertEquals(1, response.getCount());
+
+        assertEquals(1, response.getSchedulesCount());
+
+        assertFalse(response.getTruncated());
+
+        assertEquals(32L, response.getSchedules(0).getScheduleId());
+
+        assertFalse(response.getCheckedAt().isBlank());
+
+        // 6. 서비스 호출 검증
+        verify(scheduleQueryService).getWorkOrderSchedulesForScope(26L, "Bearer test-token", 12L, 34L, 20);
+    }
+
+    @Test
+    void truncatesWorkOrderSchedules() {
+
+        var first = scheduleListItem();
+
+        var second = scheduleListItem();
+
+        when(second.id()).thenReturn(33L);
+
+        when(scheduleQueryService.getWorkOrderSchedulesForScope(
+                26L, "Bearer test-token", 12L, 34L, 1
+        )).thenReturn(List.of(first, second));
+
+        var response = stub(KEY).getWorkOrderSchedules(
+                WorkOrderSchedulesRequest.newBuilder()
+                        .setWorkOrderId(26L)
+                        .setLimit(1)
+                        .build()
+        );
+
+        assertEquals(1, response.getCount());
+        assertEquals(1, response.getSchedulesCount());
+        assertTrue(response.getTruncated());
+    }
+
+
+    @Test
+    void rejectsInvalidWorkOrderScheduleHistoryLimit() {
+
+        for (int limit : new int[]{0, -1, 101}) {
+
+            var request = WorkOrderSchedulesRequest.newBuilder()
+                    .setWorkOrderId(26L)
+                    .setLimit(limit)
+                    .build();
+
+            var ex = assertThrows(
+                    StatusRuntimeException.class,
+                    () -> stub(KEY).getWorkOrderSchedules(request)
+            );
+
+            assertEquals(
+                    Status.Code.INVALID_ARGUMENT,
+                    ex.getStatus().getCode()
+            );
+        }
+
+        verifyNoInteractions(scheduleQueryService);
+    }
+
+    // 작업지시별 방문 예약 이력
+    @Test
+    void rejectsWorkOrderScheduleHistoryOutsideScope() {
+
+        var dto = scheduleListItem();
+
+        when(dto.organizationId()).thenReturn(999L);
+
+        when(scheduleQueryService.getWorkOrderSchedulesForScope(26L, "Bearer test-token", 12L, 34L, 20)).thenReturn(
+                List.of(dto));
+
+        var request = WorkOrderSchedulesRequest.newBuilder().setWorkOrderId(26L).build();
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getWorkOrderSchedules(request));
+
+        assertEquals(Status.Code.PERMISSION_DENIED, ex.getStatus().getCode());
+    }
+
+    // 신고별 방문 예약 이력
+    @Test
+    void getsReportBookingHistory() {
+
+        var dto = new ReportBookingHistoryDTO(32L, MaintenanceScheduleStatus.CONFIRMED,
+                Instant.parse("2026-12-14T05:00:00Z"), Instant.parse("2026-12-14T06:00:00Z"));
+
+        var page = new PageImpl<>(List.of(dto), PageRequest.of(0, 5), 1L);
+
+        when(scheduleQueryService.getReportBookingHistoryForScope(15L, "Bearer test-token", 12L, 34L, 0, 5)).thenReturn(
+                page);
+
+        var response = stub(KEY).getReportBookingHistory(
+                ReportBookingHistoryRequest.newBuilder().setReportId(15L).build());
+
+        assertEquals(15L, response.getReportId());
+        assertEquals(0, response.getPage());
+        assertEquals(5, response.getSize());
+        assertEquals(1L, response.getTotalElements());
+        assertEquals(1, response.getSchedulesCount());
+
+        var item = response.getSchedules(0);
+
+        assertEquals(32L, item.getScheduleId());
+        assertEquals("CONFIRMED", item.getStatus());
+    }
+
+    @Test
+    void rejectsReportBookingHistoryAccessDenied() {
+
+        when(scheduleQueryService.getReportBookingHistoryForScope(15L, "Bearer test-token", 12L, 34L, 0, 5)).thenThrow(
+                new BusinessException(ErrorCode.ORG_ACCESS_DENIED));
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getReportBookingHistory(
+                ReportBookingHistoryRequest.newBuilder().setReportId(15L).build()));
+
+        assertEquals(Status.Code.PERMISSION_DENIED, ex.getStatus().getCode());
+    }
+
+    @Test
+    void rejectsInvalidReportBookingHistorySize() {
+
+        var request = ReportBookingHistoryRequest.newBuilder().setReportId(15L).setPage(0).setSize(21).build();
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getReportBookingHistory(request));
+
+        assertEquals(Status.Code.INVALID_ARGUMENT, ex.getStatus().getCode());
+
+        verifyNoInteractions(scheduleQueryService);
+    }
+
+    // 월별 방문 예약 제한 날짜 조회
+    @Test
+    void getsClosedDays() {
+
+        var dto = new ClosedDaysResponseDTO(2026, 12, true, Instant.parse("2026-12-11T00:00:00Z"),
+                List.of(new ClosedDaysResponseDTO.ClosedDay(LocalDate.of(2026, 12, 12), "WEEKEND", "토요일"),
+                        new ClosedDaysResponseDTO.ClosedDay(LocalDate.of(2026, 12, 25), "HOLIDAY", "기독탄신일")));
+
+        when(holidayCalendarService.getClosedDays(2026, 12, 12L, 34L, 55L, "Bearer test-token")).thenReturn(dto);
+
+        var response = stub(KEY).getClosedDays(
+                ClosedDaysRequest.newBuilder().setYear(2026).setMonth(12).setLocationId(55L).build());
+
+        assertEquals(2026, response.getYear());
+        assertEquals(12, response.getMonth());
+        assertTrue(response.getCalendarReady());
+        assertTrue(response.hasLastSuccessAt());
+        assertEquals(2, response.getClosedDaysCount());
+
+        assertEquals("WEEKEND", response.getClosedDays(0).getReason());
+
+        assertEquals("기독탄신일", response.getClosedDays(1).getName());
+
+        assertFalse(response.getCheckedAt().isBlank());
+    }
+
+    @Test
+    void getsClosedDaysWithoutCalendarData() {
+
+        var dto = new ClosedDaysResponseDTO(2026, 12, false, null, List.of());
+
+        when(holidayCalendarService.getClosedDays(2026, 12, 12L, 34L, null, "Bearer test-token")).thenReturn(dto);
+
+        var response = stub(KEY).getClosedDays(ClosedDaysRequest.newBuilder().setYear(2026).setMonth(12).build());
+
+        assertFalse(response.getCalendarReady());
+        assertFalse(response.hasLastSuccessAt());
+        assertEquals(0, response.getClosedDaysCount());
+    }
+
+    @Test
+    void rejectsInvalidClosedDaysMonth() {
+
+        for (int month : new int[]{0, -1, 13}) {
+
+            var request = ClosedDaysRequest.newBuilder().setYear(2026).setMonth(month).build();
+
+            var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getClosedDays(request));
+
+            assertEquals(Status.Code.INVALID_ARGUMENT, ex.getStatus().getCode());
+        }
+
+        verifyNoInteractions(holidayCalendarService);
+    }
+
+    @Test
+    void rejectsClosedDaysAccessDenied() {
+
+        when(holidayCalendarService.getClosedDays(2026, 12, 12L, 34L, 55L, "Bearer test-token")).thenThrow(
+                new BusinessException(ErrorCode.ORG_ACCESS_DENIED));
+
+        var request = ClosedDaysRequest.newBuilder().setYear(2026).setMonth(12).setLocationId(55L).build();
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub(KEY).getClosedDays(request));
+
+        assertEquals(Status.Code.PERMISSION_DENIED, ex.getStatus().getCode());
+    }
+
+    @Test
+    void rejectsClosedDaysWithInvalidServiceKey() {
+
+        var request = ClosedDaysRequest.newBuilder().setYear(2026).setMonth(12).build();
+
+        var ex = assertThrows(StatusRuntimeException.class, () -> stub("wrong").getClosedDays(request));
+
+        assertEquals(Status.Code.UNAUTHENTICATED, ex.getStatus().getCode());
+
+        verifyNoInteractions(holidayCalendarService);
+    }
+
+
 }

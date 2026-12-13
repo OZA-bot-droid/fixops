@@ -1,0 +1,211 @@
+diff --git a/contracts/mcp/booking-tools.md b/contracts/mcp/booking-tools.md
+index d81bcee..983bef4 100644
+--- a/contracts/mcp/booking-tools.md
++++ b/contracts/mcp/booking-tools.md
+@@ -58,7 +58,7 @@ Proto 응답: schedules(ScheduleItem 배열), page, size, totalElements, totalPa
+ - startAt, endAt, status, confirmedAt?, cancelledAt?, completedAt?, createdAt, updatedAt
+ - canCancel, overdue, delayRisk, requestReason?, cancellationReason?
+ 
+-source Proto에는 담당자 이름/ID나 요청자 이름/ID가 없다. 실제 Python projection에서 삭제/변경한 필드는 AI 연동 전에 확인한다. 기존 화면 이름 조회와 별개의 계약이다.
++3-7 확장 Proto 및 Python projection은 technicianName, requestedByName(nullable string, 최대 200자)를 반환한다. 담당자 ID와 요청자 ID는 비노출 유지. 선택적 locationName/assetName은 [3-7 계약](../../docs/workorder-mcp-name-enrichment.md) 참고.
+ 
+ ### get_report_booking_context / get_report_booking_history
+ 
+@@ -66,7 +66,7 @@ source Proto에는 담당자 이름/ID나 요청자 이름/ID가 없다. 실제
+ {"reportId":27}
+ ```
+ 
+-context: reportId, reportStatus, workOrderId?, workOrderTitle?, workOrderStatus?, estimatedDurationMinutes?, bookingOwnerRole?, hasActiveSchedule, activeScheduleId?, canRequestBooking, unavailableReason?, bookingState, displayScheduleId?, displayScheduleStatus?, displayScheduleStartAt?, displayScheduleEndAt?, scheduleHistoryCount, checkedAt.
++context: reportId, reportStatus, workOrderId?, workOrderTitle?, workOrderStatus?, estimatedDurationMinutes?, technicianName?, bookingOwnerRole?, hasActiveSchedule, activeScheduleId?, canRequestBooking, unavailableReason?, bookingState, displayScheduleId?, displayScheduleStatus?, displayScheduleStartAt?, displayScheduleEndAt?, scheduleHistoryCount, checkedAt.
+ 작업지시 미연결/예약 불가능도 정상 조회 결과일 수 있다. 없는 ID를 추측하지 않는다.
+ 
+ ```json
+@@ -115,7 +115,7 @@ LLM에 등록하지 않는 내부 Tool이다. MCP 서버 자체에는 등록되
+ {"operation":"cancel_schedule","scheduleId":99,"reason":"일정 변경","idempotencyKey":"<server-generated-key>","confirmationToken":"<server-issued-token>"}
+ ```
+ 
+-Proto 성공: schedule(ScheduleItem), processedAt. 응답 scheduleId/status를 실제 결과로 확인한다. command 실패/timeout 후 자동 재호출 금지. 처리 결과 불명인 경우 최신 예약 목록·상세를 확인한다. 서명/멱등성 세부 계약은 [연동 가이드](../../docs/workorder-mcp-integration.md#4-사용자-최종-확인-및-서명-계약) 참조.
++Proto 성공: schedule(ScheduleItem, technicianName/requestedByName 포함), processedAt. 응답 scheduleId/status를 실제 결과로 확인한다. command 실패/timeout 후 자동 재호출 금지. 처리 결과 불명인 경우 최신 예약 목록·상세를 확인한다. 서명/멱등성 세부 계약은 [연동 가이드](../../docs/workorder-mcp-integration.md#4-사용자-최종-확인-및-서명-계약) 참조.
+ 
+ ## 4. 실패 처리
+ 
+diff --git a/contracts/mcp/report-tools.md b/contracts/mcp/report-tools.md
+index 9430858..a195305 100644
+--- a/contracts/mcp/report-tools.md
++++ b/contracts/mcp/report-tools.md
+@@ -47,6 +47,8 @@
+     "complexId": 3,
+     "locationId": 187,
+     "title": "승강기 이상",
++    "reportedByName": "신고자",
++    "reviewedByName": null,
+     "status": "REPORTED",
+     "createdAt": "2026-12-12T01:00:00Z",
+     "updatedAt": "2026-12-12T01:00:00Z",
+@@ -67,7 +69,7 @@
+ 
+ 목록 `data`는 `items`(위 신고 객체 배열), `count`(현재 페이지 건수), `page`, `size`, `totalElements`, `totalPages`, `truncated`(뒤 페이지 존재 여부). 목록 메타는 `resourceIds` 문자열 배열을 사용한다. 공장 범위는 complexId=null/visibility=organization. 빈 결과는 items=[] 및 count=0이며 오류가 아니다. 제목은 비공백 최대 200자, 날짜는 시간대 포함 ISO 8601. 연결 작업지시 ID/제목은 선택/nullable.
+ 
+-Java 원본의 신고자/검토자 ID, 설명·반려 사유, 예약 요약, 사진 등은 MCP 응답에 포함하지 않는다. 예약은 별도 Booking Tool 사용. `resourceType=report`이므로 reportId를 workOrderId로 취급하지 않는다.
++신고자/검토자 표시 이름 reportedByName, reviewedByName은 권한 검증된 nullable string(최대 200자)으로 반환한다. Java 원본의 신고자/검토자 ID, 설명·반려 사유, 예약 요약, 사진 등은 MCP 응답에 포함하지 않는다. 선택적 위치 이름은 [3-7 계약](../../docs/workorder-mcp-name-enrichment.md) 참고. 예약은 별도 Booking Tool 사용. `resourceType=report`이므로 reportId를 workOrderId로 취급하지 않는다.
+ 
+ ## 4. 실패 및 보호
+ 
+diff --git a/contracts/mcp/workorder-tools.md b/contracts/mcp/workorder-tools.md
+index 490b991..4db6e1f 100644
+--- a/contracts/mcp/workorder-tools.md
++++ b/contracts/mcp/workorder-tools.md
+@@ -43,6 +43,7 @@
+ {
+   "id":42,"organizationId":1,"complexId":3,"locationId":187,
+   "assetId":null,"title":"승강기 점검","status":"ASSIGNED","priority":"HIGH",
++  "reportedByName":"등록자","assignedToName":"담당 기술자",
+   "createdAt":"2026-12-12T01:00:00Z","updatedAt":"2026-12-12T02:00:00Z"
+ }
+ ```
+@@ -57,8 +58,8 @@
+ 
+ 기존 검색의 truncated는 첫 페이지 뒤 데이터 존재, 신규 목록은 다음 페이지 존재, 이력은 limit 초과 의미.
+ 
+-상태 이력 item: id, workOrderId, fromStatus(nullable), toStatus, createdAt.
+-배정 이력 item: id, workOrderId, fromTechnicianId(nullable), toTechnicianId(nullable), createdAt.
++상태 이력 item: id, workOrderId, fromStatus(nullable), toStatus, changedByName(nullable), createdAt.
++배정 이력 item: id, workOrderId, fromTechnicianId(nullable), toTechnicianId(nullable), fromTechnicianName(nullable), toTechnicianName(nullable), changedByName(nullable), createdAt.
+ 이력은 부모 작업지시를 조회 전후에 재확인하며 결과의 workOrderId 일치/중복 여부를 검증한다. 이 재조회는 분산 환경의 권한 변경 경합을 줄이지만 완전히 제거하지는 못한다.
+ 
+ ```json
+@@ -66,7 +67,7 @@
+   "ok": true,
+   "data": {
+     "workOrderId":42,
+-    "items":[{"id":7,"workOrderId":42,"fromStatus":"REPORTED","toStatus":"ASSIGNED","createdAt":"2026-12-12T02:00:00Z"}],
++    "items":[{"id":7,"workOrderId":42,"fromStatus":"REPORTED","toStatus":"ASSIGNED","changedByName":"변경자","createdAt":"2026-12-12T02:00:00Z"}],
+     "count":1,"totalElements":1,"truncated":false
+   },
+   "meta":{"sourceService":"workorder","visibility":"complex","checkedAt":"2026-12-12T02:01:00Z","resourceType":"workOrder","organizationId":1,"complexId":3,"resourceId":"42"}
+@@ -75,7 +76,7 @@
+ 
+ 신규 목록은 resourceIds 배열, 이력 resourceId는 부모 작업지시 ID 문자열. 기존 3개 Tool은 sourceService, checkedAt, visibility, resourceId/resourceIds를 사용하며 신규 meta 필드가 없을 수 있다. 기존/신규를 동일 스키마라고 가정하지 않는다.
+ 
+-일반 record에서 담당자·신고자 ID, description, 연관 작업지시, bookingSummary, 이미지 등 제외. 배정 이력의 from/to technician ID는 계약상 예외이며 changedBy는 제외. 이름을 ID로 추정하지 않는다.
++일반 record에서 담당자·신고자 ID, description, 연관 작업지시, bookingSummary, 이미지 등 제외. 배정 이력의 from/to technician ID는 계약상 예외이며 changedBy는 제외. 표시 이름 reportedByName, assignedToName 및 이력의 이름 필드는 nullable string(최대 200자). 이름을 ID로 추정하지 않는다. 선택적 locationName/assetName은 [3-7 계약](../../docs/workorder-mcp-name-enrichment.md) 참고.
+ 
+ ## 4. 오류/권한
+ 
+diff --git a/contracts/openapi/workorder.yaml b/contracts/openapi/workorder.yaml
+index 48750fb..5149dd8 100644
+--- a/contracts/openapi/workorder.yaml
++++ b/contracts/openapi/workorder.yaml
+@@ -1672,6 +1672,14 @@ components:
+     Report:
+       type: object
+       properties:
++        reportedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
++        reviewedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         id:
+           type: integer
+           format: int64
+@@ -1749,6 +1757,14 @@ components:
+     WorkOrder:
+       type: object
+       properties:
++        reportedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
++        assignedToName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         id:
+           type: integer
+           format: int64
+@@ -1990,6 +2006,10 @@ components:
+     StatusHistory:
+       type: object
+       properties:
++        changedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         id:
+           type: integer
+           format: int64
+@@ -2027,6 +2047,18 @@ components:
+     AssignmentHistory:
+       type: object
+       properties:
++        fromTechnicianName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
++        toTechnicianName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
++        changedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         id:
+           type: integer
+           format: int64
+@@ -2169,6 +2201,14 @@ components:
+     ScheduleRead:
+       type: object
+       properties:
++        technicianName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
++        requestedByName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         id:
+           type: integer
+           format: int64
+@@ -2376,6 +2416,10 @@ components:
+     ReportBookingContext:
+       type: object
+       properties:
++        technicianName:
++          type: string
++          nullable: true
++          description: 권한이 허용한 회원 표시 이름
+         reportId:
+           type: integer
+           format: int64
+diff --git a/docs/workorder-mcp-integration.md b/docs/workorder-mcp-integration.md
+index 6cc0b12..bde519e 100644
+--- a/docs/workorder-mcp-integration.md
++++ b/docs/workorder-mcp-integration.md
+@@ -24,6 +24,7 @@ MCP Server (:8090, private network)
+ | gRPC wire 계약 | [schedule.proto](../contracts/proto/fixops/schedule/v1/schedule.proto) |
+ | 핵심 REST 명세 | [workorder.yaml](../contracts/openapi/workorder.yaml) |
+ | 테스트 현황 | [workorder-mcp-test-result.md](workorder-mcp-test-result.md) |
++| 3-7 이름 연동 | [workorder-mcp-name-enrichment.md](workorder-mcp-name-enrichment.md) |
+ 
+ AI 모델에 제공하는 Tool은 읽기 20개 중 해당 권한에 한정한다. execute_confirmed_booking은 MCP 등록은 되어 있지만 모델의 자동 발견/호출 목록에서 제외한다. 코드상의 등록과 사용자/모델의 사용 허가는 별개다. 신고/작업지시 데이터 변경, 방문 완료, 예약 협의 기능은 AI Tool로 제공하지 않는다. 기존 화면 REST 기능은 변경하지 않는다.
+ 
+diff --git a/docs/workorder-mcp-test-result.md b/docs/workorder-mcp-test-result.md
+index ea8f459..241fffa 100644
+--- a/docs/workorder-mcp-test-result.md
++++ b/docs/workorder-mcp-test-result.md
+@@ -64,6 +64,10 @@ uv run --locked python -m pytest -v
+ 
+ pytest-asyncio의 asyncio_default_fixture_loop_scope 미설정 경고는 테스트 실패가 아니다. 이 문서 작성 단계에서 기존 설정이나 로직은 수정하지 않는다.
+ 
++## 3-7 이름 연동 변경 검증
++
++3-7 패치 작성 환경에서 REST MockTransport 테스트 17개 및 자원 표시 이름 테스트 5개 성공. Python 문법 검사, 패치 clean apply/reverse 검사 성공. 신규 Java/gRPC 및 기존 전체 회귀 테스트는 로컬에서 수행 후 결과 기록. 331개는 3-5의 과거 결과로 3-7 통과 건수가 아니다. [3-7 계약](workorder-mcp-name-enrichment.md).
++
+ ## 4. 미검증 항목과 최종 승인 조건
+ 
+ - 신규 gateway 2개는 executor mock 기반이므로 실제 사용자 확인/Java DB 저장을 증명하지 않는다.

@@ -4,8 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.rag_source import RagSource
 from app.schemas.mcp_source import McpSource
+from app.schemas.rag_source import RagSource
 
 
 # 새로운 대화 생성 요청 데이터 model
@@ -20,7 +20,19 @@ class ConversationCreate(BaseModel):
         max_length=200,
     )
     # gt : Greater Than, 주어진 값보다 커야 한다는 조건
-    complex_id: int | None = Field(default=None, gt=0)
+    complex_id: int | None = Field(
+        default=None,
+        gt=0,
+    )
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        """공백으로만 구성된 대화 제목을 거부."""
+        if not value.strip():
+            raise ValueError("Title must not be empty")
+
+        return value
 
 
 class ConversationResponse(BaseModel):
@@ -36,8 +48,21 @@ class MessageCreate(BaseModel):
         min_length=1,
         max_length=4000,
     )
-    # ge : Greater Than or Equal, 
-    top_k: int = Field(default=3, ge=1, le=10)
+
+    top_k: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+    )
+
+    @field_validator("message")
+    @classmethod
+    def validate_message(cls, value: str) -> str:
+        """공백으로만 구성된 사용자 메시지를 거부."""
+        if not value.strip():
+            raise ValueError("Message must not be empty")
+
+        return value
 
 
 class MessageResponse(BaseModel):

@@ -1,17 +1,19 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from fastapi import HTTPException
+
 from app.api.dependencies import authorization as auth
 from app.schemas.auth import VerifiedUserContext
 
 USER = VerifiedUserContext(member_id=1, organization_id=2, role="ADMIN")
 def decision(**changes):
-    return dict(memberId=1, organizationId=2, membershipId=4, complexId=3,
-                role="ADMIN", accountType="PERSONAL", adminKind="DELEGATED",
-                organizationKind="BUILDING", allowed=True, permissionCodes=["AI_CHAT"]) | changes
+    return {"memberId": 1, "organizationId": 2, "membershipId": 4, "complexId": 3,
+                "role": "ADMIN", "accountType": "PERSONAL", "adminKind": "DELEGATED",
+                "organizationKind": "BUILDING", "allowed": True, "permissionCodes": ["AI_CHAT"]} | changes
 
 @pytest.fixture(autouse=True)
 def settings(monkeypatch):
@@ -31,7 +33,7 @@ def settings(monkeypatch):
 async def test_exact_decision(monkeypatch, changes, status):
     call=AsyncMock(return_value=httpx.Response(200,json={"success":True,"data":decision(**changes)}))
     monkeypatch.setattr(auth,"_request_member_authorization",call)
-    args=dict(user=USER,complex_id=3,access_token="fixture",permission_code="AI_CHAT")
+    args={"user": USER,"complex_id": 3,"access_token": "fixture","permission_code": "AI_CHAT"}
     if status==200:
         assert (await auth.authorize_admin_permission(**args)).complex_id==3
     else:

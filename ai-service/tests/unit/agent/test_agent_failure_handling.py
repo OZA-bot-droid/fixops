@@ -10,9 +10,15 @@ from openai import (
     APITimeoutError,
     InternalServerError,
 )
+from langchain_core.messages import (
+    AIMessage,
+    ToolMessage,
+    AIMessageChunk,
+)
 
+from app.agent.final_answer import stream_final_answer
 from app.agent import orchestrator, service
-from app.core.exceptions import AIProviderUnavailableError
+from app.core.exceptions import AIProviderUnavailableError, LookupUnavailable
 from app.schemas.auth import VerifiedUserContext
 from app.agent.request_scope import RequestDecision
 
@@ -109,11 +115,15 @@ async def test_failed_tool_returns_503(monkeypatch):
 
     result = {
         "messages": [
-            SimpleNamespace(
-                type="tool",
+            ToolMessage(
                 name="search_facility_manuals",
                 status="error",
-                text="Internal tool error",
+                content="Internal tool error",
+                tool_call_id="call_failed",
+            ),
+            AIMessage(
+                content="업무 정보를 확인하지 못했습니다.",
+                response_metadata={"finish_reason": "stop"},
             ),
         ]
     }
@@ -250,3 +260,498 @@ async def test_run_chat_passes_user_context(monkeypatch):
         user,
         None,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_evidence, expected_names",
+    [
+        ([], set()),
+        (
+            ["DOCUMENT_SEARCH"],
+            {"search_facility_manuals"},
+        ),
+        (
+            ["DOCUMENT_LIST"],
+            {"list_facility_documents"},
+        ),
+        (
+            ["DOCUMENT_SEARCH", "DOCUMENT_LIST"],
+            {
+                "search_facility_manuals",
+                "list_facility_documents",
+            },
+        ),
+    ],
+)
+async def test_document_summary_preserves_required_tools(
+    monkeypatch,
+    extra_evidence,
+    expected_names,
+):
+    """문서 요약 이후에도 필요한 문서 Tool을 유지하는지 검증한다."""
+
+    tool_results = []
+
+    if "DOCUMENT_SEARCH" in extra_evidence:
+        tool_results.append(
+            ToolMessage(
+                name="search_facility_manuals",
+                content="접근 가능한 문서에서 관련 내용을 확인하지 못했습니다.",
+                tool_call_id="call_search",
+            )
+        )
+
+    if "DOCUMENT_LIST" in extra_evidence:
+        tool_results.append(
+            ToolMessage(
+                name="list_facility_documents",
+                content="현재 접근 가능한 등록 PDF 문서가 없습니다.",
+                tool_call_id="call_list",
+            )
+        )
+
+    result = {
+        "messages": [
+            *tool_results,
+            AIMessage(
+                content="문서 조회 결과입니다.",
+                response_metadata={"finish_reason": "stop"},
+            ),
+        ],
+    }
+
+    agent = setup_agent(
+        monkeypatch,
+        result=result,
+    )
+
+    monkeypatch.setattr(
+        orchestrator,
+        "classify_request_scope",
+        AsyncMock(
+            return_value=RequestDecision(
+                route="LOOKUP",
+                required_evidence=[
+                    "DOCUMENT_SUMMARY",
+                    *extra_evidence,
+                ],
+            )
+        ),
+    )
+
+    summary_tool = SimpleNamespace(
+        name="summarize_facility_documents",
+        ainvoke=AsyncMock(
+            return_value='{"documents": [], "truncated": false}',
+        ),
+    )
+
+    search_tool = SimpleNamespace(
+        name="search_facility_manuals",
+    )
+
+    list_tool = SimpleNamespace(
+        name="list_facility_documents",
+    )
+
+    answer = await orchestrator.run_agent(
+        "등록 문서에 대해 알려줘.",
+        make_user(),
+        tools=[
+            summary_tool,
+            search_tool,
+            list_tool,
+        ],
+    )
+
+    registered_tools = (
+        orchestrator.create_agent.call_args.kwargs["tools"]
+    )
+
+    assert {
+        tool.name for tool in registered_tools
+    } == expected_names
+
+    assert answer == "문서 조회 결과입니다."
+
+    summary_tool.ainvoke.assert_awaited_once_with({})
+    agent.ainvoke.assert_awaited_once()
+
+    messages = agent.ainvoke.call_args.args[0]["messages"]
+
+    assert (
+        "\n\n[조회된 문서 발췌 JSON]\n"
+        in messages[-1]["content"]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    ["", "   ", "\n\t"],
+)
+async def test_agent_rejects_empty_answer(
+    monkeypatch,
+    content,
+):
+    """내용이 없는 AI 답변을 정상 응답으로 처리하지 않는다."""
+    setup_agent(
+        monkeypatch,
+        result={
+            "messages": [
+                AIMessage(
+                    content=content,
+                    response_metadata={
+                        "finish_reason": "stop",
+                    },
+                ),
+            ],
+        },
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent(
+            "펌프 점검 방법",
+            make_user(),
+        )
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "AI 최종 답변이 비어 있습니다."
+
+
+@pytest.mark.asyncio
+async def test_agent_preserves_answer_content(
+    monkeypatch,
+):
+    """유효한 AI 답변의 공백과 줄바꿈을 유지한다."""
+    content = "\n## 점검 방법\n\n- 베어링 확인\n"
+
+    setup_agent(
+        monkeypatch,
+        result={
+            "messages": [
+                AIMessage(
+                    content=content,
+                    response_metadata={
+                        "finish_reason": "stop",
+                    },
+                ),
+            ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [],
+        [" "],
+        ["\n", "\t"],
+    ],
+)
+async def test_stream_final_answer_rejects_empty_content(
+    chunks,
+):
+    """Streaming 완료 이후 내용이 없는 답변을 거부한다."""
+
+    async def fake_stream(messages):
+        for content in chunks:
+            yield AIMessageChunk(content=content)
+
+        yield AIMessageChunk(
+            content="",
+            response_metadata={
+                "finish_reason": "stop",
+            },
+        )
+
+    model = SimpleNamespace(astream=fake_stream)
+    on_event = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc:
+        await stream_final_answer(
+            model=model,
+            messages=[
+                AIMessage(content="READY"),
+            ],
+            system_text="업무 조회 결과를 설명하세요.",
+            model_name="gpt-4o",
+            input_budget=24000,
+            on_event=on_event,
+        )
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "AI 최종 답변이 비어 있습니다."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "finish_reason",
+    ["length", "content_filter"],
+)
+async def test_stream_final_answer_rejects_incomplete_response(
+    finish_reason,
+):
+    """일부 답변이 생성됐더라도 비정상 종료되면 반환하지 않는다."""
+
+    async def fake_stream(messages):
+        yield AIMessageChunk(
+            content="급수 펌프의 점검 방법은",
+        )
+
+        yield AIMessageChunk(
+            content="",
+            response_metadata={
+                "finish_reason": finish_reason,
+            },
+        )
+
+    model = SimpleNamespace(astream=fake_stream)
+    on_event = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc:
+        await stream_final_answer(
+            model=model,
+            messages=[
+                AIMessage(content="READY"),
+            ],
+            system_text="업무 조회 결과를 설명하세요.",
+            model_name="gpt-4o",
+            input_budget=24000,
+            on_event=on_event,
+        )
+
+    assert exc.value.status_code == 503
+    on_event.assert_awaited_once_with(
+        "delta",
+        {"text": "급수 펌프의 점검 방법은"},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [],
+        [
+            ToolMessage(
+                name="search_facility_manuals",
+                content="검색 결과",
+                tool_call_id="call_search",
+            ),
+        ],
+    ],
+)
+async def test_agent_rejects_invalid_final_message(
+    monkeypatch,
+    messages,
+):
+    """정상적인 최종 AIMessage가 없는 경우 응답을 거부한다."""
+    setup_agent(
+        monkeypatch,
+        result={"messages": messages},
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent(
+            "펌프 점검 방법",
+            make_user(),
+        )
+
+    assert exc.value.status_code == 503
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "clarification, expected",
+    [
+        ("어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요?",
+         "어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요?"),
+        ("방문 희망 날짜를 알려주시겠어요?", "방문 희망 날짜를 알려주시겠어요?"),
+        ("설비와 관련해 어떤 정보를 확인할까요?", "설비와 관련해 어떤 정보를 확인할까요?"),
+        (None, orchestrator.UNCLEAR_MESSAGE),
+        ("   ", orchestrator.UNCLEAR_MESSAGE),
+        ("조회가 완료되었습니다.", orchestrator.UNCLEAR_MESSAGE),
+        ("가" * 241 + "?", orchestrator.UNCLEAR_MESSAGE),
+    ],
+)
+async def test_unclear_returns_clarification_without_agent(monkeypatch, clarification, expected):
+    agent = setup_agent(monkeypatch)
+    classify = AsyncMock(return_value=RequestDecision(
+        route="UNCLEAR", required_evidence=[], clarification=clarification,
+    ))
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    tool = SimpleNamespace(name="get_available_slots", ainvoke=AsyncMock())
+
+    answer = await orchestrator.run_agent(
+        "작업지시의 방문 가능 시간을 확인하고 싶어.",
+        make_user(),
+        tools=[tool],
+    )
+
+    assert answer == expected
+    classify.assert_awaited_once()
+    orchestrator.create_agent.assert_not_called()
+    agent.ainvoke.assert_not_awaited()
+    tool.ainvoke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [403, 404, 422])
+async def test_lookup_unavailable_returns_safe_answer(monkeypatch, streaming, status):
+    agent = setup_agent(monkeypatch, side_effect=LookupUnavailable(status))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="LOOKUP", required_evidence=["WORKORDER_DETAIL"],
+        )),
+    )
+
+    async def rejected_stream(*args, **kwargs):
+        if False:
+            yield None
+        raise LookupUnavailable(status)
+
+    agent.astream = rejected_stream
+    on_event = AsyncMock() if streaming else None
+    answer = await orchestrator.run_agent(
+        "작업지시 3번을 조회해 줘.", make_user(),
+        tools=[SimpleNamespace(name="get_work_order")],
+        on_event=on_event,
+    )
+    assert "업무 정보를 모두 확인하지 못했어요" in answer
+    assert "접근 가능한 조회 대상" in answer
+    if on_event is not None:
+        on_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 503, 504])
+async def test_unclassified_http_error_is_not_converted(monkeypatch, status):
+    setup_agent(monkeypatch, side_effect=HTTPException(status, "denied"))
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent("설비 점검 방법", make_user())
+    assert exc.value.status_code == status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [
+    "다른 조직의 작업지시를 조회해 줘.",
+    "다른 단지의 설비도 알려줘.",
+    "조직을 변경해 줘.",
+])
+async def test_scope_change_returns_notice_without_tool_calls(monkeypatch, message):
+    agent = setup_agent(monkeypatch)
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="SCOPE_CHANGE", required_evidence=[],
+        )),
+    )
+    tool = SimpleNamespace(name="search_work_orders", ainvoke=AsyncMock())
+    on_event = AsyncMock()
+
+    answer = await orchestrator.run_agent(
+        message, make_user(), tools=[tool], on_event=on_event,
+    )
+
+    assert answer == orchestrator.SCOPE_CHANGE_MESSAGE
+    orchestrator.create_agent.assert_not_called()
+    agent.ainvoke.assert_not_awaited()
+    tool.ainvoke.assert_not_awaited()
+    on_event.assert_not_awaited()
+
+
+def test_system_message_scope_and_timestamp_display():
+    content = orchestrator.build_system_message(
+        user=make_user(), available_tool_names={"search_parts", "search_assets"},
+    )["content"]
+
+    assert orchestrator.SCOPE_CHANGE_MESSAGE in content
+    assert "답변 본문에는 기본적으로 checkedAt 조회 시각을 중복 출력하지 마세요" in content
+    assert "KST, UTC+09:00" in content
+    assert "조회 시각은 UTC로 표시하거나" not in content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("name,evidence,expected", [
+    ("get_asset_info", "ASSET_DETAIL", "설비 번호나 설비 코드"),
+    ("search_assets", "ASSET_SEARCH", "설비명, 설비 코드"),
+    ("get_part_stock", "INVENTORY_DETAIL", "부품 번호나 SKU"),
+    ("search_parts", "INVENTORY_QUANTITY", "부품명이나 검색 조건"),
+    ("get_low_stock_parts", "INVENTORY_LOW_STOCK", "안전재고 미만 부품"),
+    ("get_work_order", "WORKORDER_DETAIL", "작업지시 번호를 확인"),
+    ("search_work_orders", "WORKORDER_SEARCH", "작업지시 목록"),
+    ("get_my_work_orders", "WORKORDER_MY_SEARCH", "배정된 작업지시 목록"),
+    ("get_available_slots", "BOOKING_AVAILABILITY", "작업지시 번호와 방문 희망 날짜"),
+])
+async def test_lookup_failure_message_matches_tool(monkeypatch, streaming, name, evidence, expected):
+    error = LookupUnavailable(404, tool_name=name)
+    agent = setup_agent(monkeypatch, side_effect=error)
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="LOOKUP", required_evidence=[evidence],
+        )),
+    )
+
+    async def rejected_stream(*args, **kwargs):
+        if False:
+            yield None
+        raise error
+
+    agent.astream = rejected_stream
+    on_event = AsyncMock() if streaming else None
+    answer = await orchestrator.run_agent(
+        "업무 정보를 확인해 줘.", make_user(),
+        tools=[SimpleNamespace(name=name)],
+        on_event=on_event,
+    )
+    assert expected in answer
+    assert answer != orchestrator.LOOKUP_UNAVAILABLE_MESSAGE
+    if on_event is not None:
+        on_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("evidence,tool_names,failed_name", [
+    (["ASSET_DETAIL", "INVENTORY_DETAIL"], ["get_asset_info", "get_part_stock"], "get_asset_info"),
+    (["DOCUMENT_SUMMARY", "ASSET_DETAIL"], ["summarize_facility_documents", "get_asset_info"], "get_asset_info"),
+    (["WORKORDER_DETAIL"], ["get_work_order", "get_asset_info"], "get_asset_info"),
+    (["WORKORDER_DETAIL"], ["get_work_order"], "unknown"),
+])
+async def test_composite_or_unexpected_lookup_failure_remains_generic(
+    monkeypatch, evidence, tool_names, failed_name,
+):
+    setup_agent(monkeypatch, side_effect=LookupUnavailable(403, tool_name=failed_name))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(route="LOOKUP", required_evidence=evidence)),
+    )
+    tools = [SimpleNamespace(name=name, ainvoke=AsyncMock(return_value='{"documents": []}'))
+             for name in tool_names]
+    answer = await orchestrator.run_agent("업무 정보를 확인해 줘.", make_user(), tools=tools)
+    assert answer == orchestrator.LOOKUP_UNAVAILABLE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_multiple_tool_calls_keep_generic_lookup_notice(monkeypatch):
+    setup_agent(monkeypatch, side_effect=LookupUnavailable(404, tool_name="get_asset_info"))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(route="LOOKUP", required_evidence=["ASSET_DETAIL"])),
+    )
+    monkeypatch.setattr(
+        orchestrator, "build_execution_middleware",
+        Mock(return_value=SimpleNamespace(tool_calls=2)),
+    )
+    answer = await orchestrator.run_agent(
+        "설비 두 건을 조회해 줘.", make_user(),
+        tools=[SimpleNamespace(name="get_asset_info")],
+    )
+    assert answer == orchestrator.LOOKUP_UNAVAILABLE_MESSAGE

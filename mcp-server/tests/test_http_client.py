@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+
 def mock_handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(
         status_code=200,

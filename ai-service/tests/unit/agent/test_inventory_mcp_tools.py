@@ -6,8 +6,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.agent.tools.inventory_tools import create_inventory_tools
-from app.schemas.auth import VerifiedUserContext
 from app.integrations.inventory_response import validate_inventory_response
+from app.schemas.auth import VerifiedUserContext
 
 
 def make_user(role):

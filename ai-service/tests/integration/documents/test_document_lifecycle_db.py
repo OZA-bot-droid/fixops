@@ -17,6 +17,12 @@ def unique_id() -> int:
     return uuid4().int % (2**62 - 1) + 1
 
 
+@pytest.fixture(params=["vector", "keyword"])
+def search_method(request):
+    """문서 생명주기를 두 검색 방식에서 검증."""
+    return request.param
+
+
 @pytest.fixture
 def connection():
     """실제 PostgreSQL에 연결하고 테스트 종료 시 롤백한다."""
@@ -97,15 +103,31 @@ def prepare_document(
     }
 
 
-def search_document(data, *, member_id=None):
+def search_document(
+    data,
+    *,
+    search_method,
+    member_id=None,
+):
     """인증 범위를 적용한 실제 RAG SQL 검색."""
 
+    params = {
+        "query": "pump",
+        "member_id": member_id or data["member_id"],
+        "organization_id": data["organization_id"],
+        "complex_id": data["complex_id"],
+        "role": "TECHNICIAN",
+    }
+
+    if search_method == "keyword":
+        return data["store"].search_keywords_for_member(
+            embedding_model="text-embedding-3-small",
+            embedding_dimension=3,
+            **params,
+        )
+
     return data["retriever"].retrieve_for_member(
-        query="pump",
-        member_id=member_id or data["member_id"],
-        organization_id=data["organization_id"],
-        complex_id=data["complex_id"],
-        role="TECHNICIAN",
+        **params,
     )
 
 
@@ -114,6 +136,7 @@ def test_deactivation_removes_document_from_search(
     connection,
     monkeypatch,
     factory,
+    search_method,
 ):
     """FACTORY와 BUILDING의 비활성화 및 검색 제외 검증."""
 
@@ -124,7 +147,12 @@ def test_deactivation_removes_document_from_search(
         complex_id=complex_id,
     )
 
-    assert len(search_document(data)) == 1
+    assert len(
+        search_document(
+            data,
+            search_method=search_method,
+        )
+    ) == 1
 
     @contextmanager
     def fake_connect():
@@ -166,11 +194,15 @@ def test_deactivation_removes_document_from_search(
     ).fetchone()[0]
 
     assert remaining == 0
-    assert search_document(data) == []
+    assert search_document(
+        data,
+        search_method=search_method,
+    ) == []
 
 
 def test_grant_revocation_removes_only_target_access(
     connection,
+    search_method,
 ):
     """Grant 회수 후 대상 회원만 검색할 수 없어야 한다."""
 
@@ -186,9 +218,18 @@ def test_grant_revocation_removes_only_target_access(
         member_id=second_member_id,
     )
 
-    assert len(search_document(data)) == 1
     assert len(
-        search_document(data, member_id=second_member_id)
+        search_document(
+            data,
+            search_method=search_method,
+        )
+    ) == 1
+    assert len(
+        search_document(
+            data,
+            search_method=search_method,
+            member_id=second_member_id,
+        )
     ) == 1
 
     # 이미 구현된 Store의 Grant 회수 메서드를 사용
@@ -201,8 +242,15 @@ def test_grant_revocation_removes_only_target_access(
 
     # 회수된 회원은 검색 불가
     assert search_document(
-        data, member_id=second_member_id
+        data,
+        search_method=search_method,
+        member_id=second_member_id,
     ) == []
 
     # 기존 회원은 계속 검색 가능
-    assert len(search_document(data)) == 1
+    assert len(
+        search_document(
+            data,
+            search_method=search_method,
+        )
+    ) == 1

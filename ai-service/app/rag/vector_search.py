@@ -38,7 +38,7 @@ class IndexedChunk:
 
 @dataclass
 class SearchResult:
-    """문서 Chunk와 유사도 점수를 묶는 데이터 class"""
+    """문서 Chunk와 검색 방식별 관련도 점수를 묶는 데이터 class"""
     chunk: DocumentChunk
     score: float
 

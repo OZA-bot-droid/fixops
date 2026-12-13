@@ -1,12 +1,12 @@
 """MCP Tool의 업무 데이터 조회 결과에 대한 Source Schema를 정의"""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    AwareDatetime,
     model_validator,
 )
 
@@ -21,11 +21,16 @@ class McpSource(BaseModel):
     kind: Literal["mcp"]
 
     # 조회한 업무 데이터의 원본 Service
-    source_service: Literal["inventory", "asset"]
+    source_service: Literal["inventory", "asset", "workorder"]
 
     # 조회 대상 Resource ID
-    # part:list 또는 part:양의 정수 형식만 허용
-    resource_id: str = Field(pattern=r"^(part|asset):(list|[1-9][0-9]*)$", max_length=100)
+    # 업무별 목록 또는 양의 정수 Resource ID
+    resource_id: str = Field(pattern=r"^(part|asset|workorder):(list|[1-9][0-9]*)$", max_length=100)
+
+    # WorkOrder 목록의 정확한 조회 대상. 기존 Source의 직렬화 형식은 유지.
+    resource_ids: list[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] | None = Field(
+        default=None, max_length=50, exclude_if=lambda value: value is None,
+    )
 
     # Timezone 정보가 포함된 업무 데이터 조회 시각
     checked_at: AwareDatetime
@@ -37,6 +42,10 @@ class McpSource(BaseModel):
         "get_low_stock_parts",
         "get_asset_info",
         "search_assets",
+        "search_work_orders",
+        "get_my_work_orders",
+        "get_work_order",
+        "get_available_slots",
     ]
 
     # 조회된 업무 데이터의 공개 범위
@@ -71,11 +80,30 @@ class McpSource(BaseModel):
             ):
                 raise ValueError("Invalid asset source")
 
+        elif self.source_service == "workorder":
+            if (
+                self.tool_name not in ("search_work_orders", "get_my_work_orders", "get_work_order", "get_available_slots")
+                or not self.resource_id.startswith("workorder:")
+            ):
+                raise ValueError("Invalid WorkOrder source")
+
+        if self.tool_name in ("search_work_orders", "get_my_work_orders"):
+            if self.resource_ids is None or len(set(self.resource_ids)) != len(self.resource_ids):
+                raise ValueError("Invalid WorkOrder list resources")
+        elif self.resource_ids is not None:
+            raise ValueError("Unexpected list resources")
+
+        if self.source_service == "workorder" and not self.resource_id.endswith(":list"):
+            if int(self.resource_id.split(":", 1)[1]) > 2**63 - 1:
+                raise ValueError("Invalid WorkOrder resource ID")
+
         # 목록 조회 Tool은 목록 Resource ID만 허용
         if self.tool_name in (
             "search_parts",
             "get_low_stock_parts",
             "search_assets",
+            "search_work_orders",
+            "get_my_work_orders",
         ):
             if not self.resource_id.endswith(":list"):
                 raise ValueError("Invalid list resource")

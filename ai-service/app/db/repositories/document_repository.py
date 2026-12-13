@@ -56,9 +56,9 @@ def list_accessible_documents(
         query += " LIMIT %s"
         params.append(limit)
 
-    with connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute(query, tuple(params))
-        return cursor.fetchall()
+    with connection.cursor(row_factory=dict_row) as db_cursor:
+        db_cursor.execute(query, tuple(params))
+        return db_cursor.fetchall()
 
 
 def list_searchable_documents(

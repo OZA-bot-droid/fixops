@@ -293,6 +293,10 @@ message ScheduleItem {
   // 예약 취소 사유
   optional string cancellation_reason = 21;
 
+  // 권한 검증된 표시 이름 (조회 불가/미배정 시 미설정)
+  optional string technician_name = 22;
+  optional string requested_by_name = 23;
+
 }
 
 
@@ -399,6 +403,9 @@ message ReportBookingContextResponse {
 
   // 조회 기준 시각 (UTC)
   string checked_at = 18;
+
+  // 현재 배정 기술자의 표시 이름
+  optional string technician_name = 19;
 
 }
 

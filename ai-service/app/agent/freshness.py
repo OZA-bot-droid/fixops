@@ -2,11 +2,16 @@
 import json
 
 from app.agent.request_scope import RequestDecision
-from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
 from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
+from app.integrations.booking_response import ALLOWED_BOOKING_TOOLS
+from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
+from app.integrations.workorder_response import ALLOWED_WORKORDER_TOOLS
 
 # | : 두 집합의 합집합을 만드는 연산자
-MCP_TOOLS = (ALLOWED_INVENTORY_TOOLS | ALLOWED_ASSET_TOOLS)
+MCP_TOOLS = (
+    ALLOWED_INVENTORY_TOOLS | ALLOWED_ASSET_TOOLS
+    | ALLOWED_WORKORDER_TOOLS | ALLOWED_BOOKING_TOOLS
+)
 
 EVIDENCE_TOOL_GROUPS = {
     "INVENTORY_QUANTITY": frozenset({
@@ -29,6 +34,11 @@ EVIDENCE_TOOL_GROUPS = {
     "ASSET_DETAIL": frozenset({
         "get_asset_info",
     }),
+
+    "WORKORDER_SEARCH": frozenset({"search_work_orders"}),
+    "WORKORDER_MY_SEARCH": frozenset({"get_my_work_orders"}),
+    "WORKORDER_DETAIL": frozenset({"get_work_order"}),
+    "BOOKING_AVAILABILITY": frozenset({"get_available_slots"}),
 
     "DOCUMENT_LIST": frozenset({
         "list_facility_documents",
