@@ -169,6 +169,8 @@ class McpToolExecutor:
     @staticmethod
     def _workorder_dependencies(name: str, arguments: dict, data: dict | None = None) -> list[dict]:
         """조회 전에는 요청 범위, 조회 후에는 반환된 모든 작업지시를 검증."""
+        if name == "get_available_slots":
+            return [{"kind": "booking_availability_read", "work_order_ids": [arguments["workOrderId"]]}]
         if name == "get_work_order":
             return [{"kind": "workorder_item_read", "work_order_ids": [arguments["workOrderId"]]}]
         if name not in ("search_work_orders", "get_my_work_orders"):
@@ -213,7 +215,7 @@ class McpToolExecutor:
 
         if self.source_service == "workorder":
             arguments = ({"workOrderId": int(data["resourceId"].split(":", 1)[1])}
-                         if name == "get_work_order" else {})
+                         if name in ("get_work_order", "get_available_slots") else {})
             for item in [source, *self._workorder_dependencies(name, arguments, data)]:
                 if item not in self.sources:
                     self.sources.append(item)
@@ -269,7 +271,7 @@ class McpToolExecutor:
 
         service = self.source_service.capitalize()
 
-        if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED"):
+        if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED", "SESSION_NOT_ACTIVE"):
             raise HTTPException(
                 status_code=403,
                 detail=f"{service} access denied",
@@ -281,7 +283,7 @@ class McpToolExecutor:
                 detail=f"{service} rate limit exceeded",
             )
 
-        if code == "DEPENDENCY_UNAVAILABLE":
+        if code in ("DEPENDENCY_UNAVAILABLE", "SESSION_STORE_UNAVAILABLE", "INTERNAL_ERROR", "AI_PROVIDER_UNAVAILABLE"):
             raise HTTPException(
                 status_code=503,
                 detail=f"{service} service unavailable",

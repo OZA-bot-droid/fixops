@@ -183,6 +183,9 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
                 dependency = WorkOrderDependencies(True, (tuple(mcp_source.resource_ids),))
             elif mcp_source.tool_name == "get_my_work_orders":
                 dependency = WorkOrderDependencies(False, (tuple(mcp_source.resource_ids),), True)
+            elif mcp_source.tool_name == "get_available_slots":
+                item_id = int(mcp_source.resource_id.split(":", 1)[1])
+                dependency = WorkOrderDependencies(False, (), booking_batches=((item_id,),))
             else:
                 item_id = int(mcp_source.resource_id.split(":", 1)[1])
                 dependency = WorkOrderDependencies(False, ((item_id,),))

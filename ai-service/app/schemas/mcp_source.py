@@ -45,6 +45,7 @@ class McpSource(BaseModel):
         "search_work_orders",
         "get_my_work_orders",
         "get_work_order",
+        "get_available_slots",
     ]
 
     # 조회된 업무 데이터의 공개 범위
@@ -81,7 +82,7 @@ class McpSource(BaseModel):
 
         elif self.source_service == "workorder":
             if (
-                self.tool_name not in ("search_work_orders", "get_my_work_orders", "get_work_order")
+                self.tool_name not in ("search_work_orders", "get_my_work_orders", "get_work_order", "get_available_slots")
                 or not self.resource_id.startswith("workorder:")
             ):
                 raise ValueError("Invalid WorkOrder source")
