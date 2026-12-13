@@ -548,6 +548,9 @@ export default function useAIChatSession(enabled = true) {
         get_asset_info: "설비 상세 정보를 확인하고 있습니다...",
         search_facility_manuals: "관련 문서를 검색하고 있습니다...",
         list_facility_documents: "등록된 문서를 확인하고 있습니다...",
+        search_work_orders: "작업지시를 검색하고 있습니다...",
+        get_my_work_orders: "담당 작업지시를 확인하고 있습니다...",
+        get_work_order: "작업지시 상세 정보를 확인하고 있습니다...",
         get_available_slots: "방문 가능 시간 후보를 확인하고 있습니다...",
       };
       const statusText =

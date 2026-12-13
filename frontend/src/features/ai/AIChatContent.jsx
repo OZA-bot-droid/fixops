@@ -641,6 +641,7 @@ export default function AIChatContent({ compact = false, visible = true }) {
                   <SuggestedQuestions
                     onSelect={handleSuggestedQuestion}
                     compact={compact}
+                    role={activeRole}
                   />
                 )}
 
