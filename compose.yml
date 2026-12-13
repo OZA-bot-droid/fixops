@@ -309,6 +309,7 @@ services:
       JWT_AUDIENCE: fixops-api
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1536}
+      TIKTOKEN_CACHE_DIR: /tmp/tiktoken-cache
     volumes:
       - ./local-secrets/jwt/public_key.pem:/app/keys/public_key.pem:ro
     depends_on:
@@ -319,6 +320,9 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
     # MCP Tool security and Java ACLs must be implemented before domain tool enablement.
 
   mcp:
@@ -346,6 +350,10 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
     # No external port publishing: isolate on the Compose network.
 
   gateway:
