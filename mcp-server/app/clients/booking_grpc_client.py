@@ -1,5 +1,5 @@
-from datetime import date
 import math
+from datetime import date
 
 from opentelemetry.trace import SpanKind
 
@@ -7,25 +7,20 @@ from app.clients.schedule_grpc_client import (
     ScheduleGrpcClient,
     build_metadata,
 )
-
 from app.core.booking_grpc_adapter import (
-    BookingResponseError,
     SCHEDULE_STATUSES,
+    BookingResponseError,
     adapt_booking_response,
-    positive_id,
     parse_instant,
+    positive_id,
     require,
 )
-
 from app.core.delegation import DelegatedContext
-
 from app.core.telemetry import (
     operation_span,
     trace_metadata,
 )
-
 from fixops.schedule.v1 import schedule_pb2
-
 
 MAX_PAGE_SIZE = 20
 MAX_HISTORY_LIMIT = 100

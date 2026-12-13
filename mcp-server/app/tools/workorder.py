@@ -1,16 +1,18 @@
 """Read-only WorkOrder MCP tools. Authorization remains downstream."""
-from datetime import datetime, timezone
 import os
-from uuid import uuid4
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
+from uuid import uuid4
+
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from mcp.server.mcpserver import Context
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
 from app.core.config import get_settings
-from app.core.mcp_result_adapter import adapt_tool_result
-from app.schemas.tool_result import build_tool_success, build_tool_failure
-from app.core.workorder_resource_labels import enrich_resource_labels
 from app.core.delegation import DelegatedContext, parse_delegation
+from app.core.mcp_result_adapter import adapt_tool_result
+from app.core.workorder_resource_labels import enrich_resource_labels
+from app.schemas.tool_result import build_tool_failure, build_tool_success
 
 Status = Literal["REPORTED","ASSIGNED","IN_PROGRESS","COMPLETED","REJECTED","CANCELLED"]
 Priority = Literal["LOW","MEDIUM","HIGH","URGENT"]
@@ -164,7 +166,7 @@ def _error(name, code, trace_id):
 
 def _success(name, result, context, trace_id, limit=None):
     meta = {"sourceService": "workorder",
-            "checkedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "checkedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "visibility": "complex" if context.complex_id is not None else "organization"}
     if name == "get_work_order":
         meta["resourceId"] = str(result["id"])

@@ -6,29 +6,22 @@ import grpc
 
 # Client 실행, 채널 생성, 위임 인증 및 Tool 응답 구성을 담당
 from app.clients.booking_grpc_client import (
-    BookingGrpcClient,
-    QUERY_RPCS,
     COMMAND_RPCS,
-    build_query_request,
+    QUERY_RPCS,
+    BookingGrpcClient,
     build_command_request,
+    build_query_request,
 )
-
 from app.clients.schedule_grpc_client import build_metadata
-
 from app.core.booking_grpc_adapter import BookingResponseError
-
 from app.core.config import get_settings
-from app.core.workorder_resource_labels import enrich_resource_labels
-
 from app.core.delegation import (
     DelegatedContext,
     parse_delegation,
 )
-
 from app.core.grpc_error_mapper import map_grpc_error
-
+from app.core.workorder_resource_labels import enrich_resource_labels
 from fixops.schedule.v1 import schedule_pb2_grpc
-
 
 # 기존 Java 예약 권한 명칭에 맞춘 응답 분류
 BOOKING_OPERATIONS = {

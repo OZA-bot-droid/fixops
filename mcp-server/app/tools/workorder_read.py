@@ -1,16 +1,24 @@
 """Additive read-only MCP tools for reports and work orders."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.mcpserver import Context
 from pydantic import ValidationError
 
-from app.clients.workorder_read_client import ReadError, WorkOrderReadClient, validate_origin
+from app.clients.workorder_read_client import (
+    ReadError,
+    WorkOrderReadClient,
+    validate_origin,
+)
 from app.core.config import get_settings
-from app.core.workorder_resource_labels import enrich_resource_labels
 from app.core.delegation import parse_delegation
+from app.core.workorder_resource_labels import enrich_resource_labels
 from app.schemas.workorder_read import (
-    AdminWorkOrderFilters, HistoryLimit, Id, ReportFilters, WorkOrderFilters,
+    AdminWorkOrderFilters,
+    HistoryLimit,
+    Id,
+    ReportFilters,
+    WorkOrderFilters,
 )
 
 
@@ -35,7 +43,7 @@ async def _execute(name, ctx, *args, resource_type, detail=False, history=False)
         meta = {
             "sourceService": "workorder",
             "visibility": "complex" if context.complex_id is not None else "organization",
-            "checkedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "checkedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             # Distinguish report IDs from work-order IDs: never use report IDs
             # as input to the existing work-order authorization recheck.
             "resourceType": resource_type,

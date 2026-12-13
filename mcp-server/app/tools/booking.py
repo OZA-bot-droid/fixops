@@ -3,31 +3,27 @@
 No mutation or REST fallback.
 """
 
-from datetime import date
 import re
+from datetime import date
 from typing import Annotated, Any
 from uuid import uuid4
 
 import grpc
-
-from pydantic import Field
 from mcp.server.mcpserver import Context
-
-from app.core.config import get_settings
-from app.core.mcp_result_adapter import adapt_tool_result
-from app.core.delegation import parse_delegation
-from app.core.grpc_error_mapper import map_grpc_error
+from pydantic import Field
 
 from app.clients.schedule_grpc_client import (
     ScheduleGrpcClient,
     build_metadata,
 )
-
+from app.core.config import get_settings
+from app.core.delegation import parse_delegation
+from app.core.grpc_error_mapper import map_grpc_error
+from app.core.mcp_result_adapter import adapt_tool_result
+from app.schemas.tool_result import ToolFailure, build_tool_failure, build_tool_success
 from app.services.schedule_grpc_executor import execute_grpc_tool
-from app.schemas.tool_result import ToolFailure, build_tool_success, build_tool_failure
-
-from fixops.schedule.v1 import schedule_pb2_grpc
 from app.tools.booking_extended import register_extended
+from fixops.schedule.v1 import schedule_pb2_grpc
 
 MAX_INT64 = 2**63 - 1
 

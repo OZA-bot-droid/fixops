@@ -1,22 +1,19 @@
 from typing import Annotated, Any, Literal
 
+from mcp.server.mcpserver import Context
+
 # ==================================================
 # AI에서 호출할 수 있는 신규 조회 Tool 8개를 등록
 # ==================================================
-
-
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
 )
 
-from mcp.server.mcpserver import Context
-
 from app.services.booking_grpc_executor import (
     execute_booking_query,
 )
-
 
 MAX_INT64 = 2**63 - 1
 

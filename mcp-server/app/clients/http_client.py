@@ -1,13 +1,14 @@
 import asyncio
-import httpx
+from contextlib import asynccontextmanager
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
+
+import httpx
 from opentelemetry.trace import SpanKind
 
-from http.cookiejar import CookieJar, DefaultCookiePolicy
-from contextlib import asynccontextmanager
-
-from app.core.telemetry import operation_span, trace_headers
 from app.core.config import get_settings
+from app.core.telemetry import operation_span, trace_headers
+
 
 # Java REST API 호출 공통 기능 담당
 class FixOpsHTTPClient:

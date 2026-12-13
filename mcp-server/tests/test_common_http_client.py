@@ -1,6 +1,8 @@
 import httpx
 import pytest
+
 from app.clients.http_client import FixOpsHTTPClient, create_http_client
+
 
 def mock_handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(

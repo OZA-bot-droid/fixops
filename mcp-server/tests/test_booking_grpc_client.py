@@ -6,22 +6,18 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.clients.booking_grpc_client import (
-    BookingGrpcClient,
-    QUERY_RPCS,
     COMMAND_RPCS,
-    build_query_request,
+    QUERY_RPCS,
+    BookingGrpcClient,
     build_command_request,
+    build_query_request,
 )
-
 from app.core.booking_grpc_adapter import (
     BookingResponseError,
     adapt_booking_response,
 )
-
 from app.core.delegation import DelegatedContext
-
 from fixops.schedule.v1 import schedule_pb2 as pb
-
 
 GRPC_KEY = "g" * 48
 

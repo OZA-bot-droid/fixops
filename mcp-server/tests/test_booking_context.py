@@ -7,7 +7,6 @@ import pytest
 from app.core.booking_context import get_booking_context
 from app.core.config import get_settings
 
-
 KEY = "k" * 48
 
 

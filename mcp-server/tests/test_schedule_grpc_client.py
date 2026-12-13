@@ -1,9 +1,11 @@
 from unittest.mock import AsyncMock
+
 import pytest
 from google.protobuf import descriptor_pb2
+
 from app.clients.schedule_grpc_client import ScheduleGrpcClient
-from fixops.schedule.v1 import schedule_pb2
 from app.core.delegation import DelegatedContext
+from fixops.schedule.v1 import schedule_pb2
 
 CONTEXT = DelegatedContext("test-token", 12, 34)
 KEY = "g" * 48

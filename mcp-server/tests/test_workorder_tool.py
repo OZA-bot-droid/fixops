@@ -1,15 +1,14 @@
 
 import json
 from types import SimpleNamespace
-from mcp.server.mcpserver.exceptions import ToolError
 from unittest.mock import Mock
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app.core.config import get_settings
 from app.tools import workorder
-
 
 SERVICE_KEY = "k" * 43
 

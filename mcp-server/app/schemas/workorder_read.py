@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, AfterValidator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 MAX_ID = 2**63 - 1
 Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]

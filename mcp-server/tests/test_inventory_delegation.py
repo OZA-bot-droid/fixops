@@ -1,13 +1,14 @@
 """Fail-closed async Inventory delegation; no real network or external services."""
-from types import SimpleNamespace
-from dataclasses import FrozenInstanceError
 from contextlib import asynccontextmanager
+from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
 
 import httpx
 import pytest
+
+from app.clients.http_client import create_http_client
 from app.core.config import get_settings
 from app.core.delegation import parse_delegation
-from app.clients.http_client import create_http_client
 from app.tools import inventory
 
 KEY = "k" * 48

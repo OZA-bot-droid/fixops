@@ -8,11 +8,10 @@ import pytest
 
 from app.core.config import get_settings
 from app.schemas.tool_result import (
-    build_tool_success,
     build_tool_failure,
+    build_tool_success,
 )
 from app.tools import booking
-
 
 MCP_KEY = "k" * 48
 GRPC_KEY = "g" * 48

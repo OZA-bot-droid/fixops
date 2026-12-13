@@ -5,7 +5,6 @@ from app.schemas.tool_result import (
     build_tool_failure,
 )
 
-
 GRPC_ERROR_CODES: dict[grpc.StatusCode, tuple[str, bool]] = {
     grpc.StatusCode.INVALID_ARGUMENT: ("INVALID_INPUT", False),
     grpc.StatusCode.UNAUTHENTICATED: ("UNAUTHENTICATED", False),

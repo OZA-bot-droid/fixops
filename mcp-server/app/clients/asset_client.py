@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
-from pydantic import TypeAdapter, ValidationError
 
 import httpx
+from pydantic import TypeAdapter, ValidationError
 
 from app.clients.http_client import (
     FixOpsHTTPClient,

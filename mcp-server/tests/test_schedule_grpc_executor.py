@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock
 import grpc
 import pytest
 
+from app.core.delegation import DelegatedContext
 from app.services.schedule_grpc_executor import execute_grpc_tool
 from fixops.schedule.v1 import schedule_pb2
-from app.core.delegation import DelegatedContext
 
 CONTEXT = DelegatedContext("test-token", 12, 34)
 KEY = "g" * 48

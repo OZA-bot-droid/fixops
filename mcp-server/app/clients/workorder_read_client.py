@@ -6,9 +6,18 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.core.delegation import DelegatedContext
 from app.schemas.workorder_read import (
-    AdminWorkOrderFilters, AssignmentHistory, HistoryLimit, Id, PageEnvelope,
-    Record, ReportFilters, ReportRecord, StatusHistory, WorkOrderFilters,
-    WorkOrderRecord, instant,
+    AdminWorkOrderFilters,
+    AssignmentHistory,
+    HistoryLimit,
+    Id,
+    PageEnvelope,
+    Record,
+    ReportFilters,
+    ReportRecord,
+    StatusHistory,
+    WorkOrderFilters,
+    WorkOrderRecord,
+    instant,
 )
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024

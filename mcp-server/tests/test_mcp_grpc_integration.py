@@ -3,15 +3,13 @@ from unittest.mock import AsyncMock
 
 import grpc
 import pytest
-
 from mcp.client import Client
 from mcp.server.mcpserver import MCPServer
 
+from app.core.delegation import DelegatedContext
 from app.core.mcp_result_adapter import to_mcp_result
 from app.services.schedule_grpc_executor import execute_grpc_tool
-
 from fixops.schedule.v1 import schedule_pb2
-from app.core.delegation import DelegatedContext
 
 CONTEXT = DelegatedContext("test-token", 12, 34)
 KEY = "g" * 48

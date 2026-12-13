@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-
 from pydantic import ValidationError
 
 from app.clients.http_client import create_http_client

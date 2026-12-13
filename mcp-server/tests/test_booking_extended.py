@@ -5,24 +5,20 @@ from unittest.mock import AsyncMock, patch
 
 import grpc
 import pytest
-
 from pydantic import ValidationError
 
-from app.tools import booking
-from app.tools import booking_extended
-
 from app.services import booking_grpc_executor as executor
-
+from app.tools import booking, booking_extended
 from app.tools.booking_extended import (
     AdminScheduleFilters,
     PersonalScheduleFilters,
 )
-
 from fixops.schedule.v1 import (
     schedule_pb2 as pb,
+)
+from fixops.schedule.v1 import (
     schedule_pb2_grpc as pb_grpc,
 )
-
 
 MCP_KEY = "k" * 48
 

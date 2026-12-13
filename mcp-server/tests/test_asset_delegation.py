@@ -1,11 +1,19 @@
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from pydantic import ValidationError
+
 from app.clients.asset_client import AssetRestClient
 from app.core.delegation import DelegatedContext
-from app.tools.asset import AssetRestAdapter, AssetToolError, GetAssetInfoArguments, SearchAssetsArguments, _execute_asset_tool
-from types import SimpleNamespace
 from app.tools import asset
+from app.tools.asset import (
+    AssetRestAdapter,
+    AssetToolError,
+    GetAssetInfoArguments,
+    SearchAssetsArguments,
+    _execute_asset_tool,
+)
 
 CONTEXT=DelegatedContext("fixture",20,30)
 def row(**changes):

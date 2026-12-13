@@ -5,7 +5,6 @@ from app.schemas.tool_result import (
     build_tool_failure,
 )
 
-
 HTTP_ERROR_CODES: dict[int, tuple[str, bool]] = {
     400: ("INVALID_INPUT", False),
     401: ("UNAUTHENTICATED", False),

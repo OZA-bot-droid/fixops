@@ -2,31 +2,32 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from typing import Annotated, Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
 import httpx
 from mcp.server.mcpserver import Context
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, ConfigDict, Field
+
 from app.clients.asset_client import (
     AssetClientAuthorizationError,
     AssetClientError,
     AssetRestClient,
-)
-from app.core.mcp_result_adapter import adapt_tool_result
-from app.core.telemetry import operation_span
-from app.core.tool_error_mapper import map_http_error
-from app.schemas.tool_result import (
-    build_tool_success,
-    build_tool_failure,
 )
 from app.core.config import get_settings
 from app.core.delegation import (
     DelegatedContext,
     parse_delegation,
 )
-
+from app.core.mcp_result_adapter import adapt_tool_result
+from app.core.telemetry import operation_span
+from app.core.tool_error_mapper import map_http_error
+from app.schemas.tool_result import (
+    build_tool_failure,
+    build_tool_success,
+)
 
 MAX_SEARCH_LIMIT = 50
 MAX_TEXT = 200
@@ -379,4 +380,4 @@ def _visibility(complex_id: int | None) -> str:
 
 def _utc_now() -> str:
     """도구 결과에 넣을 현재 UTC 시각을 ISO 8601 형식으로 반환한다."""
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")

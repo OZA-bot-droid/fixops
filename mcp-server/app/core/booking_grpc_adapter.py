@@ -1,9 +1,8 @@
-from datetime import date, datetime
 import re
+from datetime import date, datetime
 from typing import Any
 
 from app.core.delegation import DelegatedContext
-
 
 MAX_INT64 = 2**63 - 1
 

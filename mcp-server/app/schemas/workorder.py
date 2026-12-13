@@ -4,7 +4,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 # PositiveId	        Java Long 범위 내 양수 ID 검증
 # strict=True	        문자열이나 boolean을 정수로 자동 변환하지 않음
 # extra="ignore"	    Tool에 필요하지 않은 응답 필드는 제외

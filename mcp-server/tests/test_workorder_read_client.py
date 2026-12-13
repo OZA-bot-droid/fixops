@@ -6,7 +6,11 @@ from pydantic import ValidationError
 
 from app.clients.workorder_read_client import ReadError, WorkOrderReadClient
 from app.core.delegation import DelegatedContext
-from app.schemas.workorder_read import AdminWorkOrderFilters, ReportFilters, WorkOrderFilters
+from app.schemas.workorder_read import (
+    AdminWorkOrderFilters,
+    ReportFilters,
+    WorkOrderFilters,
+)
 
 NOW = "2026-12-12T05:00:00Z"
 

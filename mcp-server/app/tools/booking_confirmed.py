@@ -1,7 +1,9 @@
 """Private command gateway. Never registered in the AI agent's read Tool catalog."""
-from typing import Annotated, Literal, Any
+from typing import Annotated, Any, Literal
+
 from mcp.server.mcpserver import Context
 from pydantic import Field
+
 from app.core.config import get_settings
 from app.services.booking_grpc_executor import execute_approved_booking
 
