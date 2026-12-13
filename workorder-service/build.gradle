@@ -10,6 +10,9 @@ version = '0.1.0-SNAPSHOT'
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 repositories { mavenCentral() }
 
+// Security dependency override
+ext['rabbit-amqp-client.version'] = '5.36.0'
+
 // gRPC 및 Protobuf 버전
 def grpcVersion = '1.75.0'
 def protobufVersion = '3.25.8'
@@ -43,6 +46,9 @@ dependencies {
     implementation 'io.grpc:grpc-protobuf'
     implementation 'io.grpc:grpc-stub'
     implementation 'io.grpc:grpc-netty-shaded'
+
+    // Security dependency override
+    implementation 'com.google.guava:guava:33.8.0-jre'
 
     // Protobuf 런타임
     implementation "com.google.protobuf:protobuf-java:${protobufVersion}"
