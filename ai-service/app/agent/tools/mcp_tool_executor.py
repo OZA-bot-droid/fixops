@@ -1,15 +1,17 @@
 """업무 서비스 MCP Tool의 공통 실행 및 응답 처리를 담당."""
 
+import re
 import asyncio
 import json
 import logging
-import re
 from collections.abc import Awaitable, Callable
 
 from fastapi import HTTPException
 
-from app.schemas.auth import VerifiedUserContext
+from app.core.exceptions import LookupUnavailable
 from app.schemas.mcp_source import McpSource
+from app.schemas.auth import VerifiedUserContext
+
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +136,23 @@ class McpToolExecutor:
             asyncio.Lock(),
         ):
             # MCP 호출 및 기존 결과 재사용 전 현재 접근 권한 검증
-            await self._authorize(name, arguments)
+            try:
+                await self._authorize(name, arguments)
+            except HTTPException as exc:
+                # 신규 개별 대상의 거부만 대화 안내 대상으로 분류한다.
+                # 캐시 및 조회 이후 권한 철회는 기존 오류 경로를 유지한다.
+                if (
+                    self.source_service == "workorder"
+                    and name in ("get_work_order", "get_available_slots")
+                    and key not in self.successful_results
+                    and exc.status_code == 403
+                ):
+                    logger.warning(
+                        "[workorder MCP] initial resource check denied: tool=%s",
+                        name,
+                    )
+                    raise LookupUnavailable(403) from exc
+                raise
 
             if key in self.successful_results:
                 if self.source_service == "workorder":
@@ -269,6 +287,12 @@ class McpToolExecutor:
         )
 
         service = self.source_service.capitalize()
+
+        if code == "RESOURCE_NOT_FOUND":
+            raise LookupUnavailable(404)
+
+        if code == "INVALID_INPUT":
+            raise LookupUnavailable(422)
 
         if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED", "SESSION_NOT_ACTIVE"):
             raise HTTPException(

@@ -18,7 +18,7 @@ from langchain_core.messages import (
 
 from app.agent.final_answer import stream_final_answer
 from app.agent import orchestrator, service
-from app.core.exceptions import AIProviderUnavailableError
+from app.core.exceptions import AIProviderUnavailableError, LookupUnavailable
 from app.schemas.auth import VerifiedUserContext
 from app.agent.request_scope import RequestDecision
 
@@ -597,3 +597,42 @@ async def test_unclear_returns_clarification_without_agent(monkeypatch, clarific
     orchestrator.create_agent.assert_not_called()
     agent.ainvoke.assert_not_awaited()
     tool.ainvoke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("status", [403, 404, 422])
+async def test_lookup_unavailable_returns_safe_answer(monkeypatch, streaming, status):
+    agent = setup_agent(monkeypatch, side_effect=LookupUnavailable(status))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="LOOKUP", required_evidence=["WORKORDER_DETAIL"],
+        )),
+    )
+
+    async def rejected_stream(*args, **kwargs):
+        if False:
+            yield None
+        raise LookupUnavailable(status)
+
+    agent.astream = rejected_stream
+    on_event = AsyncMock() if streaming else None
+    answer = await orchestrator.run_agent(
+        "작업지시 3번을 조회해 줘.", make_user(),
+        tools=[SimpleNamespace(name="get_work_order")],
+        on_event=on_event,
+    )
+    assert "업무 정보를 모두 확인하지 못했어요" in answer
+    assert "접근 가능한 조회 대상" in answer
+    if on_event is not None:
+        on_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 503, 504])
+async def test_unclassified_http_error_is_not_converted(monkeypatch, status):
+    setup_agent(monkeypatch, side_effect=HTTPException(status, "denied"))
+    with pytest.raises(HTTPException) as exc:
+        await orchestrator.run_agent("설비 점검 방법", make_user())
+    assert exc.value.status_code == status

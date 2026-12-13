@@ -18,6 +18,7 @@ from app.agent.final_answer import (
     validate_answer_content,
 )
 from app.core.config import get_settings
+from app.core.exceptions import LookupUnavailable
 from app.integrations.llm import get_llm
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.chat import ChatTurn
@@ -327,6 +328,14 @@ async def run_agent(
                                         await on_event("status", {"stage": "generating_answer"})
                     if result is None:
                         raise RuntimeError("Agent returned no state")
+
+            # 조회가 거부된 경우 성공 근거로 처리하거나 과거 데이터로 우회하지 않는다.
+            # 이미 수집된 출처와 접근 의존성은 상위 서비스의 재검증을 위해 유지한다.
+            except LookupUnavailable:
+                return (
+                    "요청하신 업무 정보를 모두 확인하지 못했어요. "
+                    "접근 가능한 조회 대상과 입력 조건을 다시 확인해 주시겠어요?"
+                )
 
             # Agent 실행 단계 제한 초과 처리
             except GraphRecursionError as exc:
