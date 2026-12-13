@@ -36,6 +36,15 @@ import com.fixops.workorder.grpc.v1.ReportBookingHistoryRequest;
 import com.fixops.workorder.grpc.v1.ReportBookingHistoryResponse;
 import com.fixops.workorder.grpc.v1.ReportBookingHistoryItem;
 
+import com.fixops.workorder.booking.holiday.dto.ClosedDaysResponseDTO;
+import com.fixops.workorder.booking.holiday.service.HolidayCalendarService;
+
+import com.fixops.workorder.grpc.v1.ClosedDay;
+import com.fixops.workorder.grpc.v1.ClosedDaysRequest;
+import com.fixops.workorder.grpc.v1.ClosedDaysResponse;
+
+import java.time.YearMonth;
+
 import java.util.List;
 import org.springframework.data.domain.Page;
 
@@ -65,6 +74,8 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
     private final AvailabilityService availabilityService;
     private final ScheduleQueryService scheduleQueryService;
 
+    private final HolidayCalendarService holidayCalendarService;
+
     // MCP에 전달하는 예약 목록의 최대 페이지 크기
     private static final int MAX_GRPC_PAGE_SIZE = 20;
 
@@ -78,7 +89,6 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
 
     // 신고별 예약 이력 조회
     private static final int DEFAULT_GRPC_REPORT_HISTORY_PAGE_SIZE = 5;
-
 
     // gRPC 예약 가능 시간 후보 조회
     @Override
@@ -110,6 +120,13 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
             var result = availabilityService.getAvailableSlotsForScope(request.getWorkOrderId(), date, auth.bearer(),
                                                                        auth.organizationId(), auth.complexId());
 
+
+            // 조회 요청과 내부 응답의 정합성 검증
+            if (result == null || !Objects.equals(request.getWorkOrderId(), result.workOrderId()) || !Objects.equals(
+                    date, result.date()) || result.slots() == null) {
+
+                throw new IllegalStateException("Invalid availability response");
+            }
 
             // 5. 기존 DTO를 Protocol Buffers 응답으로 변환
             var response = AvailabilityResponse.newBuilder().setWorkOrderId(result.workOrderId()).setDate(
@@ -188,6 +205,12 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
                                                                                                   auth.bearer(),
                                                                                                   auth.organizationId(),
                                                                                                   auth.complexId());
+
+            // 요청 신고 ID와 내부 응답 신고 ID 일치 여부 검증
+            if (result == null || !Objects.equals(request.getReportId(), result.reportId())) {
+
+                throw new IllegalStateException("Invalid report booking context response");
+            }
 
             // 4. 기존 DTO를 Protobuf 응답으로 변환
             ReportBookingContextResponse response = toReportBookingContextResponse(result);
@@ -435,6 +458,10 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
         }
 
 
+        if (dto.technicianName() != null && !dto.technicianName().isBlank()) {
+            builder.setTechnicianName(dto.technicianName());
+        }
+
         // 3. 예상 방문 소요시간
         if (dto.estimatedDurationMinutes() != null) {
 
@@ -516,6 +543,11 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
             // 3. 역할별 기존 예약 조회 서비스 실행
             Page<ScheduleReadDTO> result = query.apply(dto, auth.bearer());
 
+            // 페이지 응답 정합성 검증
+            if (result == null || result.getNumber() != dto.getPage() || result.getSize() != dto.getSize() || result.getNumberOfElements() > dto.getSize()) {
+
+                throw new IllegalStateException("Invalid schedule page response");
+            }
 
             // 4. 응답 범위 검증
             for (ScheduleReadDTO item : result.getContent()) {
@@ -624,6 +656,62 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
         }
     }
 
+    // gRPC 월별 방문 예약 제한 날짜 조회
+    @Override
+    public void getClosedDays(ClosedDaysRequest request, StreamObserver<ClosedDaysResponse> responseObserver) {
+
+        try {
+
+            // 1. 인증 컨텍스트 조회
+            GrpcAuthContext auth = GrpcAuthContext.current();
+
+            if (auth == null) {
+
+                throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            }
+
+            // 2. 조회 조건 추출
+            int year = request.getYear();
+
+            int month = request.getMonth();
+
+            Long locationId = request.hasLocationId() ? request.getLocationId() : null;
+
+            // 3. 요청값 유효성 검증
+            if (year < 1 || year > 9999 || month < 1 || month > 12 || (locationId != null && locationId <= 0)) {
+
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+
+            // 4. 기존 예약 제한 날짜 조회 서비스 호출
+            ClosedDaysResponseDTO result = holidayCalendarService.getClosedDays(year, month, auth.organizationId(),
+                    auth.complexId(), locationId, auth.bearer());
+
+            // 5. 내부 응답 정합성 검증
+            if (result == null || result.year() != year || result.month() != month || result.closedDays() == null) {
+
+                throw new IllegalStateException("Invalid closed days response");
+            }
+
+            // 6. Protobuf 응답 변환
+            ClosedDaysResponse response = toClosedDaysResponse(result);
+
+            // 7. 응답 전송
+            responseObserver.onNext(response);
+
+            // 8. RPC 정상 종료
+            responseObserver.onCompleted();
+        } catch (BusinessException ex) {
+
+            responseObserver.onError(GrpcExceptionMapper.toStatus(ex));
+        } catch (Exception ex) {
+
+            log.error("Unexpected closed days RPC error: {}", ex.getClass().getSimpleName());
+
+            responseObserver.onError(Status.INTERNAL.withDescription("INTERNAL_ERROR").asRuntimeException());
+        }
+    }
+
     // Protobuf 검색 요청 → 기존 검색 DTO
     // ScheduleSearchRe
     // quest → ScheduleSearchDTO 변환
@@ -703,13 +791,11 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-
         // 8. 페이지 번호
         int page = request.hasPage() ? request.getPage() : 0;
 
-
         // 9. 페이지 크기
-        int size = request.hasSize() ? request.getSize() : DEFAULT_GRPC_REPORT_HISTORY_PAGE_SIZE;
+        int size = request.hasSize() ? request.getSize() : DEFAULT_GRPC_PAGE_SIZE;
 
 
         // 10. gRPC 전용 페이지 범위 검증
@@ -798,6 +884,13 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
             builder.setCancellationReason(dto.cancellationReason());
         }
 
+        if (dto.technicianName() != null && !dto.technicianName().isBlank()) {
+            builder.setTechnicianName(dto.technicianName());
+        }
+        if (dto.requestedByName() != null && !dto.requestedByName().isBlank()) {
+            builder.setRequestedByName(dto.requestedByName());
+        }
+
         // 9. 최종 응답 생성
         return builder.build();
     }
@@ -842,5 +935,59 @@ public class ScheduleGrpcService extends ScheduleQueryServiceGrpc.ScheduleQueryS
         // 2. Protobuf 메시지 생성
         return ReportBookingHistoryItem.newBuilder().setScheduleId(dto.id()).setStatus(dto.status().name()).setStartAt(
                         dto.startAt().toString()).setEndAt(dto.endAt().toString()).build();
+    }
+
+    // 예약 제한 날짜 DTO를 Protobuf 응답으로 변환
+    private ClosedDaysResponse toClosedDaysResponse(ClosedDaysResponseDTO dto) {
+
+        // 1. 조회 대상 월
+        YearMonth targetMonth = YearMonth.of(dto.year(), dto.month());
+
+        // 2. 최대 응답 건수 검증
+        if (dto.closedDays().size() > targetMonth.lengthOfMonth()) {
+
+            throw new IllegalStateException("Invalid closed days count");
+        }
+
+        // 3. 기본 응답 생성
+        var response = ClosedDaysResponse.newBuilder().setYear(dto.year()).setMonth(dto.month()).setCalendarReady(
+                dto.calendarReady()).setCheckedAt(Instant.now().toString());
+
+        // 4. 공휴일 데이터 마지막 정상 수집 시각
+        if (dto.lastSuccessAt() != null) {
+
+            response.setLastSuccessAt(dto.lastSuccessAt().toString());
+        }
+
+        // 5. 개별 예약 제한 날짜 변환
+        for (ClosedDaysResponseDTO.ClosedDay item : dto.closedDays()) {
+
+            // 내부 응답 유효성 검증
+            if (item == null || item.date() == null || item.reason() == null || !YearMonth.from(item.date()).equals(
+                    targetMonth)) {
+
+                throw new IllegalStateException("Invalid closed day item");
+            }
+
+            // 기존 예약 제한 사유 검증
+            if (!"HOLIDAY".equals(item.reason()) && !"WEEKEND".equals(item.reason())) {
+
+                throw new IllegalStateException("Invalid closed day reason");
+            }
+
+            // 개별 예약 제한 날짜 생성
+            var closedDay = ClosedDay.newBuilder().setDate(item.date().toString()).setReason(item.reason());
+
+            // 공휴일 및 주말 명칭
+            if (item.name() != null) {
+
+                closedDay.setName(item.name());
+            }
+
+            response.addClosedDays(closedDay.build());
+        }
+
+        // 6. 최종 응답 반환
+        return response.build();
     }
 }

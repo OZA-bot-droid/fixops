@@ -18,6 +18,8 @@ from app.tools.inventory import register as register_inventory_tools
 from app.tools.asset import register as register_asset_tools
 
 from app.tools.workorder import register as register_workorder_tools
+from app.tools.workorder_read import register as register_workorder_read_tools
+from app.tools.booking_confirmed import register as register_confirmed_booking_tools
 from app.tools.booking import register as register_booking_tools
 
 @asynccontextmanager
@@ -43,6 +45,8 @@ register_asset_tools(mcp)
 
 # WorkOrder Service REST 조회 Tool
 register_workorder_tools(mcp)
+register_workorder_read_tools(mcp)
+register_confirmed_booking_tools(mcp)
 
 # Booking Service gRPC 조회 Tool
 register_booking_tools(mcp)

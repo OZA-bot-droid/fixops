@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     mcp_service_key: str = Field(default="", repr=False)
     workorder_grpc_enabled: bool = False
     booking_tools_enabled: bool = False
+    workorder_resource_labels_enabled: bool = False
     inventory_timeout_seconds: float = Field(default=3.0, gt=0)
     asset_timeout_seconds: float = Field(default=3.0, gt=0)
 

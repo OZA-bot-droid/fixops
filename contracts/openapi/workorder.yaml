@@ -1,0 +1,2649 @@
+openapi: 3.0.3
+info:
+  title: FixOps WorkOrder REST 계약 (검토본)
+  version: 0.1.0
+  description: ReportController, WorkOrderController, MaintenanceScheduleController, WorkOrderBookingController의
+    확인된 핵심 REST 경로 및 DTO 필드를 정리한다. 기존 REST 응답은 MCP projection과 다르다. 로컬 3-2 이후 코드와 최신 DTO 검토 필요. 사진, 내부 권한, 통계, 폐기된
+    예약 협의 경로는 범위 밖. Java의 현재 업무 권한 및 상태 정책이 우선한다. 서버 원본 응답은 추가 필드를 포함할 수 있다.
+servers:
+- url: /api
+  description: Gateway 공개 API prefix. 내부 서비스 호출 시 /api 제외.
+security:
+- BearerAuth: []
+tags:
+- name: Report
+- name: WorkOrder
+- name: Booking
+paths:
+  /work-orders/report/create:
+    post:
+      tags:
+      - Report
+      operationId: createReport
+      summary: 신고 등록
+      description: 신고 등록 권한 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '201':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportSave'
+  /work-orders/report/my:
+    get:
+      tags:
+      - Report
+      operationId: listMyReports
+      summary: 본인 신고 목록
+      description: 본인 소유권 및 범위 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ReportPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+  /work-orders/report/my/{reportId}:
+    get:
+      tags:
+      - Report
+      operationId: getMyReport
+      summary: 본인 신고 상세
+      description: 본인 소유권 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/report:
+    get:
+      tags:
+      - Report
+      operationId: listReports
+      summary: 신고 목록
+      description: 관리자 또는 접수 가능한 신고를 읽는 기술자; 기술자 상태 REPORTED 고정 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ReportPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+  /work-orders/report/{reportId}:
+    get:
+      tags:
+      - Report
+      operationId: getReport
+      summary: 신고 상세
+      description: 관리자/기술자 읽기 정책 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      tags:
+      - Report
+      operationId: updateReport
+      summary: 신고 수정
+      description: 본인 및 상태/위치 정책 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportUpdate'
+    delete:
+      tags:
+      - Report
+      operationId: cancelReport
+      summary: 신고 취소
+      description: 본인 및 상태 정책 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/report/{reportId}/reject:
+    patch:
+      tags:
+      - Report
+      operationId: rejectReport
+      summary: 신고 반려
+      description: 관리자 권한 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Report'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+  /work-orders:
+    get:
+      tags:
+      - WorkOrder
+      operationId: listWorkOrders
+      summary: 작업지시 목록
+      description: 관리자 읽기 권한 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrderPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: assetId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+      - name: priority
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - URGENT
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+      - name: assignedTo
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags:
+      - WorkOrder
+      operationId: createWorkOrder
+      summary: 작업지시 등록
+      description: 작업지시 생성 권한 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '201':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrder'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderSave'
+  /work-orders/my:
+    get:
+      tags:
+      - WorkOrder
+      operationId: listMyWorkOrders
+      summary: 본인 배정 작업
+      description: 기술자 본인 배정 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrderPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: assetId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+      - name: priority
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - URGENT
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+  /work-orders/{id}:
+    get:
+      tags:
+      - WorkOrder
+      operationId: getWorkOrder
+      summary: 작업지시 상세
+      description: 관리 범위/현재 배정 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrder'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/{id}/assignment:
+    patch:
+      tags:
+      - WorkOrder
+      operationId: assignWorkOrder
+      summary: 기술자 배정
+      description: 배정 권한 및 expectedVersion MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrder'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderAssign'
+  /work-orders/{id}/status:
+    patch:
+      tags:
+      - WorkOrder
+      operationId: changeWorkOrderStatus
+      summary: 작업지시 상태 변경
+      description: 상태 변경 권한 및 expectedVersion MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/WorkOrder'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderStatusChange'
+  /work-orders/{id}/history:
+    get:
+      tags:
+      - WorkOrder
+      operationId: getWorkOrderHistory
+      summary: 상태 이력
+      description: 작업지시 읽기 권한 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StatusHistory'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/{id}/assignment-history:
+    get:
+      tags:
+      - WorkOrder
+      operationId: getWorkOrderAssignments
+      summary: 배정 이력
+      description: 관리자 배정 이력 권한 MCP 조회 원본.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssignmentHistory'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /schedules:
+    get:
+      tags:
+      - Booking
+      operationId: listSchedules
+      summary: 관리자 예약 목록
+      description: 관리 범위 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleReadPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: assetId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+      - name: fromAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: toAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: startAt,asc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+      - name: technicianId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags:
+      - Booking
+      operationId: createSchedule
+      summary: 방문 예약 등록
+      description: 예약 생성 주체 및 업무 정책 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '201':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleMutation'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: 같은 논리적 예약 변경 요청에 같은 키 사용. 서버 제약을 따른다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleSave'
+  /schedules/my:
+    get:
+      tags:
+      - Booking
+      operationId: listMySchedules
+      summary: 기술자 예약 목록
+      description: 기술자 본인 예약 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleReadPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: assetId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+      - name: fromAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: toAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: startAt,asc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+  /schedules/requested-by-me:
+    get:
+      tags:
+      - Booking
+      operationId: listRequestedSchedules
+      summary: 본인 요청 예약
+      description: 요청자 본인 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleReadPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: assetId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+      - name: fromAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: toAt
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: startAt,asc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+  /schedules/{scheduleId}:
+    get:
+      tags:
+      - Booking
+      operationId: getSchedule
+      summary: 예약 상세
+      description: 예약 읽기 정책 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleRead'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: scheduleId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /schedules/{scheduleId}/cancel:
+    post:
+      tags:
+      - Booking
+      operationId: cancelSchedule
+      summary: 예약 취소
+      description: 예약 취소 관계 및 상태 검증 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleMutation'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: scheduleId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: 같은 논리적 예약 변경 요청에 같은 키 사용. 서버 제약을 따른다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+  /schedules/{scheduleId}/complete:
+    post:
+      tags:
+      - Booking
+      operationId: completeSchedule
+      summary: 방문 완료
+      description: 기술자 및 완료 정책 MCP REST 변경 Tool로 노출하지 않음.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ScheduleMutation'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: scheduleId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: 같은 논리적 예약 변경 요청에 같은 키 사용. 서버 제약을 따른다.
+  /schedules/available:
+    get:
+      tags:
+      - Booking
+      operationId: getAvailableSlots
+      summary: 예약 가능 시간
+      description: 예약 생성 권한 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/Availability'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: workOrderId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: durationMinutes
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 60
+          description: 기존 REST 파라미터; 실제 소요시간은 서버 정책으로 검증
+  /schedules/calendar/closed-days:
+    get:
+      tags:
+      - Booking
+      operationId: getClosedDays
+      summary: 월별 예약 제한일
+      description: 현재 조직/단지/위치 권한 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ClosedDays'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: complexId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: locationId
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 12
+  /work-orders/{workOrderId}/schedules:
+    get:
+      tags:
+      - Booking
+      operationId: getWorkOrderSchedules
+      summary: 작업지시 예약 이력
+      description: 관리자/현재 배정 기술자 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScheduleRead'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: workOrderId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/report/my/{reportId}/booking-context:
+    get:
+      tags:
+      - Booking
+      operationId: getReportBookingContext
+      summary: 본인 신고 예약 정보
+      description: 신고 소유자 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ReportBookingContext'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /work-orders/report/my/{reportId}/booking-history:
+    get:
+      tags:
+      - Booking
+      operationId: getReportBookingHistory
+      summary: 본인 신고 예약 이력
+      description: 신고 소유자 기존 REST 경로; Booking MCP는 gRPC 사용.
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ReportBookingHistoryPage'
+                  timestamp:
+                    type: string
+                    format: date-time
+                required:
+                - success
+                - data
+                - timestamp
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 5
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Error:
+      description: 업무/인증/권한/자원/상태 충돌 또는 하위 서비스 오류. 실제 HTTP 상태와 error.code를 확인한다. 점유/멱등성/상태 정책은 서버 기준.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+          - false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          required:
+          - code
+          - message
+        traceId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+      required:
+      - success
+      - error
+      - timestamp
+    Report:
+      type: object
+      properties:
+        reportedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        reviewedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        organizationId:
+          type: integer
+          format: int64
+          minimum: 1
+        complexId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        description:
+          type: string
+          nullable: true
+        reportedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        workOrderTitle:
+          type: string
+          nullable: true
+        bookingState:
+          type: string
+          nullable: true
+        reviewedBy:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+      required:
+      - id
+      - organizationId
+      - locationId
+      - title
+      - status
+      - createdAt
+      - updatedAt
+    WorkOrder:
+      type: object
+      properties:
+        reportedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        assignedToName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        organizationId:
+          type: integer
+          format: int64
+          minimum: 1
+        complexId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        relatedWorkOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        relatedWorkOrderTitle:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        reportedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        assignedTo:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        priority:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - URGENT
+        estimatedDurationMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+        bookingOwnerRole:
+          type: string
+          nullable: true
+        bookingSummary:
+          type: object
+          nullable: true
+        canStartWork:
+          type: boolean
+          nullable: true
+        workStartUnavailableReason:
+          type: string
+          nullable: true
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - id
+      - organizationId
+      - locationId
+      - title
+      - status
+      - priority
+      - createdAt
+      - updatedAt
+    ReportSave:
+      type: object
+      properties:
+        organizationId:
+          type: integer
+          format: int64
+          minimum: 1
+        complexId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          nullable: true
+      required:
+      - organizationId
+      - locationId
+      - title
+    ReportUpdate:
+      type: object
+      properties:
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          nullable: true
+      required:
+      - locationId
+      - title
+    Reason:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - reason
+    WorkOrderSave:
+      type: object
+      properties:
+        reportId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        organizationId:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          nullable: true
+        complexId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        priority:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - URGENT
+          nullable: true
+        estimatedDurationMinutes:
+          type: integer
+          minimum: 30
+          maximum: 480
+        relatedWorkOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+      required:
+      - organizationId
+      - title
+      - locationId
+      - estimatedDurationMinutes
+    WorkOrderAssign:
+      type: object
+      properties:
+        technicianId:
+          type: integer
+          format: int64
+          minimum: 1
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - technicianId
+      - expectedVersion
+    WorkOrderStatusChange:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - status
+      - expectedVersion
+    StatusHistory:
+      type: object
+      properties:
+        changedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        changedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        fromStatus:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+          nullable: true
+        toStatus:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+    AssignmentHistory:
+      type: object
+      properties:
+        fromTechnicianName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        toTechnicianName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        changedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        changedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        fromTechnicianId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        toTechnicianId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+    ScheduleSave:
+      type: object
+      properties:
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 1000
+          nullable: true
+      required:
+      - workOrderId
+      - startAt
+      - endAt
+    ScheduleMutation:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        technicianId:
+          type: integer
+          format: int64
+          minimum: 1
+        requestedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        requestReason:
+          type: string
+          nullable: true
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+        currentProposalId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        currentProposal:
+          type: object
+          nullable: true
+        expectedResponderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        negotiationExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        confirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledBy:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancellationReason:
+          type: string
+          nullable: true
+        completedBy:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - workOrderId
+      - startAt
+      - endAt
+      - status
+    ScheduleRead:
+      type: object
+      properties:
+        technicianName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        requestedByName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        technicianId:
+          type: integer
+          format: int64
+          minimum: 1
+        requestedBy:
+          type: integer
+          format: int64
+          minimum: 1
+        requestReason:
+          type: string
+          nullable: true
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+        currentProposalId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        currentProposal:
+          type: object
+          nullable: true
+        expectedResponderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        negotiationExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        confirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledBy:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancellationReason:
+          type: string
+          nullable: true
+        completedBy:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        workOrderTitle:
+          type: string
+        organizationId:
+          type: integer
+          format: int64
+          minimum: 1
+        complexId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        locationId:
+          type: integer
+          format: int64
+          minimum: 1
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        workOrderStatus:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+        canRespond:
+          type: boolean
+        canCancel:
+          type: boolean
+        canComplete:
+          type: boolean
+        responseExpired:
+          type: boolean
+        overdue:
+          type: boolean
+        delayRisk:
+          type: boolean
+      required:
+      - id
+      - workOrderId
+      - startAt
+      - endAt
+      - status
+    Availability:
+      type: object
+      properties:
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+        technicianId:
+          type: integer
+          format: int64
+          minimum: 1
+        date:
+          type: string
+          format: date
+        timeZone:
+          type: string
+        durationMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+        slotIntervalMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+        checkedAt:
+          type: string
+          format: date-time
+        slots:
+          type: array
+          items:
+            type: object
+            properties:
+              slotId:
+                type: string
+              startAt:
+                type: string
+                format: date-time
+              endAt:
+                type: string
+                format: date-time
+        unavailableReason:
+          type: string
+          nullable: true
+    ClosedDays:
+      type: object
+      properties:
+        year:
+          type: integer
+          format: int32
+          minimum: 0
+        month:
+          type: integer
+          minimum: 1
+          maximum: 12
+        calendarReady:
+          type: boolean
+        lastSuccessAt:
+          type: string
+          format: date-time
+          nullable: true
+        closedDays:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              reason:
+                type: string
+              name:
+                type: string
+                nullable: true
+    ReportBookingContext:
+      type: object
+      properties:
+        technicianName:
+          type: string
+          nullable: true
+          description: 권한이 허용한 회원 표시 이름
+        reportId:
+          type: integer
+          format: int64
+          minimum: 1
+        reportStatus:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+        workOrderId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        workOrderTitle:
+          type: string
+          nullable: true
+        workOrderStatus:
+          type: string
+          enum:
+          - REPORTED
+          - ASSIGNED
+          - IN_PROGRESS
+          - COMPLETED
+          - REJECTED
+          - CANCELLED
+          nullable: true
+        technicianId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        estimatedDurationMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+          nullable: true
+        bookingOwnerRole:
+          type: string
+          nullable: true
+        hasActiveSchedule:
+          type: boolean
+        activeScheduleId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        canRequestBooking:
+          type: boolean
+        unavailableReason:
+          type: string
+          nullable: true
+        bookingState:
+          type: string
+        displayScheduleId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        displayScheduleStatus:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+          nullable: true
+        displayScheduleStartAt:
+          type: string
+          format: date-time
+          nullable: true
+        displayScheduleEndAt:
+          type: string
+          format: date-time
+          nullable: true
+        scheduleHistoryCount:
+          type: integer
+          format: int64
+          minimum: 0
+    ReportBookingHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          description: 예약 상태. 이전 상태값도 조회 이력에 남아 있을 수 있다.
+          enum:
+          - PENDING
+          - COUNTER_PROPOSED
+          - CONFIRMED
+          - REJECTED
+          - CANCELLED
+          - COMPLETED
+          - EXPIRED
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+    ReportPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Report'
+        number:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 0
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          format: int32
+          minimum: 0
+      required:
+      - content
+      - number
+      - size
+      - totalElements
+      - totalPages
+    WorkOrderPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkOrder'
+        number:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 0
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          format: int32
+          minimum: 0
+      required:
+      - content
+      - number
+      - size
+      - totalElements
+      - totalPages
+    ScheduleReadPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleRead'
+        number:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 0
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          format: int32
+          minimum: 0
+      required:
+      - content
+      - number
+      - size
+      - totalElements
+      - totalPages
+    ReportBookingHistoryPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportBookingHistory'
+        number:
+          type: integer
+          format: int32
+          minimum: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 0
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          format: int32
+          minimum: 0
+      required:
+      - content
+      - number
+      - size
+      - totalElements
+      - totalPages
