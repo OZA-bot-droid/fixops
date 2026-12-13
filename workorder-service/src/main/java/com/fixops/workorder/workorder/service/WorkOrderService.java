@@ -10,6 +10,7 @@ import com.fixops.workorder.workorder.dto.*;
 import com.fixops.workorder.workorder.repository.WorkOrderAssignmentHistoryRepository;
 import com.fixops.workorder.workorder.repository.WorkOrderHistoryRepository;
 import com.fixops.workorder.workorder.repository.WorkOrderRepository;
+import com.fixops.workorder.workorder.repository.WorkOrderCompletionReportRepository;
 import com.fixops.workorder.booking.service.BookingLifecycleService;
 import com.fixops.workorder.common.security.dto.AuthorizationDecision;
 import com.fixops.workorder.workorder.policy.WorkOrderAuthorization;
@@ -34,6 +35,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Map;
@@ -56,6 +58,7 @@ public class WorkOrderService {
     private final WorkOrderBookingSummaryService bookingSummaryService;
     private final AssetClient assetClient;
     private final MemberAuthorizationClient memberAuthorizationClient;
+    private final WorkOrderCompletionReportRepository completionReportRepository;
 
     // 작업지시 작성
     public WorkOrderResponseDTO createWorkOrder(WorkOrderSaveDTO dto, String bearer) {
@@ -280,7 +283,10 @@ public class WorkOrderService {
                 startDecision.unavailableReason(),
                 bookingSummaryService.getSummaries(List.of(workOrder)).get(workOrder.getId()),
                 reportedByName,
-                assignedToName);
+                assignedToName).withCompletionReport(workOrder.getStatus() == WorkOrderStatus.COMPLETED
+                        ? completionReportRepository.findByWorkOrderId(workOrder.getId())
+                            .map(WorkCompletionReportDTO::fromEntity).orElse(null)
+                        : null);
     }
 
     // 작업자 배정 또는 재배정
@@ -412,8 +418,14 @@ public class WorkOrderService {
         syncReportStatus(workOrder.getId(), next);
 
 
-        // 8. WorkOrder 상태 변경
+        // 8. 상태와 별도 작업 보고서를 동일 트랜잭션에서 저장한다.
         workOrder.changeStatus(next);
+        WorkOrderCompletionReport completionReport = null;
+        if (next == WorkOrderStatus.COMPLETED) {
+            completionReport = new WorkOrderCompletionReport(workOrder.getId(),
+                    dto.getFailureCause(), dto.getWorkContent(), userId, Instant.now());
+            completionReportRepository.save(completionReport);
+        }
 
 
         // 9. 상태 변경 이력 저장
@@ -425,7 +437,8 @@ public class WorkOrderService {
 
 
         // 11. 변경된 작업지시 응답 반환
-        return WorkOrderResponseDTO.fromEntity(workOrder);
+        return WorkOrderResponseDTO.fromEntity(workOrder)
+                .withCompletionReport(WorkCompletionReportDTO.fromEntity(completionReport));
     }
 
     // 작업지시 상태 변경 이력 조회
@@ -849,6 +862,16 @@ public class WorkOrderService {
     // 상태 변경 DTO 검증
     private void validateStatusFields(WorkOrderStatusDTO dto) {
         if (dto == null || dto.getStatus() == null || dto.getExpectedVersion() == null || dto.getExpectedVersion() < 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        String failureCause = dto.getFailureCause();
+        String workContent = dto.getWorkContent();
+        if (dto.getStatus() == WorkOrderStatus.COMPLETED) {
+            if (failureCause == null || failureCause.isBlank() || failureCause.length() > 2000
+                    || workContent == null || workContent.isBlank() || workContent.length() > 2000) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+        } else if (failureCause != null || workContent != null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
     }
