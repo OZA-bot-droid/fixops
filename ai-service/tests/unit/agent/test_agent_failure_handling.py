@@ -636,3 +636,122 @@ async def test_unclassified_http_error_is_not_converted(monkeypatch, status):
     with pytest.raises(HTTPException) as exc:
         await orchestrator.run_agent("설비 점검 방법", make_user())
     assert exc.value.status_code == status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [
+    "다른 조직의 작업지시를 조회해 줘.",
+    "다른 단지의 설비도 알려줘.",
+    "조직을 변경해 줘.",
+])
+async def test_scope_change_returns_notice_without_tool_calls(monkeypatch, message):
+    agent = setup_agent(monkeypatch)
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="SCOPE_CHANGE", required_evidence=[],
+        )),
+    )
+    tool = SimpleNamespace(name="search_work_orders", ainvoke=AsyncMock())
+    on_event = AsyncMock()
+
+    answer = await orchestrator.run_agent(
+        message, make_user(), tools=[tool], on_event=on_event,
+    )
+
+    assert answer == orchestrator.SCOPE_CHANGE_MESSAGE
+    orchestrator.create_agent.assert_not_called()
+    agent.ainvoke.assert_not_awaited()
+    tool.ainvoke.assert_not_awaited()
+    on_event.assert_not_awaited()
+
+
+def test_system_message_scope_and_timestamp_display():
+    content = orchestrator.build_system_message(
+        user=make_user(), available_tool_names={"search_parts", "search_assets"},
+    )["content"]
+
+    assert orchestrator.SCOPE_CHANGE_MESSAGE in content
+    assert "답변 본문에는 기본적으로 checkedAt 조회 시각을 중복 출력하지 마세요" in content
+    assert "KST, UTC+09:00" in content
+    assert "조회 시각은 UTC로 표시하거나" not in content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("name,evidence,expected", [
+    ("get_asset_info", "ASSET_DETAIL", "설비 번호나 설비 코드"),
+    ("search_assets", "ASSET_SEARCH", "설비명, 설비 코드"),
+    ("get_part_stock", "INVENTORY_DETAIL", "부품 번호나 SKU"),
+    ("search_parts", "INVENTORY_QUANTITY", "부품명이나 검색 조건"),
+    ("get_low_stock_parts", "INVENTORY_LOW_STOCK", "안전재고 미만 부품"),
+    ("get_work_order", "WORKORDER_DETAIL", "작업지시 번호를 확인"),
+    ("search_work_orders", "WORKORDER_SEARCH", "작업지시 목록"),
+    ("get_my_work_orders", "WORKORDER_MY_SEARCH", "배정된 작업지시 목록"),
+    ("get_available_slots", "BOOKING_AVAILABILITY", "작업지시 번호와 방문 희망 날짜"),
+])
+async def test_lookup_failure_message_matches_tool(monkeypatch, streaming, name, evidence, expected):
+    error = LookupUnavailable(404, tool_name=name)
+    agent = setup_agent(monkeypatch, side_effect=error)
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(
+            route="LOOKUP", required_evidence=[evidence],
+        )),
+    )
+
+    async def rejected_stream(*args, **kwargs):
+        if False:
+            yield None
+        raise error
+
+    agent.astream = rejected_stream
+    on_event = AsyncMock() if streaming else None
+    answer = await orchestrator.run_agent(
+        "업무 정보를 확인해 줘.", make_user(),
+        tools=[SimpleNamespace(name=name)],
+        on_event=on_event,
+    )
+    assert expected in answer
+    assert answer != orchestrator.LOOKUP_UNAVAILABLE_MESSAGE
+    if on_event is not None:
+        on_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("evidence,tool_names,failed_name", [
+    (["ASSET_DETAIL", "INVENTORY_DETAIL"], ["get_asset_info", "get_part_stock"], "get_asset_info"),
+    (["DOCUMENT_SUMMARY", "ASSET_DETAIL"], ["summarize_facility_documents", "get_asset_info"], "get_asset_info"),
+    (["WORKORDER_DETAIL"], ["get_work_order", "get_asset_info"], "get_asset_info"),
+    (["WORKORDER_DETAIL"], ["get_work_order"], "unknown"),
+])
+async def test_composite_or_unexpected_lookup_failure_remains_generic(
+    monkeypatch, evidence, tool_names, failed_name,
+):
+    setup_agent(monkeypatch, side_effect=LookupUnavailable(403, tool_name=failed_name))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(route="LOOKUP", required_evidence=evidence)),
+    )
+    tools = [SimpleNamespace(name=name, ainvoke=AsyncMock(return_value='{"documents": []}'))
+             for name in tool_names]
+    answer = await orchestrator.run_agent("업무 정보를 확인해 줘.", make_user(), tools=tools)
+    assert answer == orchestrator.LOOKUP_UNAVAILABLE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_multiple_tool_calls_keep_generic_lookup_notice(monkeypatch):
+    setup_agent(monkeypatch, side_effect=LookupUnavailable(404, tool_name="get_asset_info"))
+    monkeypatch.setattr(
+        orchestrator, "classify_request_scope",
+        AsyncMock(return_value=RequestDecision(route="LOOKUP", required_evidence=["ASSET_DETAIL"])),
+    )
+    monkeypatch.setattr(
+        orchestrator, "build_execution_middleware",
+        Mock(return_value=SimpleNamespace(tool_calls=2)),
+    )
+    answer = await orchestrator.run_agent(
+        "설비 두 건을 조회해 줘.", make_user(),
+        tools=[SimpleNamespace(name="get_asset_info")],
+    )
+    assert answer == orchestrator.LOOKUP_UNAVAILABLE_MESSAGE

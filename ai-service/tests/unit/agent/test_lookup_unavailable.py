@@ -31,6 +31,7 @@ async def test_initial_resource_denial_is_safe_and_never_calls_mcp(name, args):
     with pytest.raises(LookupUnavailable) as exc:
         await executor.invoke(name, args)
     assert exc.value.status_code == 403
+    assert exc.value.tool_name == name
     check.assert_awaited_once()
     invoke.assert_not_awaited()
     assert not sources and not executor.successful_results
@@ -55,6 +56,7 @@ async def test_known_mcp_failure_has_no_success_source(service, name, args, code
     with pytest.raises(LookupUnavailable) as exc:
         await executor.invoke(name, args)
     assert exc.value.status_code == status
+    assert exc.value.tool_name == name
     check.assert_awaited_once()
     invoke.assert_awaited_once()
     assert not sources and not executor.successful_results

@@ -151,7 +151,7 @@ class McpToolExecutor:
                         "[workorder MCP] initial resource check denied: tool=%s",
                         name,
                     )
-                    raise LookupUnavailable(403) from exc
+                    raise LookupUnavailable(403, tool_name=name) from exc
                 raise
 
             if key in self.successful_results:
@@ -289,10 +289,10 @@ class McpToolExecutor:
         service = self.source_service.capitalize()
 
         if code == "RESOURCE_NOT_FOUND":
-            raise LookupUnavailable(404)
+            raise LookupUnavailable(404, tool_name=name)
 
         if code == "INVALID_INPUT":
-            raise LookupUnavailable(422)
+            raise LookupUnavailable(422, tool_name=name)
 
         if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED", "SESSION_NOT_ACTIVE"):
             raise HTTPException(

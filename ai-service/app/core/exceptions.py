@@ -16,5 +16,6 @@ class AIProviderUnavailableError(Exception):
 class LookupUnavailable(HTTPException):
     """A denied target or rejected lookup condition; never a successful result."""
 
-    def __init__(self, status_code: int):
+    def __init__(self, status_code: int, *, tool_name: str | None = None):
         super().__init__(status_code=status_code, detail="Business lookup unavailable")
+        self.tool_name = tool_name

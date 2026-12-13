@@ -14,6 +14,7 @@ from app.schemas.chat import ChatTurn
     ("OUT_OF_SCOPE", []),
     ("MUTATION_ONLY", []),
     ("IDENTITY", []),
+    ("SCOPE_CHANGE", []),
 ])
 def test_clarification_is_only_allowed_for_unclear(route, evidence):
     with pytest.raises(ValidationError):
@@ -69,3 +70,17 @@ async def test_classifier_uses_history_for_follow_up():
         "history": [turn.model_dump() for turn in history],
         "message": "2026-12-14",
     }
+
+
+def test_scope_change_cannot_require_lookup():
+    with pytest.raises(ValidationError):
+        RequestDecision(
+            route="SCOPE_CHANGE", required_evidence=["WORKORDER_SEARCH"],
+        )
+
+
+def test_classifier_prompt_prioritizes_scope_boundary():
+    from app.agent.request_scope import SCOPE_SYSTEM_MESSAGE
+
+    assert "SCOPE_CHANGE를 우선" in SCOPE_SYSTEM_MESSAGE
+    assert "조직·단지는 조회 조건으로 추가 질문하지 마세요" in SCOPE_SYSTEM_MESSAGE

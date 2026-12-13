@@ -25,11 +25,31 @@ from app.schemas.chat import ChatTurn
 from app.agent.request_scope import (
     classify_request_scope,
     OUT_OF_SCOPE_MESSAGE,
+    SCOPE_CHANGE_MESSAGE,
     UNCLEAR_MESSAGE,
     READ_ONLY_MESSAGE,
 )
 
 logger = logging.getLogger(__name__)
+
+LOOKUP_UNAVAILABLE_MESSAGE = (
+    "요청하신 업무 정보를 모두 확인하지 못했어요. "
+    "접근 가능한 조회 대상과 입력 조건을 다시 확인해 주시겠어요?"
+)
+
+# 서버에서 확인한 Tool 이름만 사용하고 실제 ID나 거부 사유는 노출하지 않는다.
+_LOOKUP_UNAVAILABLE_MESSAGES = {
+    "get_asset_info": "해당 설비 정보를 확인하지 못했어요. 설비 번호나 설비 코드를 확인해 주세요.",
+    "search_assets": "설비 정보를 확인하지 못했어요. 설비명, 설비 코드 또는 검색 조건을 확인해 주세요.",
+    "get_part_stock": "해당 부품의 재고 정보를 확인하지 못했어요. 부품 번호나 SKU를 확인해 주세요.",
+    "search_parts": "부품 및 재고 정보를 확인하지 못했어요. 부품명이나 검색 조건을 확인해 주세요.",
+    "get_low_stock_parts": "안전재고 미만 부품을 확인하지 못했어요. 조회 조건을 확인해 주세요.",
+    "get_work_order": "접근 가능한 작업지시에서 해당 정보를 확인하지 못했어요. 작업지시 번호를 확인해 주세요.",
+    "search_work_orders": "작업지시 목록을 확인하지 못했어요. 조회 조건을 확인해 주세요.",
+    "get_my_work_orders": "배정된 작업지시 목록을 확인하지 못했어요. 조회 조건을 확인해 주세요.",
+    "get_available_slots": "해당 작업지시의 방문 가능 시간을 확인하지 못했어요. 작업지시 번호와 방문 희망 날짜를 확인해 주세요.",
+}
+
 
 async def run_agent(
     message: str,
@@ -96,6 +116,9 @@ async def run_agent(
             # Agent 실행이 필요 없는 요청은 분류 결과에 따라 즉시 응답
             if decision.route == "OUT_OF_SCOPE":
                 return OUT_OF_SCOPE_MESSAGE
+
+            if decision.route == "SCOPE_CHANGE":
+                return SCOPE_CHANGE_MESSAGE
 
             if decision.route == "UNCLEAR":
                 return decision.clarification or UNCLEAR_MESSAGE
@@ -331,11 +354,18 @@ async def run_agent(
 
             # 조회가 거부된 경우 성공 근거로 처리하거나 과거 데이터로 우회하지 않는다.
             # 이미 수집된 출처와 접근 의존성은 상위 서비스의 재검증을 위해 유지한다.
-            except LookupUnavailable:
-                return (
-                    "요청하신 업무 정보를 모두 확인하지 못했어요. "
-                    "접근 가능한 조회 대상과 입력 조건을 다시 확인해 주시겠어요?"
-                )
+            except LookupUnavailable as exc:
+                # 복합 조회는 특정 업무만 실패했다고 단정하지 않는다.
+                if (
+                    len(decision.required_evidence) == 1
+                    and len(required) == 1
+                    and exc.tool_name in required[0]
+                    and execution.tool_calls <= 1
+                ):
+                    return _LOOKUP_UNAVAILABLE_MESSAGES.get(
+                        exc.tool_name, LOOKUP_UNAVAILABLE_MESSAGE,
+                    )
+                return LOOKUP_UNAVAILABLE_MESSAGE
 
             # Agent 실행 단계 제한 초과 처리
             except GraphRecursionError as exc:
@@ -590,6 +620,10 @@ def build_system_message(
         "FixOps의 시설 관리, 설비, 점검 매뉴얼, 등록 문서, "
         "작업 이력, 예약 및 부품 재고와 관련된 업무를 지원하세요.",
         "현재 사용자에게 제공된 기능과 접근 가능한 데이터의 범위에서만 답변하세요.",
+        "업무 조회는 현재 인증된 조직·단지 범위로 고정됩니다. "
+        "다른 조직·단지의 조회나 범위 변경을 요청하면 조직명·단지명·ID를 묻거나 "
+        "대신 현재 범위의 데이터를 조회하지 말고 다음 안내를 반환하세요: "
+        f"{SCOPE_CHANGE_MESSAGE}",
         "지원 가능한 기능을 소개할 때는 현재 실제로 제공된 "
         "Tool과 구현된 기능만 설명하세요. "
         "향후 구현 예정인 기능을 현재 사용할 수 있는 "
@@ -653,7 +687,11 @@ def build_system_message(
         "과거 대화의 재고는 과거 조회 결과이며 현재 재고의 근거가 될 수 없습니다.",
         "과거 조회 시각은 해당 답변의 조회 출처와 대조하세요. 최신 과거 조회라고 단정하려면 동일 부품의 조회임을 확인하세요.",
         "단일 부품의 현재 수량만 요청하면 안전재고 미만 목록을 추가 조회하지 마세요.",
-        "조회 시각은 UTC로 표시하거나 정확하게 변환한 시간대와 함께 표시하세요.",
+        "업무 데이터 조회 시각은 화면의 업무 데이터 조회 출처에 KST로 표시되므로 "
+        "답변 본문에는 기본적으로 checkedAt 조회 시각을 중복 출력하지 마세요. "
+        "사용자가 조회 시각을 명시적으로 요청하면 실제 checkedAt을 한국 표준시(KST, UTC+09:00)로 "
+        "정확히 변환하고 날짜 변경까지 반영하세요. 정확한 변환이 어려우면 화면의 조회 출처를 안내하세요. "
+        "업무 발생 시각이나 방문 가능 시간은 조회 시각과 구분하세요.",
         "부품명이나 SKU가 불명확하고 여러 후보가 있으면 임의로 선택하지 말고 확인을 요청하세요.",
     ])
     instructions.append("현재 재고는 이번 요청의 성공한 Inventory Tool 결과로만 답하세요. 조회할 수 없거나 오류가 반환되면 그 사실을 알리고 수량을 추측하지 마세요.")
@@ -736,7 +774,7 @@ def build_system_message(
                 "특정 이름이나 SKU가 없는 경우 일반 단어 부품을 검색어로 전달하지 마세요. "
                 "Inventory 재고는 단지 전용 재고가 아니라 조직 단위 재고입니다. "
                 "truncated가 true이면 일부 결과임을 안내하고 count를 전체 등록 건수로 표현하지 마세요. "
-                "조회 시각은 실제 checkedAt 값에 근거하고 시간대를 명시하세요. "
+                "조회 시각은 공통 조회 시각 표시 정책을 따르세요. "
                 "조회 결과가 비어 있으면 해당 검색 조건의 결과가 없다고만 설명하세요. "
                 "부품 목록이나 특정 부품에 대한 업무 정보 조회를 요청하면 "
                 "실제 Tool을 사용하여 부품 정보와 현재 재고 수량을 함께 확인하세요."
@@ -786,7 +824,7 @@ def build_system_message(
                 "반환되지 않은 위치 이름을 추측하지 마세요.",
 
                 "Asset 조회의 출처는 Asset 서비스입니다. "
-                "조회 시각은 checkedAt을 기준으로 안내하세요.",
+                "조회 시각은 공통 조회 시각 표시 정책을 따르세요.",
 
                 "설비 등록 정보와 Inventory 재고 정보, "
                 "PDF에서 확인한 점검 지침을 구분해서 답변하세요.",
