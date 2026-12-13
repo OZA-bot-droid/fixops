@@ -33,6 +33,12 @@ def connection():
         conn.close()
 
 
+@pytest.fixture(params=["vector", "keyword"])
+def search_method(request):
+    """동일한 문서 ACL을 두 검색 방식에서 검증."""
+    return request.param
+
+
 def prepare_document(connection):
     store = PgVectorStore(connection)
 
@@ -83,7 +89,28 @@ def prepare_document(connection):
     )
 
 
-def test_member_document_access(connection):
+def search_for_member(
+    store,
+    retriever,
+    search_method,
+    **params,
+):
+    """선택된 검색 방식으로 실제 문서 ACL을 검증."""
+
+    if search_method == "keyword":
+        return store.search_keywords_for_member(
+            embedding_model="text-embedding-3-small",
+            embedding_dimension=3,
+            **params,
+        )
+
+    return retriever.retrieve_for_member(**params)
+
+
+def test_member_document_access(
+    connection,
+    search_method,
+):
     (
         store,
         retriever,
@@ -102,7 +129,10 @@ def test_member_document_access(connection):
     }
 
     # 권한이 없는 사용자
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         **params,
@@ -114,7 +144,10 @@ def test_member_document_access(connection):
         member_id=member_id,
     )
 
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         **params,
@@ -124,7 +157,10 @@ def test_member_document_access(connection):
     assert results[0].chunk.document_id == document_id
 
     # 다른 사용자에게는 공개되지 않음
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=other_member_id,
         **params,
@@ -136,14 +172,20 @@ def test_member_document_access(connection):
         member_id=member_id,
     )
 
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         **params,
     ) == []
 
 
-def test_inactive_document_cannot_be_retrieved(connection):
+def test_inactive_document_cannot_be_retrieved(
+    connection,
+    search_method,
+):
     (
         store,
         retriever,
@@ -165,7 +207,10 @@ def test_inactive_document_cannot_be_retrieved(connection):
         complex_id=complex_id,
     )
 
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         query="pump",
         member_id=member_id,
@@ -187,7 +232,10 @@ def test_inactive_document_cannot_be_retrieved(connection):
     assert remaining_chunks == 0
 
 
-def test_other_organization_cannot_access_document(connection):
+def test_other_organization_cannot_access_document(
+    connection,
+    search_method,
+):
     (
         store,
         retriever,
@@ -203,7 +251,10 @@ def test_other_organization_cannot_access_document(connection):
         member_id=member_id,
     )
 
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         query="pump",
         member_id=member_id,
@@ -214,7 +265,10 @@ def test_other_organization_cannot_access_document(connection):
     assert results == []
 
 
-def test_other_complex_cannot_access_document(connection):
+def test_other_complex_cannot_access_document(
+    connection,
+    search_method,
+):
     (
         store,
         retriever,
@@ -230,7 +284,10 @@ def test_other_complex_cannot_access_document(connection):
         member_id=member_id,
     )
 
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         query="pump",
         member_id=member_id,
@@ -249,6 +306,7 @@ def test_other_complex_cannot_access_document(connection):
 )
 def test_document_visibility_policy(
     connection,
+    search_method,
     visibility: str,
     accessible_without_grant: bool,
 ):
@@ -302,7 +360,13 @@ def test_document_visibility_policy(
     }
 
     # 1. Grant가 없는 경우
-    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
+        role="TECHNICIAN",
+        **params,
+    )
 
     if accessible_without_grant:
         assert len(results) == 1
@@ -333,7 +397,13 @@ def test_document_visibility_policy(
 
     assert grant is not None
 
-    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
+        role="TECHNICIAN",
+        **params,
+    )
 
     print("SEARCH RESULTS:", results)
 
@@ -346,7 +416,13 @@ def test_document_visibility_policy(
         member_id=member_id,
     )
 
-    results = retriever.retrieve_for_member(role="TECHNICIAN", **params)
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
+        role="TECHNICIAN",
+        **params,
+    )
 
     if visibility == "COMPLEX":
         # 공유 문서는 개별 Grant 회수 후에도 검색 가능
@@ -357,7 +433,10 @@ def test_document_visibility_policy(
         assert results == []
 
 
-def test_factory_document_search_requires_grant(connection):
+def test_factory_document_search_requires_grant(
+    connection,
+    search_method,
+):
     store = PgVectorStore(connection)
 
     organization_id = unique_id()
@@ -407,7 +486,10 @@ def test_factory_document_search_requires_grant(connection):
     }
 
     # Grant가 없으면 검색할 수 없다.
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         **params,
@@ -419,7 +501,10 @@ def test_factory_document_search_requires_grant(connection):
     )
 
     # Grant를 받은 회원은 FACTORY 문서를 검색할 수 있다.
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         **params,
@@ -430,14 +515,20 @@ def test_factory_document_search_requires_grant(connection):
     assert results[0].chunk.complex_id is None
 
     # 같은 조직이라도 Grant가 없으면 검색할 수 없다.
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=other_member_id,
         **params,
     ) == []
 
     # 다른 조직 ID에서는 해당 문서를 검색할 수 없다.
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         query="펌프 점검",
@@ -446,7 +537,10 @@ def test_factory_document_search_requires_grant(connection):
     ) == []
 
     # BUILDING 범위의 요청으로 FACTORY 문서를 검색할 수 없다.
-    assert retriever.retrieve_for_member(
+    assert search_for_member(
+        store,
+        retriever,
+        search_method,
         role="TECHNICIAN",
         member_id=member_id,
         query="펌프 점검",
@@ -497,7 +591,50 @@ def test_admin_only_restricted_search(connection):
     store.grant_document_access(document_id=document_id, member_id=member_id)
     assert len(store.search_for_member(**params, role="TECHNICIAN")) == 1
 
-def test_retriever_filters_documents_in_database(connection):
+    # Keyword Search에서도 관리자의 접근 권한 검증
+    keyword_params = dict(
+        query="pump",
+        embedding_model="text-embedding-3-small",
+        embedding_dimension=3,
+        member_id=member_id,
+        organization_id=organization_id,
+        complex_id=None,
+    )
+
+    assert len(
+        store.search_keywords_for_member(
+            **keyword_params,
+            role="ADMIN",
+        )
+    ) == 1
+
+    # 기존 테스트에서 부여한 Grant 회수
+    store.revoke_document_access(
+        document_id=document_id,
+        member_id=member_id,
+    )
+
+    assert store.search_keywords_for_member(
+        **keyword_params,
+        role="TECHNICIAN",
+    ) == []
+
+    store.grant_document_access(
+        document_id=document_id,
+        member_id=member_id,
+    )
+
+    assert len(
+        store.search_keywords_for_member(
+            **keyword_params,
+            role="TECHNICIAN",
+        )
+    ) == 1
+
+def test_retriever_filters_documents_in_database(
+    connection,
+    search_method,
+):
     organization_id = unique_id()
     complex_id = unique_id()
 
@@ -548,7 +685,10 @@ def test_retriever_filters_documents_in_database(connection):
     member_id = unique_id()
     store.grant_document_access(document_id=allowed_id, member_id=member_id)
 
-    results = retriever.retrieve_for_member(
+    results = search_for_member(
+        store,
+        retriever,
+        search_method,
         query="펌프 점검",
         organization_id=organization_id,
         complex_id=complex_id,
