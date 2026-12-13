@@ -181,10 +181,10 @@ def test_invalid_search_rejected_before_external_calls(monkeypatch, override):
     connect = Mock()
     monkeypatch.setattr(retriever, "get_embedding_model", model)
     monkeypatch.setattr(retriever, "connect_database", connect)
-    params = dict(
-        query="pump", member_id=1, organization_id=2,
-        complex_id=3, role="ADMIN", top_k=3, min_score=0.3,
-    )
+    params = {
+        "query": "pump", "member_id": 1, "organization_id": 2,
+        "complex_id": 3, "role": "ADMIN", "top_k": 3, "min_score": 0.3,
+    }
     params.update(override)
 
     with pytest.raises(ValueError):

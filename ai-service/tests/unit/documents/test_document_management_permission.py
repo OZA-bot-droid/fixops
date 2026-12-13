@@ -44,7 +44,7 @@ async def test_denied_route_never_executes_document_work(monkeypatch,name,permis
     work=AsyncMock()
     monkeypatch.setattr(documents,"authorize_document_management",check)
     monkeypatch.setattr(documents,"run_in_threadpool",work)
-    args=dict(user=USER,complex_id=3,access_token="fixture")
+    args={"user": USER,"complex_id": 3,"access_token": "fixture"}
     if name=="upload_document":
         args.update(file=SimpleNamespace(filename="test.pdf",read=AsyncMock()),visibility="RESTRICTED")
     elif name!="list_documents":

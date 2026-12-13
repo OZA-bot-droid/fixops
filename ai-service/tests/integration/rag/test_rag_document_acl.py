@@ -579,27 +579,27 @@ def test_admin_only_restricted_search(connection):
         ),
         embedding=[1.0, 0.0, 0.0],
     )
-    params = dict(
-        embedding_model="text-embedding-3-small",
-        query_embedding=[1.0, 0.0, 0.0],
-        member_id=member_id,
-        organization_id=organization_id,
-        complex_id=None,
-    )
+    params = {
+        "embedding_model": "text-embedding-3-small",
+        "query_embedding": [1.0, 0.0, 0.0],
+        "member_id": member_id,
+        "organization_id": organization_id,
+        "complex_id": None,
+    }
     assert len(store.search_for_member(**params, role="ADMIN")) == 1
     assert store.search_for_member(**params, role="TECHNICIAN") == []
     store.grant_document_access(document_id=document_id, member_id=member_id)
     assert len(store.search_for_member(**params, role="TECHNICIAN")) == 1
 
     # Keyword Search에서도 관리자의 접근 권한 검증
-    keyword_params = dict(
-        query="pump",
-        embedding_model="text-embedding-3-small",
-        embedding_dimension=3,
-        member_id=member_id,
-        organization_id=organization_id,
-        complex_id=None,
-    )
+    keyword_params = {
+        "query": "pump",
+        "embedding_model": "text-embedding-3-small",
+        "embedding_dimension": 3,
+        "member_id": member_id,
+        "organization_id": organization_id,
+        "complex_id": None,
+    }
 
     assert len(
         store.search_keywords_for_member(

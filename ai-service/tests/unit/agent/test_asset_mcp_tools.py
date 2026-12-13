@@ -11,14 +11,14 @@ from app.schemas.auth import VerifiedUserContext
 
 USER=VerifiedUserContext(member_id=1,organization_id=2,role="ADMIN")
 def payload(**changes):
-    row = dict(
-        id=4, organizationId=2, complexId=3, locationId=5, categoryId=6,
-        status="ACTIVE", name="Pump", assetCode="P1", categoryName="Pump",
-        description=None, truncated=False,
-        createdAt="2026-12-09T00:00:00Z", updatedAt="2026-12-09T00:00:00Z",
-        sourceService="asset", visibility="complex",
-        checkedAt="2026-12-09T00:00:00Z", resourceId="asset:4",
-    ) | changes
+    row = {
+        "id": 4, "organizationId": 2, "complexId": 3, "locationId": 5, "categoryId": 6,
+        "status": "ACTIVE", "name": "Pump", "assetCode": "P1", "categoryName": "Pump",
+        "description": None, "truncated": False,
+        "createdAt": "2026-12-09T00:00:00Z", "updatedAt": "2026-12-09T00:00:00Z",
+        "sourceService": "asset", "visibility": "complex",
+        "checkedAt": "2026-12-09T00:00:00Z", "resourceId": "asset:4",
+    } | changes
     return {"ok": True, "data": row, "toolName": "get_asset_info", "traceId": "fixture"}
 
 @pytest.mark.parametrize("changes",[{"id":5},{"organizationId":9},{"complexId":9},{"complexId":True},{"status":"UNKNOWN"},{"createdAt":"invalid"}])

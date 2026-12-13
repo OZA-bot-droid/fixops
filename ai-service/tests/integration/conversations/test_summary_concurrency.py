@@ -16,7 +16,7 @@ from app.db.repositories import summary_repository as repo
 def shared_database():
     url = database_url()
     schema = sql.Identifier("summary_test_" + uuid4().hex)
-    scope = dict(conversation_id=uuid4(), member_id=1, organization_id=2)
+    scope = {"conversation_id": uuid4(), "member_id": 1, "organization_id": 2}
 
     @contextmanager
     def connect():

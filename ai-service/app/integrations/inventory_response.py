@@ -89,7 +89,7 @@ def validate_inventory_response(
 
     # Source 정보 및 조회 시각 검증
     meta = InventoryMeta.model_validate(payload["data"])
-    checked = datetime.fromisoformat(meta.checkedAt.replace("Z", "+00:00"))
+    checked = datetime.fromisoformat(meta.checkedAt)
 
     # Timezone 정보가 없는 조회 시각은 허용하지 않음
     if checked.utcoffset() is None:

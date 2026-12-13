@@ -30,9 +30,9 @@ def context(monkeypatch):
     monkeypatch.setattr(summary, "repo", repository)
     monkeypatch.setattr(summary, "get_llm", lambda: llm)
     monkeypatch.setattr(summary, "get_allowed_document_ids", lambda *args, **kwargs: set())
-    scope = dict(conversation_id=uuid4(), member_id=1, organization_id=2,
-                 complex_id=3, role="TECHNICIAN", before_sequence=21,
-                 token_budget=1000, model_name="gpt-4o")
+    scope = {"conversation_id": uuid4(), "member_id": 1, "organization_id": 2,
+                 "complex_id": 3, "role": "TECHNICIAN", "before_sequence": 21,
+                 "token_budget": 1000, "model_name": "gpt-4o"}
     return SimpleNamespace(connection=connection, cursor=cursor, repo=repository,
                            llm=llm, scope=scope)
 
@@ -41,15 +41,15 @@ GENERATION = uuid4()
 
 
 def state(sequence=2, sources=None, version=1):
-    return dict(summary="Pump inspection completed.", summarized_until_seq=sequence,
-                sources=[] if sources is None else sources, version=version, generation=GENERATION)
+    return {"summary": "Pump inspection completed.", "summarized_until_seq": sequence,
+                "sources": [] if sources is None else sources, "version": version, "generation": GENERATION}
 
 
 def pair(sequence=1, sources=None):
     return [
-        dict(role="user", content="Inspect pump", sequence_number=sequence, sources=[]),
-        dict(role="assistant", content="Inspection completed", sequence_number=sequence + 1,
-             sources=[] if sources is None else sources),
+        {"role": "user", "content": "Inspect pump", "sequence_number": sequence, "sources": []},
+        {"role": "assistant", "content": "Inspection completed", "sequence_number": sequence + 1,
+             "sources": [] if sources is None else sources},
     ]
 
 
@@ -98,7 +98,7 @@ def test_refreshes_only_after_checkpoint(context):
 
 
 def test_revoked_summary_is_deleted_and_not_returned(context):
-    source = dict(document_id=7, filename="manual.pdf", page_number=1)
+    source = {"document_id": 7, "filename": "manual.pdf", "page_number": 1}
     context.repo.get_summary.side_effect = [state(sources=[source]), None]
     context.cursor.fetchall.return_value = pair(sources=[source])
     assert summary.load_or_refresh_summary(**context.scope) == ([], [], 0)
@@ -125,7 +125,7 @@ def test_failed_optimistic_write_returns_persisted_winner(context):
 
 
 def test_scans_past_fully_revoked_batch(context):
-    source = dict(document_id=7, filename="manual.pdf", page_number=1)
+    source = {"document_id": 7, "filename": "manual.pdf", "page_number": 1}
     denied = [item for seq in range(1, 21, 2)
               for item in pair(seq, sources=[source])]
     context.scope["before_sequence"] = 43
@@ -141,7 +141,7 @@ def test_scans_past_fully_revoked_batch(context):
 
 
 def test_all_revoked_batches_do_not_create_summary(context):
-    source = dict(document_id=7, filename="manual.pdf", page_number=1)
+    source = {"document_id": 7, "filename": "manual.pdf", "page_number": 1}
     denied = [item for seq in range(1, 21, 2)
               for item in pair(seq, sources=[source])]
     context.scope["before_sequence"] = 43

@@ -633,15 +633,15 @@ async def require_stream_document_access(user, complex_id, access_token, sources
         document_ids = referenced_document_ids([message])
 
         # 현재 검증을 통과한 실제 업무 의존성만 허용
-        scope = dict(
-            document_ids=document_ids,
-            member_id=user.member_id,
-            organization_id=user.organization_id,
-            complex_id=complex_id,
-            role=user.role,
-            inventory_allowed=INVENTORY_READ in document_ids,
-            asset_allowed=ASSET_READ in document_ids,
-        )
+        scope = {
+            "document_ids": document_ids,
+            "member_id": user.member_id,
+            "organization_id": user.organization_id,
+            "complex_id": complex_id,
+            "role": user.role,
+            "inventory_allowed": INVENTORY_READ in document_ids,
+            "asset_allowed": ASSET_READ in document_ids,
+        }
 
         if any(i > 0 for i in document_ids):
             with connect_database() as connection:

@@ -13,8 +13,8 @@ from app.schemas.chat import ChatTurn
 
 def pair(sequence, text):
     return [
-        dict(role="user", content=text, sequence_number=sequence, sources=[]),
-        dict(role="assistant", content="answer", sequence_number=sequence + 1, sources=[]),
+        {"role": "user", "content": text, "sequence_number": sequence, "sources": []},
+        {"role": "assistant", "content": "answer", "sequence_number": sequence + 1, "sources": []},
     ]
 
 
@@ -50,9 +50,9 @@ def context(monkeypatch):
     }
     for name, mock in mocks.items():
         monkeypatch.setattr(service, name, mock)
-    args = dict(conversation_id=uuid4(), request_key=uuid4(), access_token="test",
-                body=SimpleNamespace(message="pump", top_k=3),
-                user=VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN"))
+    args = {"conversation_id": uuid4(), "request_key": uuid4(), "access_token": "test",
+                "body": SimpleNamespace(message="pump", top_k=3),
+                "user": VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")}
     return SimpleNamespace(mocks=mocks, args=args)
 
 

@@ -17,9 +17,9 @@ from app.conversations.history import build_conversation_history
     ("TECHNICIAN", True, False), ("USER", True, False),
 ])
 def test_listing_dependencies(role, active, expected):
-    message = dict(role="assistant", content="manual.pdf", sources=[
+    message = {"role": "assistant", "content": "manual.pdf", "sources": [
         {"kind": "document_listing", "document_ids": [7]},
-    ])
+    ]}
     connection = MagicMock()
     connection.execute.return_value.fetchall.return_value = [(7,)] if active else []
     allowed = get_allowed_document_ids(
@@ -34,9 +34,9 @@ def test_listing_dependencies(role, active, expected):
 
 
 def test_empty_listing_still_requires_admin():
-    message = dict(role="assistant", content="No documents", sources=[
+    message = {"role": "assistant", "content": "No documents", "sources": [
         {"kind": "document_listing", "document_ids": []},
-    ])
+    ]}
     connection = MagicMock()
     for role in ("ADMIN", "TECHNICIAN"):
         allowed = get_allowed_document_ids(

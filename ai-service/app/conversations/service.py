@@ -299,15 +299,15 @@ def _guard_stream_events(
                     ids = referenced_document_ids([candidate])
 
                     # 위의 권한 검증이 모두 성공한 경우에만 업무별 접근권한 적용
-                    scope = dict(
-                        document_ids=ids,
-                        member_id=user.member_id,
-                        organization_id=user.organization_id,
-                        complex_id=complex_id,
-                        role=user.role,
-                        inventory_allowed=INVENTORY_READ in ids,
-                        asset_allowed=ASSET_READ in ids,
-                    )
+                    scope = {
+                        "document_ids": ids,
+                        "member_id": user.member_id,
+                        "organization_id": user.organization_id,
+                        "complex_id": complex_id,
+                        "role": user.role,
+                        "inventory_allowed": INVENTORY_READ in ids,
+                        "asset_allowed": ASSET_READ in ids,
+                    }
 
                     if any(i > 0 for i in ids):
                         with connect_database() as connection:
