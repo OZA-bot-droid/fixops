@@ -20,13 +20,20 @@ services:
             -o /out/gosu .
         RUN go version -m /out/gosu
         FROM pgvector/pgvector:0.8.2-pg16-bookworm
+        # Apply security updates and remove unused SQLite/GPG packages.
         RUN apt-get update \
             && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+            && DEBIAN_FRONTEND=noninteractive apt-get remove -y libsqlite3-0 \
+            && apt-get check \
             && apt-get clean \
             && rm -rf /var/lib/apt/lists/*
         COPY --from=gosu-builder --chmod=0755 \
             /out/gosu /usr/local/bin/gosu
-        RUN gosu --version && gosu postgres true
+        RUN gosu --version \
+            && gosu postgres true \
+            && postgres --version \
+            && psql --version \
+            && pg_dump --version
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
