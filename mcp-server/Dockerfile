@@ -1,9 +1,14 @@
 FROM python:3.12-slim
+# Apply available Debian security updates
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
-# Install uv
+# Install pinned uv
 COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /uvx /bin/
 # Install locked production dependencies
 COPY pyproject.toml uv.lock ./
