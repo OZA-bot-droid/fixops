@@ -529,6 +529,15 @@ def build_identity_answer(
             "개별 설비의 등록 정보 및 활성 상태 조회"
         )
 
+    if "search_work_orders" in available_tool_names:
+        capabilities.append("현재 조직·단지의 작업지시 검색")
+    if "get_my_work_orders" in available_tool_names:
+        capabilities.append("본인에게 배정된 작업지시 조회")
+    if "get_work_order" in available_tool_names:
+        capabilities.append("개별 작업지시 상세 조회")
+    if "get_available_slots" in available_tool_names:
+        capabilities.append("작업지시별 방문 가능 시간 조회")
+
     # AI 정체성 및 조회 전용 역할 안내
     answer = (
         "저는 FixOps AI Assistant예요! "
@@ -599,7 +608,7 @@ def build_system_message(
         "FixOps AI Assistant는 조회 전용 업무 도우미입니다.",
         "사용자가 승인하더라도 AI가 직접 업무 데이터를 "
         "생성, 변경, 삭제하거나 확정하지 마세요.",
-        "예약 내역 및 예약 가능 시간은 조회만 수행하세요.",
+        "예약 가능 시간은 조회만 수행하세요. 기존 예약 내역, 작업 변경 이력, 최종 리포트 본문 조회는 지원하지 않습니다.",
         "예약 생성, 변경, 취소, 확정, 작업 배정, "
         "재고 입고 및 차감은 직접 실행하지 마세요.",
         "예약 요청을 받으면 제공된 조회 Tool로 가능한 후보를 확인하고 "
@@ -647,6 +656,29 @@ def build_system_message(
         "과거 대화의 설비 정보를 현재 정보로 단정하지 마세요. "
         "조회하지 못한 설비 정보는 추측하지 마세요."
     )
+
+    instructions.extend([
+        "현재 작업지시 상태와 방문 가능 시간은 이번 요청에서 성공한 해당 Tool 결과로만 답하세요.",
+        "과거 조회 결과를 현재 업무 상태나 예약 가능 시간으로 단정하지 마세요.",
+        "작업지시 ID, 설비 ID, 위치 ID를 구분하고 반환되지 않은 이름이나 식별자를 추측하지 마세요.",
+        "방문 가능 시간 후보는 예약 확정이나 실제 예약 내역이 아닙니다.",
+    ])
+    if "search_work_orders" in available_tool_names:
+        instructions.append("관리자 작업지시 목록과 조건 검색에는 search_work_orders를 사용하세요. 제목 검색이 없으면 title을 생략하세요.")
+    if "get_my_work_orders" in available_tool_names:
+        instructions.append("기술자 본인 배정 목록에는 get_my_work_orders를 사용하세요. 다른 담당자나 조직의 목록을 조회할 수 있다고 말하지 마세요.")
+    if "get_work_order" in available_tool_names:
+        instructions.append("확인된 작업지시 ID의 상세 조회에는 get_work_order를 사용하세요. 목록 결과가 충분하면 상세 조회를 반복하지 마세요.")
+    if "get_available_slots" in available_tool_names:
+        instructions.append(
+            "get_available_slots에는 확인된 작업지시 ID와 YYYY-MM-DD 날짜만 전달하세요. "
+            "대상이나 날짜를 임의로 결정하지 말고 필요한 경우 확인을 요청하세요. "
+            "반환된 slots만 방문 가능 후보로 안내하고 timeZone을 기준으로 시간대를 명시하세요. "
+            "후보가 없으면 unavailableReason을 바탕으로 안내하며 시간을 계산해 만들어내지 마세요. "
+            "후보 확인 후 실제 예약은 업무 화면에서 진행하도록 안내하세요."
+        )
+    if available_tool_names & {"search_work_orders", "get_my_work_orders"}:
+        instructions.append("작업지시 목록의 count는 반환된 건수이며 truncated가 true이면 일부 조회 결과임을 안내하세요.")
 
     # 사용자 Role 및 제공된 Tool에 따른 업무별 실행 지침 구성
     if user.role in ("ADMIN", "TECHNICIAN"):

@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
 from app.agent.tools.asset_tools import create_asset_tools
+from app.agent.tools.workorder_tools import create_workorder_tools
+from app.agent.tools.booking_tools import create_booking_tools
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 
@@ -864,7 +866,7 @@ async def send_conversation_message(
             conversation["complex_id"],
             sources,
         )
-        
+
         # 6. Agent 실행
         # LLM 및 외부 Tool 호출 중에는 DB 연결을 점유하지 않음
         answer = await run_chat(
@@ -897,6 +899,18 @@ async def send_conversation_message(
 
                 # Asset 설비 검색 및 상세 정보 조회 Tool
                 *create_asset_tools(
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                    sources=sources,
+                ),
+                *create_workorder_tools(
+                    user=user,
+                    complex_id=conversation["complex_id"],
+                    access_token=access_token,
+                    sources=sources,
+                ),
+                *create_booking_tools(
                     user=user,
                     complex_id=conversation["complex_id"],
                     access_token=access_token,
@@ -1260,6 +1274,18 @@ async def start_conversation_message(
                     sources=sources,
                 ),
                 *create_asset_tools(
+                    user=user,
+                    complex_id=body.complex_id,
+                    access_token=access_token,
+                    sources=sources,
+                ),
+                *create_workorder_tools(
+                    user=user,
+                    complex_id=body.complex_id,
+                    access_token=access_token,
+                    sources=sources,
+                ),
+                *create_booking_tools(
                     user=user,
                     complex_id=body.complex_id,
                     access_token=access_token,

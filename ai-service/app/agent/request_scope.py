@@ -35,6 +35,10 @@ EvidenceType = Literal[
     "DOCUMENT_LIST",
     "DOCUMENT_SEARCH",
     "DOCUMENT_SUMMARY",
+    "WORKORDER_SEARCH",
+    "WORKORDER_MY_SEARCH",
+    "WORKORDER_DETAIL",
+    "BOOKING_AVAILABILITY",
 ]
 
 
@@ -169,10 +173,17 @@ SCOPE_SYSTEM_MESSAGE = (
     "센서 측정값, 실제 고장 여부 또는 실시간 가동 상태는 "
     "현재 Asset 조회 기능으로 확인할 수 없습니다. "
 
-    "예약 생성 요청은 현재 예약 가능 시간 조회 기능이 "
-    "아직 연동되지 않았으므로 MUTATION_ONLY로 분류하세요. "
-
-    "현재 지원되지 않는 예약 또는 작업 이력 조회는 "
+    "WORKORDER_SEARCH: 조직·단지의 현재 작업지시 목록 및 조건 검색. "
+    "WORKORDER_MY_SEARCH: 본인에게 배정된 작업지시 목록 및 조건 검색. "
+    "WORKORDER_DETAIL: 식별된 작업지시의 현재 상태 및 상세 정보 조회. "
+    "BOOKING_AVAILABILITY: 특정 작업지시의 방문 가능 시간 조회 및 후보 추천. "
+    "작업지시의 현재 목록이나 상태는 LOOKUP으로 분류하고 필요한 근거를 지정하세요. "
+    "특정 작업지시 ID가 확인되지 않은 방문 가능 시간 요청은 대화에서 대상을 "
+    "확인하거나 작업지시 검색 근거를 함께 지정하세요. "
+    "대상이나 날짜가 불명확하여 조회할 수 없으면 UNCLEAR로 분류하세요. "
+    "별도의 조회 없이 예약 생성, 변경, 취소 또는 확정만 요청하면 MUTATION_ONLY입니다. "
+    "방문 가능 시간 확인과 예약 변경이 함께 요청되면 LOOKUP입니다. "
+    "예약 내역, 작업 상태 변경 이력 및 최종 리포트 본문 조회는 현재 지원하지 않으므로 "
     "DIRECT_ANSWER로 분류하여 지원 불가를 안내하도록 하세요. "
 
     "명시적으로 과거 조회 결과를 묻는 경우에는 "
