@@ -21,6 +21,9 @@ runs:
             'ROSTER_LOOKUP_KEY',
             'WORKORDER_GRPC_CONFIRMATION_KEY',
         ):
+            values[k] = base64.b64encode(
+                secrets.token_bytes(32)
+            ).decode('ascii')
             decoded = base64.b64decode(
                 values[k],
                 validate=True,
