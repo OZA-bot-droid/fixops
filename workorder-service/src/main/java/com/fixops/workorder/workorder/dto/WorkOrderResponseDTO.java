@@ -15,7 +15,7 @@ import com.fixops.workorder.booking.dto.WorkOrderBookingSummary;
 
 // 작업지시 응답 dto
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class WorkOrderResponseDTO {
@@ -62,6 +62,14 @@ public class WorkOrderResponseDTO {
     private String workStartUnavailableReason;
 
     private WorkOrderStatus status;
+
+    // 작업지시 상세 또는 완료 응답에서만 제공
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private WorkCompletionReportDTO completionReport;
+
+    public WorkOrderResponseDTO withCompletionReport(WorkCompletionReportDTO report) {
+        return toBuilder().completionReport(report).build();
+    }
 
     private Long version;
 

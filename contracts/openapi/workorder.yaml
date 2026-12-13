@@ -759,7 +759,7 @@ paths:
       - WorkOrder
       operationId: changeWorkOrderStatus
       summary: 작업지시 상태 변경
-      description: 상태 변경 권한 및 expectedVersion MCP REST 변경 Tool로 노출하지 않음.
+      description: 상태 변경 권한 및 expectedVersion 검증. COMPLETED 요청은 고장 원인(failureCause)과 작업 내용(workContent)이 필수이며 내부 작업 보고서와 상태를 함께 저장한다. MCP REST 변경 Tool로 노출하지 않음.
       responses:
         '200':
           description: 성공
@@ -1757,6 +1757,8 @@ components:
     WorkOrder:
       type: object
       properties:
+        completionReport:
+          $ref: '#/components/schemas/WorkCompletionReport'
         reportedByName:
           type: string
           nullable: true
@@ -1984,9 +1986,38 @@ components:
       required:
       - technicianId
       - expectedVersion
+    WorkCompletionReport:
+      type: object
+      description: 권한 있는 관리자와 담당 기술자의 완료 작업지시 상세 및 상태 변경 응답에만 제공하는 내부 보고서. 신고 상세, 목록 및 기존 보고서 미등록 완료 건에는 제공하지 않는다.
+      properties:
+        failureCause:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        workContent:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        completedAt:
+          type: string
+          format: date-time
+      required:
+      - failureCause
+      - workContent
+      - completedAt
     WorkOrderStatusChange:
       type: object
       properties:
+        failureCause:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: COMPLETED일 때 필수인 고장 원인. 다른 상태에서는 전달하지 않는다.
+        workContent:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: COMPLETED일 때 필수인 작업 내용. 다른 상태에서는 전달하지 않는다.
         status:
           type: string
           enum:
@@ -2003,6 +2034,18 @@ components:
       required:
       - status
       - expectedVersion
+      oneOf:
+      - properties:
+          status:
+            enum: [COMPLETED]
+        required: [failureCause, workContent]
+      - properties:
+          status:
+            enum: [REPORTED, ASSIGNED, IN_PROGRESS, REJECTED, CANCELLED]
+        not:
+          anyOf:
+          - required: [failureCause]
+          - required: [workContent]
     StatusHistory:
       type: object
       properties:
