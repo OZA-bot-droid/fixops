@@ -144,20 +144,40 @@ jobs:
   # ==========================================
   infrastructure:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
           - service: postgres
-            image: pgvector/pgvector:0.8.2-pg16-bookworm
+            image: fixops-postgres:16-vector0.8.2-hardened
           - service: redis
             image: redis:7.4-alpine
           - service: rabbitmq
             image: rabbitmq:4.2.9-management
     steps:
       - uses: actions/checkout@v4
+      # PostgreSQL uses the hardened Compose build.
+      - name: Prepare isolated PostgreSQL build configuration
+        if: ${{ matrix.service == 'postgres' }}
+        uses: ./.github/actions/ci-fixture
+      - name: Build hardened PostgreSQL image
+        if: ${{ matrix.service == 'postgres' }}
+        shell: bash
+        run: |
+          docker compose build --pull postgres
+          docker image inspect "${{ matrix.image }}" >/dev/null
+          docker run --rm \
+            --entrypoint /usr/local/bin/gosu \
+            "${{ matrix.image }}" \
+            --version
+          docker run --rm \
+            --entrypoint postgres \
+            "${{ matrix.image }}" \
+            --version
+      # Other infrastructure images are pulled normally.
       - name: Pull infrastructure image
+        if: ${{ matrix.service != 'postgres' }}
         run: docker pull "${{ matrix.image }}"
       - name: Scan infrastructure image
         uses: aquasecurity/trivy-action@v0.36.0
@@ -178,7 +198,8 @@ jobs:
             cat trivy-infrastructure.txt
             echo "::endgroup::"
           else
-            echo "::warning::Infrastructure security report not found."
+            echo "::error::Infrastructure security report not found."
+            exit 1
           fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -186,4 +207,4 @@ jobs:
           name: trivy-infrastructure-${{ matrix.service }}
           path: trivy-infrastructure.txt
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error

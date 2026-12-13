@@ -1,7 +1,32 @@
 name: fixops
 services:
   postgres:
-    image: pgvector/pgvector:0.8.2-pg16-bookworm
+    image: fixops-postgres:16-vector0.8.2-hardened
+    pull_policy: build
+    build:
+      context: ./infra/postgres
+      dockerfile_inline: |
+        FROM golang:1.27.5-bookworm AS gosu-builder
+        ENV CGO_ENABLED=0
+        ENV GOTOOLCHAIN=local
+        WORKDIR /src
+        RUN git clone --depth 1 --branch 1.20 \
+            https://github.com/tianon/gosu.git .
+        RUN go mod download && go mod verify
+        RUN go build \
+            -mod=readonly \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o /out/gosu .
+        RUN go version -m /out/gosu
+        FROM pgvector/pgvector:0.8.2-pg16-bookworm
+        RUN apt-get update \
+            && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+            && apt-get clean \
+            && rm -rf /var/lib/apt/lists/*
+        COPY --from=gosu-builder --chmod=0755 \
+            /out/gosu /usr/local/bin/gosu
+        RUN gosu --version && gosu postgres true
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -67,7 +92,12 @@ services:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     # Refuse to start with missing/placeholder credentials; existing volumes retain credentials.
-    command: ["sh", "-ec", 'test "$${#RABBITMQ_DEFAULT_PASS}" -ge 32 && test "$$RABBITMQ_DEFAULT_USER" != guest && exec rabbitmq-server']
+    command:
+      [
+        "sh",
+        "-ec",
+        'test "$${#RABBITMQ_DEFAULT_PASS}" -ge 32 && test "$$RABBITMQ_DEFAULT_USER" != guest && exec rabbitmq-server',
+      ]
 
   member:
     build: { context: ./member-service }
