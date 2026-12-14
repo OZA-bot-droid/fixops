@@ -725,7 +725,7 @@ export default function AIChatContent({ compact = false, visible = true }) {
                   {item.role === "assistant" && (
                     <>
                       <RagSources sources={item.sources} />
-                      <CopyAnswerButton content={item.content} />
+                      <CopyAnswerButton content={item.content} createdAt={item.created_at} />
                     </>
                   )}
                 </div>

@@ -65,10 +65,13 @@ export default function RagSources({ sources = [] }) {
           <p className="mb-2 text-xs font-semibold">업무 데이터 조회 출처</p>
           <ul className="space-y-2">
             {business.map(source => (
-              <li key={`${source.source_service}-${source.tool_name}-${source.resource_id}-${source.checked_at}`} className="rounded-lg bg-white px-3 py-2 text-xs">
+              <li
+                key={`${source.source_service}-${source.tool_name}-${source.resource_id}-${source.checked_at}`}
+                title={`조회 시각: ${checkedAtFormatter.format(new Date(source.checked_at))} (KST)`}
+                className="rounded-lg bg-white px-3 py-2 text-xs"
+              >
                 <p className="font-medium">{Object.hasOwn(toolLabels, source.tool_name) ? toolLabels[source.tool_name] : "업무 데이터 조회"}</p>
                 <p className="text-fixops-muted">{serviceLabels[source.source_service]} · {scopeLabels[source.visibility]}</p>
-                <p className="text-fixops-muted">조회 시각: {checkedAtFormatter.format(new Date(source.checked_at))} (KST)</p>
               </li>
             ))}
           </ul>

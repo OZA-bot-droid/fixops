@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "../../../components/ui/Icon.jsx";
+import { formatMessageTime } from "../util/messageTime.mjs";
 
-export default function CopyAnswerButton({ content }) {
+export default function CopyAnswerButton({ content, createdAt }) {
+  const messageTime = formatMessageTime(createdAt);
   const [status, setStatus] = useState("idle");
   const attemptRef = useRef(0);
   const copyingRef = useRef(false);
@@ -62,6 +64,11 @@ export default function CopyAnswerButton({ content }) {
         <Icon name={status === "copied" ? "check" : "clipboard"} size={16} />
         {status === "copied" ? "복사 완료" : status === "copying" ? "복사 중..." : "답변 복사"}
       </button>
+      {messageTime && (
+        <time dateTime={createdAt} title="답변 저장 시각 (KST)" className="text-xs text-fixops-muted">
+          {messageTime} (KST)
+        </time>
+      )}
       <span role="status" className={status === "error" ? "text-xs text-red-600" : "sr-only"}>
         {status === "copied" ? "답변을 복사했습니다." : status === "error" ? "복사하지 못했습니다. 답변을 직접 선택하여 복사해 주세요." : ""}
       </span>
