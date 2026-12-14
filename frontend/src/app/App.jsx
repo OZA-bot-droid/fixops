@@ -1,4 +1,6 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+// FIXOPS_HOME_MODULAR_V3
+import HomePage from "../features/home/HomePage";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import { isHousehold, householdScope, onboardingIntentForLocation, onboardingQuery } from "../features/member/onboardingPolicy";
@@ -141,7 +143,7 @@ export default function App() {
         <AuthNotice />
         <AuthLifecycleGate>
           <Routes>
-            <Route path="/" element={<Navigate to="/member" replace />} />
+            <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/household/activate" element={<HouseholdActivationPage />} />
