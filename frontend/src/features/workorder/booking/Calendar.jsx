@@ -7,10 +7,12 @@ import { todayKST, monthDate, kstInstant } from "../utils/dateTime";
 import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "../components/QueryState";
 import { CalendarTimeView } from "./CalendarTimeView";
-import { calendarRange, formatCalendarTitle } from "../utils/calendarUtils";
+import { calendarRange, formatCalendarTitle, moveCalendarDate } from "../utils/calendarUtils";
+import { AnimatedAccordion } from "../components/AnimatedAccordion";
+import { MobileCalendar } from "./MobileCalendar";
 import { CalendarDatePicker } from "./CalendarDatePicker";
 
-// 월간 목록은 실제 예약 조회 API로 필요한 모든 페이지를 조회한다. 공휴일 목록 API가 없으므로 별도 달력 공휴일 판정은 하지 않는다.
+// 예약 목록은 실제 예약 조회 API로 필요한 모든 페이지를 조회한다.
 export function Calendar({ ctx, onOpen }) {
   // 기준 날짜
   const [anchor, setAnchor] = useState(todayKST);
@@ -18,11 +20,13 @@ export function Calendar({ ctx, onOpen }) {
   // 월간 / 주간 / 일간
   const [view, setView] = useState("month");
 
+  const [legendExpanded, setLegendExpanded] = useState(false);
+
   // 월간 캘린더에 사용하는 월
   const month = anchor.slice(0, 7);
 
   // 현재 선택 모드의 조회 기간
-  const range = calendarRange(anchor, view);
+  const range = useMemo(() => calendarRange(anchor, view), [anchor, view]);
 
   // 캘린더 제목
   const rangeTitle = formatCalendarTitle(anchor, view);
@@ -135,16 +139,34 @@ export function Calendar({ ctx, onOpen }) {
   );
 
   return (
-    <Card className="grid gap-4 p-5 sm:p-6">
+    <Card className="grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6">
       {/* 캘린더 상단 */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* 날짜 제목 */}
-        <h2 className="min-w-0 flex-1 text-xl font-bold leading-7">
-          {rangeTitle}
-        </h2>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <button
+            type="button"
+            aria-label="이전 기간"
+            onClick={() => setAnchor((date) => moveCalendarDate(date, view, -1))}
+            className="h-10 w-10 shrink-0 rounded-lg border border-fixops-border bg-white text-lg lg:hidden"
+          >
+            ‹
+          </button>
+          <h2 className="min-w-0 flex-1 text-center text-base font-bold leading-6 lg:text-left lg:text-xl lg:leading-7">
+            {rangeTitle}
+          </h2>
+          <button
+            type="button"
+            aria-label="다음 기간"
+            onClick={() => setAnchor((date) => moveCalendarDate(date, view, 1))}
+            className="h-10 w-10 shrink-0 rounded-lg border border-fixops-border bg-white text-lg lg:hidden"
+          >
+            ›
+          </button>
+        </div>
 
         {/* 버튼 영역 */}
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:justify-end lg:gap-3">
           {/* 월 / 주 / 일 보기 선택 */}
           <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-fixops-border bg-fixops-background p-1">
             {[
@@ -169,9 +191,11 @@ export function Calendar({ ctx, onOpen }) {
           </div>
 
           {/* 날짜 선택 및 새로고침 */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
             {/* 미니 캘린더 */}
-            <CalendarDatePicker value={anchor} onChange={setAnchor} />
+            <div className="order-last lg:order-none">
+              <CalendarDatePicker value={anchor} onChange={setAnchor} />
+            </div>
 
             {/* 오늘 */}
             <Button
@@ -200,31 +224,20 @@ export function Calendar({ ctx, onOpen }) {
         </div>
       </div>
 
-      {/* 캘린더 색상 범례 */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-fixops-border p-3 text-xs text-fixops-muted">
-        {/* 확정 예약 */}
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded border border-blue-200 bg-blue-50" />
-          확정 예약
-        </div>
-
-        {/* 협의 중 */}
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded border border-amber-200 bg-amber-50" />
-          협의 중
-        </div>
-
-        {/* 예정 시간 초과 */}
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded border border-red-200 bg-red-100" />
-          예정 시간 초과
-        </div>
-
-        {/* 방문 지연 가능 */}
-        <div className="flex items-center gap-1.5">
-          <span className="h-3 w-3 rounded border border-orange-200 bg-orange-100" />
-          방문 지연 가능
-        </div>
+      {/* 모바일에서만 범례를 접을 수 있도록 한다. */}
+      <div className="lg:hidden">
+        <AnimatedAccordion
+          expanded={legendExpanded}
+          onToggle={() => setLegendExpanded((value) => !value)}
+          summary={<span className="text-sm font-semibold">예약 상태 안내</span>}
+        >
+          <div className="px-3 pb-3">
+            <CalendarLegend />
+          </div>
+        </AnimatedAccordion>
+      </div>
+      <div className="hidden rounded-lg border border-fixops-border p-3 lg:block">
+        <CalendarLegend />
       </div>
 
       {closedQuery.loading && (
@@ -240,160 +253,206 @@ export function Calendar({ ctx, onOpen }) {
             실제 예약 가능 여부는 서버에서 확인합니다.
           </Alert>
         )}
-      <div className="min-h-[600px]">
+      <div className="min-w-0 lg:min-h-[600px]">
         <QueryState query={q}>
-          {(rows) =>
-            view !== "month" ? (
-              <CalendarTimeView
-                days={range.dates}
-                rows={rows}
-                closedDays={closedDays}
-                onOpen={onOpen}
-              />
-            ) : (
-              <div className="overflow-x-auto">
-                <div className="grid min-w-[680px] grid-cols-7 gap-1">
-                  {["일", "월", "화", "수", "목", "금", "토"].map(
-                    (day, index) => (
-                      <div
-                        key={day}
-                        className={`py-2 text-center text-xs font-semibold ${
-                          index === 0
-                            ? "text-fixops-danger"
-                            : index === 6
-                              ? "text-fixops-primary"
-                              : "text-fixops-muted"
-                        }`}
-                      >
-                        {day}
-                      </div>
-                    ),
-                  )}
-                  {Array.from({ length: offset }, (_, i) => (
-                    <div key={`blank${i}`} />
-                  ))}
-                  {Array.from({ length: days }, (_, i) => {
-                    // 1. 날짜 계산
-                    const day = `${month}-${String(i + 1).padStart(2, "0")}`;
-
-                    // 오늘 날짜 여부
-                    const isToday = day === today;
-
-                    // 요일 확인 (0: 일요일, 6: 토요일)
-                    const dayOfWeek = new Date(`${day}T00:00:00Z`).getUTCDay();
-
-                    // 2. 주말 및 공휴일 확인
-                    const isSunday = dayOfWeek === 0;
-
-                    const isSaturday = dayOfWeek === 6;
-
-                    const isWeekend = isSunday || isSaturday;
-
-                    const closedDay = closedDays.get(day);
-
-                    const isHoliday = closedDay?.reason === "HOLIDAY";
-
-                    // 현재 예약 정책은 주말 방문 불가
-                    const isClosed = Boolean(closedDay) || isWeekend;
-
-                    // 3. 해당 날짜의 예약 일정 조회
-                    const list = rows.filter(
-                      (r) =>
-                        ACTIVE.includes(r.status) &&
-                        new Intl.DateTimeFormat("en-CA", {
-                          timeZone: "Asia/Seoul",
-                          year: "numeric",
-                          month: "2-digit",
-                          day: "2-digit",
-                        }).format(new Date(r.startAt)) === day,
-                    );
-
-                    // 4. 날짜 영역 표시
-                    return (
-                      <div
-                        key={day}
-                        aria-current={isToday ? "date" : undefined}
-                        className={`flex h-40 min-w-0 flex-col overflow-hidden rounded-lg border p-2 ${
-                          isToday
-                            ? "border-blue-500 ring-1 ring-inset ring-blue-500"
-                            : "border-fixops-border"
-                        } ${
-                          isHoliday
-                            ? "bg-red-50"
-                            : isClosed
-                              ? "bg-fixops-background"
-                              : "bg-white"
-                        }`}
-                      >
-                        {/* 날짜 및 공휴일 이름 */}
-                        <div className="flex shrink-0 flex-wrap items-center gap-1">
-                          <span
-                            className={`text-xs font-semibold ${
-                              isHoliday || isSunday
+          {(rows) => (
+            <>
+              <div className="lg:hidden">
+                <MobileCalendar
+                  anchor={anchor}
+                  view={view}
+                  days={range.dates}
+                  rows={rows}
+                  today={today}
+                  closedDays={closedDays}
+                  onSelect={setAnchor}
+                  onOpen={onOpen}
+                />
+              </div>
+              <div className="hidden min-w-0 lg:block">
+                {view !== "month" ? (
+                  <CalendarTimeView
+                    days={range.dates}
+                    rows={rows}
+                    closedDays={closedDays}
+                    onOpen={onOpen}
+                  />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <div className="grid min-w-[680px] grid-cols-7 gap-1">
+                      {["일", "월", "화", "수", "목", "금", "토"].map(
+                        (day, index) => (
+                          <div
+                            key={day}
+                            className={`py-2 text-center text-xs font-semibold ${
+                              index === 0
                                 ? "text-fixops-danger"
-                                : isSaturday
+                                : index === 6
                                   ? "text-fixops-primary"
-                                  : "text-fixops-text"
+                                  : "text-fixops-muted"
                             }`}
                           >
-                            {i + 1}
-                          </span>
+                            {day}
+                          </div>
+                        ),
+                      )}
+                      {Array.from({ length: offset }, (_, i) => (
+                        <div key={`blank${i}`} />
+                      ))}
+                      {Array.from({ length: days }, (_, i) => {
+                        // 1. 날짜 계산
+                        const day = `${month}-${String(i + 1).padStart(2, "0")}`;
 
-                          {/* 오늘 날짜 표시 */}
-                          {isToday && (
-                            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                              오늘
-                            </span>
-                          )}
+                        // 오늘 날짜 여부
+                        const isToday = day === today;
 
-                          {isHoliday && (
-                            <span
-                              className="text-[11px] font-medium text-fixops-danger"
-                              title={closedDay.name}
-                            >
-                              {closedDay.name}
-                            </span>
-                          )}
-                        </div>
+                        // 요일 확인 (0: 일요일, 6: 토요일)
+                        const dayOfWeek = new Date(`${day}T00:00:00Z`).getUTCDay();
 
-                        {/* 예약 불가 날짜 안내 */}
-                        {isClosed && (
-                          <p className="mt-1 shrink-0 text-[11px] text-fixops-muted">
-                            예약 불가
-                          </p>
-                        )}
+                        // 2. 주말 및 공휴일 확인
+                        const isSunday = dayOfWeek === 0;
 
-                        {/* 기존 예약 일정은 그대로 표시 */}
-                        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-                          {list.map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => onOpen(r.id)}
-                              className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
-                                r.overdue
-                                  ? "bg-red-100 text-red-700"
-                                  : r.delayRisk
-                                    ? "bg-orange-100 text-orange-800"
-                                    : r.status === "CONFIRMED"
-                                      ? "bg-blue-50 text-blue-700"
-                                      : "bg-amber-50 text-amber-800"
-                              }`}
-                              title={r.workOrderTitle || `#${r.workOrderId}`}
-                            >
-                              {r.workOrderTitle || `#${r.workOrderId}`}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        const isSaturday = dayOfWeek === 6;
+
+                        const isWeekend = isSunday || isSaturday;
+
+                        const closedDay = closedDays.get(day);
+
+                        const isHoliday = closedDay?.reason === "HOLIDAY";
+
+                        // 현재 예약 정책은 주말 방문 불가
+                        const isClosed = Boolean(closedDay) || isWeekend;
+
+                        // 3. 해당 날짜의 예약 일정 조회
+                        const list = rows.filter(
+                          (r) =>
+                            ACTIVE.includes(r.status) &&
+                            new Intl.DateTimeFormat("en-CA", {
+                              timeZone: "Asia/Seoul",
+                              year: "numeric",
+                              month: "2-digit",
+                              day: "2-digit",
+                            }).format(new Date(r.startAt)) === day,
+                        );
+
+                        // 4. 날짜 영역 표시
+                        return (
+                          <div
+                            key={day}
+                            aria-current={isToday ? "date" : undefined}
+                            className={`flex h-40 min-w-0 flex-col overflow-hidden rounded-lg border p-2 ${
+                              isToday
+                                ? "border-blue-500 ring-1 ring-inset ring-blue-500"
+                                : "border-fixops-border"
+                            } ${
+                              isHoliday
+                                ? "bg-red-50"
+                                : isClosed
+                                  ? "bg-fixops-background"
+                                  : "bg-white"
+                            }`}
+                          >
+                            {/* 날짜 및 공휴일 이름 */}
+                            <div className="flex shrink-0 flex-wrap items-center gap-1">
+                              <span
+                                className={`text-xs font-semibold ${
+                                  isHoliday || isSunday
+                                    ? "text-fixops-danger"
+                                    : isSaturday
+                                      ? "text-fixops-primary"
+                                      : "text-fixops-text"
+                                }`}
+                              >
+                                {i + 1}
+                              </span>
+
+                              {/* 오늘 날짜 표시 */}
+                              {isToday && (
+                                <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  오늘
+                                </span>
+                              )}
+
+                              {isHoliday && (
+                                <span
+                                  className="text-[11px] font-medium text-fixops-danger"
+                                  title={closedDay.name}
+                                >
+                                  {closedDay.name}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* 예약 불가 날짜 안내 */}
+                            {isClosed && (
+                              <p className="mt-1 shrink-0 text-[11px] text-fixops-muted">
+                                예약 불가
+                              </p>
+                            )}
+
+                            {/* 기존 예약 일정은 그대로 표시 */}
+                            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+                              {list.map((r) => (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  onClick={() => onOpen(r.id)}
+                                  className={`mt-1 block w-full truncate rounded px-1.5 py-1 text-left text-[11px] ${
+                                    r.overdue
+                                      ? "bg-red-100 text-red-700"
+                                      : r.delayRisk
+                                        ? "bg-orange-100 text-orange-800"
+                                        : r.status === "CONFIRMED"
+                                          ? "bg-blue-50 text-blue-700"
+                                          : "bg-amber-50 text-amber-800"
+                                  }`}
+                                  title={r.workOrderTitle || `#${r.workOrderId}`}
+                                >
+                                  {r.workOrderTitle || `#${r.workOrderId}`}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
-            )
-          }
+            </>
+          )}
         </QueryState>
       </div>
     </Card>
+  );
+}
+
+function CalendarLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fixops-muted">
+      {/* 확정 예약 */}
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded border border-blue-200 bg-blue-50" />
+        확정 예약
+      </div>
+
+      {/* 협의 중 */}
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded border border-amber-200 bg-amber-50" />
+        협의 중
+      </div>
+
+      {/* 예정 시간 초과 */}
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded border border-red-200 bg-red-100" />
+        예정 시간 초과
+      </div>
+
+      {/* 방문 지연 가능 */}
+      <div className="flex items-center gap-1.5">
+        <span className="h-3 w-3 rounded border border-orange-200 bg-orange-100" />
+        방문 지연 가능
+      </div>
+    </div>
   );
 }
