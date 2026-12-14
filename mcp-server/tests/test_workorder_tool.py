@@ -125,6 +125,8 @@ async def test_search_work_orders_success(
     monkeypatch,
 ):
 
+    monkeypatch.setenv("WORKORDER_RESOURCE_LABELS_ENABLED", "false")
+
     requests = []
 
     def handler(request):

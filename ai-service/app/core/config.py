@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
     booking_tools_enabled: bool = False
+    booking_confirmation_enabled: bool = False
+    workorder_grpc_confirmation_key: str = Field(default="", repr=False)
     mcp_service_key: str = Field(default="", repr=False)
 
     # Agent 실행 설정

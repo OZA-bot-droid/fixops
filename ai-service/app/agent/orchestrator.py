@@ -20,6 +20,7 @@ from app.agent.final_answer import (
 from app.core.config import get_settings
 from app.core.exceptions import LookupUnavailable
 from app.integrations.llm import get_llm
+from app.integrations.booking_confirmation import decode_confirmation_key
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.chat import ChatTurn
 from app.agent.request_scope import (
@@ -32,6 +33,30 @@ from app.agent.request_scope import (
 )
 
 logger = logging.getLogger(__name__)
+
+BOOKING_CONFIRMATION_MESSAGE = (
+    "예약 생성 또는 취소는 채팅 상단의 방문 예약 버튼에서 진행해 주세요. "
+    "대상과 시간을 다시 확인한 후 최종 확인 버튼을 눌러야 실제 예약이 변경됩니다. "
+    "현재 예약이 생성되거나 취소된 것은 아닙니다."
+)
+
+
+def booking_confirmation_available(settings, user: VerifiedUserContext, tools: list | None) -> bool:
+    """현재 사용자와 서버 설정에서 예약 확인 경로를 안내할 수 있는지 확인."""
+    if (
+        user.account_type != "PERSONAL"
+        or user.role not in ("ADMIN", "TECHNICIAN")
+        or not getattr(settings, "booking_confirmation_enabled", False)
+        or not getattr(settings, "booking_tools_enabled", False)
+        or not getattr(settings, "mcp_tools_enabled", False)
+        or not any(tool.name == "get_available_slots" for tool in (tools or []))
+    ):
+        return False
+    try:
+        decode_confirmation_key(settings.workorder_grpc_confirmation_key)
+    except (ValueError, AttributeError):
+        return False
+    return True
 
 LOOKUP_UNAVAILABLE_MESSAGE = (
     "요청하신 업무 정보를 모두 확인하지 못했어요. "
@@ -107,6 +132,10 @@ async def run_agent(
                 if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN") else (),
             )
 
+            confirmation_available = booking_confirmation_available(settings, user, tools)
+            if confirmation_available:
+                classification_args["booking_confirmation_enabled"] = True
+
             # ACL 의존성이 있는 이력은 현재 질문만으로 처리할 수 있는지 먼저 확인한다.
             # 독립적인 경로에서는 분류와 답변 생성 모두 이전 이력을 사용하지 않는다.
             # 문맥이 필요한 경우 기존 이력과 권한 의존성을 유지하여 재분류한다.
@@ -150,6 +179,9 @@ async def run_agent(
 
             if decision.route == "UNCLEAR":
                 return decision.clarification or UNCLEAR_MESSAGE
+
+            if decision.route == "BOOKING_CONFIRMATION":
+                return BOOKING_CONFIRMATION_MESSAGE if confirmation_available else READ_ONLY_MESSAGE
 
             if decision.route == "MUTATION_ONLY":
                 return READ_ONLY_MESSAGE
@@ -265,6 +297,19 @@ async def run_agent(
                     },
                 ),
             )
+
+            if confirmation_available and set(decision.required_evidence) & {
+                "WORKORDER_SEARCH", "WORKORDER_MY_SEARCH", "WORKORDER_DETAIL", "BOOKING_AVAILABILITY",
+            }:
+                messages[0]["content"] += (
+                    " 예약 준비 요청이면 먼저 확인된 작업지시와 방문 날짜를 사용하세요. "
+                    "본인 작업지시 목록 조회 결과가 한 건이고 날짜가 확인되면 get_available_slots가 제공되는 경우 해당 ID로 조회하세요. "
+                    "여러 건이면 임의로 선택하지 말고 실제 조회된 작업지시 목록을 표시하여 선택을 요청하세요. "
+                    "오전 등 희망 시간대는 KST 기준으로 실제 반환된 후보만 필터링하세요. "
+                    "날짜 또는 작업지시가 불명확하면 필요한 정보만 질문하세요. "
+                    "예약을 원하는 경우 채팅 상단 방문 예약 버튼에서 조회된 작업지시 ID와 날짜 및 시간을 확인하도록 안내하세요. "
+                    "실제 예약 생성이나 취소가 이루어졌다고 말하지 마세요."
+                )
 
             if decision.route == "DIRECT_ANSWER":
                 messages[0]["content"] += (
@@ -760,7 +805,7 @@ def build_system_message(
             "대상이나 날짜를 임의로 결정하지 말고 필요한 경우 확인을 요청하세요. "
             "반환된 slots만 방문 가능 후보로 안내하고 timeZone을 기준으로 시간대를 명시하세요. "
             "후보가 없으면 unavailableReason을 바탕으로 안내하며 시간을 계산해 만들어내지 마세요. "
-            "후보 확인 후 실제 예약은 업무 화면에서 진행하도록 안내하세요."
+            "후보 확인 후 실제 예약은 제공된 사용자 확인 화면 또는 업무 화면에서 진행하도록 안내하세요."
         )
     if available_tool_names & {"search_work_orders", "get_my_work_orders"}:
         instructions.append("작업지시 목록의 count는 반환된 건수이며 truncated가 true이면 일부 조회 결과임을 안내하세요.")
