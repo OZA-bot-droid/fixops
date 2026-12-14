@@ -1,3 +1,4 @@
+import urllib.error, logging
 import os, json, time, re, math, urllib.parse, urllib.request, concurrent.futures, threading
 from collections import defaultdict
 BASE=os.getenv('JAEGER_QUERY_URL','http://jaeger:16686').rstrip('/')
@@ -6,9 +7,41 @@ LOCK=threading.Lock(); CACHE={}; LIMIT=100
 NAME=re.compile(r'^(?:fixops-)?(?:gateway|member|asset|workorder|inventory|ai|mcp)(?:-service|-server)?$')
 HEX=re.compile(r'^[0-9a-fA-F]{16,32}$')
 def get(path,params=None):
- from monitor import request
- _,raw=request(BASE+path+('?' + urllib.parse.urlencode(params) if params else ''))
- return json.loads(raw)['data']
+ url=BASE+path+('?' + urllib.parse.urlencode(params) if params else '')
+ with urllib.request.urlopen(url,timeout=5) as response:
+  raw=response.read(32*1024*1024+1)
+ if len(raw)>32*1024*1024: raise ValueError('response too large')
+ if path=='/api/v3/traces':
+  # gRPC gateway streams newline-delimited JSON envelopes.
+  return convert_v3(raw)
+ obj=json.loads(raw)
+ return obj['services' if path=='/api/v3/services' else 'data']
+def convert_v3(raw):
+ grouped={}
+ for line in raw.splitlines():
+  if not line.strip():continue
+  obj=json.loads(line)
+  if 'error' in obj:raise ValueError('query stream error')
+  result=obj['result']
+  for rs in result.get('resourceSpans',[]):
+   service=next((a.get('value',{}).get('stringValue') for a in rs.get('resource',{}).get('attributes',[]) if a.get('key')=='service.name'),None)
+   service=safe_service(service)
+   for scope in rs.get('scopeSpans',[]):
+    for span in scope.get('spans',[]):
+     tid=span.get('traceId','');sid=span.get('spanId','');parent=span.get('parentSpanId','')
+     if not HEX.fullmatch(tid) or not HEX.fullmatch(sid):continue
+     start=int(span['startTimeUnixNano']);end=int(span['endTimeUnixNano'])
+     if end<start:continue
+     kind=span.get('kind',0);kind={1:'internal',2:'server',3:'client',4:'producer',5:'consumer'}.get(kind,str(kind).removeprefix('SPAN_KIND_').lower())
+     status=span.get('status',{}).get('code');error=status in (2,'STATUS_CODE_ERROR')
+     tags=[{'key':'span.kind','value':kind},{'key':'error','value':error}]
+     for attr in span.get('attributes',[]):
+      if attr.get('key') in ('http.response.status_code','http.status_code'):
+       tags.append({'key':attr['key'],'value':attr.get('value',{}).get('intValue',attr.get('value',{}).get('stringValue'))})
+     t=grouped.setdefault(tid,{'traceID':tid,'processes':{},'spans':{}})
+     t['processes'][service]={'serviceName':service}
+     t['spans'][sid]={'spanID':sid,'processID':service,'startTime':start//1000,'duration':(end-start)//1000,'tags':tags,'references':[{'refType':'CHILD_OF','traceID':tid,'spanID':parent}] if HEX.fullmatch(parent) else []}
+ return [dict(t,spans=list(t['spans'].values())) for t in grouped.values()]
 def safe_service(s): return s if isinstance(s,str) and NAME.fullmatch(s) else 'other'
 def normalize(trace):
  tid=trace.get('traceID','')
@@ -39,8 +72,17 @@ def aggregate(traces):
   v=sorted(s['ms'] for s in rows);return dict(count=len(v),avg=round(sum(v)/len(v),2),p95=v[math.ceil(.95*len(v))-1],errors=sum(s['error'] for s in rows))
  return [dict(service=k,**stats(v)) for k,v in sorted(groups.items())],[dict(source=k[0],target=k[1],**stats(v)) for k,v in sorted(edges.items())]
 def query(minutes):
- now=int(time.time()*1e6); services=[s for s in get('/api/services') if isinstance(s,str) and NAME.fullmatch(s)][:12]
- def fetch(service):return get('/api/traces',{'service':service,'start':now-minutes*60*1000000,'end':now,'limit':LIMIT})
+ from datetime import datetime, timezone
+ now=int(time.time()*1e6)
+ try: names=get('/api/v3/services');version='v3'
+ except urllib.error.HTTPError as e:
+  if e.code not in (404,405,501):raise
+  names=get('/api/services');version='legacy'
+ services=[s for s in names if isinstance(s,str) and NAME.fullmatch(s)][:12]
+ def iso(us):return datetime.fromtimestamp(us/1e6,timezone.utc).isoformat().replace('+00:00','Z')
+ def fetch(service):
+  if version=='v3':return get('/api/v3/traces',{'query.serviceName':service,'query.startTimeMin':iso(now-minutes*60*1000000),'query.startTimeMax':iso(now),'query.searchDepth':LIMIT})
+  return get('/api/traces',{'service':service,'start':now-minutes*60*1000000,'end':now,'limit':LIMIT})
  raw={}; failed=0; capped=False
  with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
   jobs=[pool.submit(fetch,s) for s in services]
@@ -49,14 +91,17 @@ def query(minutes):
     rows=job.result();capped|=len(rows)>=LIMIT
     for t in rows:
      if t.get('traceID') not in raw or len(t.get('spans',[]))>len(raw[t['traceID']].get('spans',[])):raw[t['traceID']]=t
-   except Exception:failed+=1
+   except Exception as exc:
+    logging.warning("Jaeger trace query failed: %s", type(exc).__name__);failed+=1
  traces=[t for r in raw.values() if (t:=normalize(r))];traces.sort(key=lambda t:t['start'],reverse=True)
  performance,edges=aggregate(traces)
- return dict(state='partial' if failed else 'ok',minutes=minutes,services=services,failed=failed,capped=capped,count=len(traces),errors=sum(t['error'] for t in traces),slow=sum(t['ms']>=1000 for t in traces),performance=performance,edges=edges,traces=traces[:50],generatedAt=int(time.time()))
+ return dict(state='unavailable' if failed and failed==len(services) else 'partial' if failed else 'ok',apiVersion=version,minutes=minutes,services=services,failed=failed,capped=capped,count=len(traces),errors=sum(t['error'] for t in traces),slow=sum(t['ms']>=1000 for t in traces),performance=performance,edges=edges,traces=traces[:50],generatedAt=int(time.time()))
 def snapshot(minutes):
  with LOCK:
   old=CACHE.get(minutes)
-  if old and time.monotonic()-old[0]<30:return old[1]
+  if old and time.monotonic()-old[0]<(5 if old[1]['state']!='ok' else 30):return old[1]
   try: result=query(minutes)
-  except Exception:result={'state':'unavailable','minutes':minutes,'services':[],'traces':[],'performance':[],'edges':[]}
+  except Exception as exc:
+   logging.warning('Jaeger service query failed: %s', type(exc).__name__)
+   result={'state':'unavailable','minutes':minutes,'services':[],'traces':[],'performance':[],'edges':[]}
   CACHE[minutes]=(time.monotonic(),result);return result
