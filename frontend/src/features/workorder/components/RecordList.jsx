@@ -26,6 +26,8 @@ const reportColumns = (ctx) => [
 
   ["장소", (r) => r.locationName || locationName(ctx, r.locationId)],
 
+  ["신고 설비", (r) => r.assetId == null ? "—" : (r.assetName || `#${r.assetId}`)],
+
   ["작업 상태", (r) => <State value={r.status} />],
 
   // 일반 사용자 및 관리자 신고 목록의 방문 예약 상태
@@ -77,6 +79,9 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
   const [page, setPage] = useState(0);
   const params = {
     ...listScope(ctx),
+    ...(report && role === "USER" && ctx.household && ctx.building
+      ? { includePublicFacilities: true }
+      : {}),
     ...filter,
 
     // 기술자 신고 목록은 접수 상태로 고정
