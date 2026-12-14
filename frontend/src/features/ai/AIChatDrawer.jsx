@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Icon from "../../components/ui/Icon.jsx";
 import AIChatContent from "./AIChatContent.jsx";
@@ -41,7 +41,14 @@ export default function AIChatDrawer({ fullPage }) {
   const resizeRef = useRef(null);
   const toggleRef = useRef(null);
   const closeRef = useRef(null);
+  const previousFullPage = useRef(fullPage);
+  const fullPageChanged = previousFullPage.current !== fullPage;
   const visible = fullPage || open;
+
+  // AI 전체 페이지와 패널 모드 사이를 이동할 때만 자동 닫힘 전환을 건너뛴다.
+  useLayoutEffect(() => {
+    previousFullPage.current = fullPage;
+  }, [fullPage]);
 
   // 모바일은 전체 화면을 사용하고, 데스크톱만 손잡이 공간을 확보한다.
   const panelWidth = mobile
@@ -161,7 +168,7 @@ export default function AIChatDrawer({ fullPage }) {
             bg-fixops-primary pl-2
             text-sm font-semibold text-white shadow-lg
             hover:bg-fixops-primary-hover
-            ${resizing ? "transition-none" : "transition-[right,width,background-color,max-width] duration-300 ease-out"}
+            ${fullPageChanged || resizing ? "transition-none" : "transition-[right,width,background-color,max-width] duration-300 ease-out"}
             motion-reduce:transition-none
             ${open ? "" : "hover:w-36"}
           `}
@@ -188,7 +195,7 @@ export default function AIChatDrawer({ fullPage }) {
               fixed inset-y-0 right-0 z-40
               flex flex-col border-l border-fixops-border bg-fixops-background
               motion-reduce:transition-none
-              ${resizing ? "transition-none" : "transition-transform duration-300 ease-out"}
+              ${fullPageChanged || resizing ? "transition-none" : "transition-transform duration-300 ease-out"}
               ${visible ? "shadow-2xl" : ""}
               ${visible ? "" : "pointer-events-none"}
             `
