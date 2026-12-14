@@ -130,7 +130,7 @@ const tones = {
   SUPERSEDED: "bg-slate-100 text-slate-600",
   MOVED_OUT: "bg-slate-100 text-slate-600",
 };
-export function StatusBadge({ status }) {
+export function StatusBadge({ status, label }) {
   const names = {
     PENDING_VERIFICATION: "연락처 인증 대기",
     PENDING_REVIEW: "심사 대기",
@@ -165,7 +165,7 @@ export function StatusBadge({ status }) {
     <span
       className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${Object.hasOwn(tones, status) ? tones[status] : "bg-slate-100 text-slate-700"}`}
     >
-      {Object.hasOwn(names, status) ? names[status] : (typeof status === "string" && status ? status : "—")}
+      {label ?? (Object.hasOwn(names, status) ? names[status] : (typeof status === "string" && status ? status : "—"))}
     </span>
   );
 }

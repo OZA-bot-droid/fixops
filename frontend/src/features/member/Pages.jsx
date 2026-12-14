@@ -1,3 +1,5 @@
+import DataTable from "../../components/ui/DataTable";
+import ListPager from "../../components/ui/ListPager";
 import { useProfileTabs, ProfileTabPanel, ProfileNotificationNotice } from "./ProfileTabs";
 import SessionManagementPanel from "./SessionManagementPanel";
 import EmailFindForm from "./EmailFindForm";
@@ -510,13 +512,23 @@ export function PlatformOrganizations() {
     [selected, setSelected] = useState(null),
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState("");
-  const reload = () =>
-    api
-      .pendingOrgs()
-      .then((v) => setItems(Array.isArray(v) ? v : []))
-      .catch((e) => setError(explain(e)));
+  const SIZE = 10;
+  const [page,setPage] = useState(0), [loading,setLoading] = useState(true), [loadError,setLoadError] = useState("");
+  const requestVersion = useRef(0);
+  const reload = async () => {
+    const version=++requestVersion.current;
+    setLoading(true); setLoadError("");
+    try {
+      const v=await api.pendingOrgs();
+      if(version!==requestVersion.current)return;
+      if(!Array.isArray(v))throw new Error("INVALID_RESPONSE");
+      setItems(v); setPage(old=>Math.min(old,Math.max(0,Math.ceil(v.length/SIZE)-1)));
+    } catch(e){if(version===requestVersion.current){setItems([]);setLoadError(explain(e));}}
+    finally{if(version===requestVersion.current)setLoading(false);}
+  };
   useEffect(() => {
     reload();
+    return ()=>{requestVersion.current++;};
   }, []);
   async function confirm() {
     if (!selected) return;
@@ -557,66 +569,19 @@ export function PlatformOrganizations() {
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-fixops-border p-6">
           <h2 className="font-semibold">승인 대기 조직</h2>
-          <Button variant="secondary" onClick={reload}>
+          <Button variant="secondary" disabled={loading||busy} onClick={reload}>
             새로고침
           </Button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-fixops-background">
-              <tr>
-                <th className={titleCell}>조직명</th>
-                <th className={titleCell}>산업 유형</th>
-                <th className={titleCell}>신청자 ID</th>
-                <th className={titleCell}>상태</th>
-                <th className={titleCell}>검토</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((x) => (
-                <tr key={x.id} className="border-t border-fixops-border">
-                  <td className={bodyCell}>{x.name}</td>
-                  <td className={bodyCell}>{x.kind}</td>
-                  <td className={bodyCell}>{x.applicantId}</td>
-                  <td className={bodyCell}>
-                    <StatusBadge status={x.status || "PENDING"} />
-                  </td>
-                  <td className={bodyCell}>
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={() =>
-                          setSelected({
-                            id: x.id,
-                            name: x.name,
-                            kind: x.kind,
-                            approve: true,
-                          })
-                        }
-                      >
-                        승인
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        onClick={() =>
-                          setSelected({
-                            id: x.id,
-                            name: x.name,
-                            approve: false,
-                          })
-                        }
-                      >
-                        반려
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {items.length === 0 && (
-            <EmptyState title="대기 중인 조직 신청이 없습니다." />
-          )}
-        </div>
+        {loading&&<p role="status" className="p-5 text-sm text-fixops-muted">조회 중…</p>}
+        {loadError&&<div className="p-5"><Alert tone="error">{loadError}</Alert></div>}
+        {!loading&&!loadError&&<DataTable label="승인 대기 조직" emptyTitle="대기 중인 조직 신청이 없습니다." rows={items.slice(page*SIZE,(page+1)*SIZE)} columns={[
+          ["조직명",x=><span className="font-semibold">{x.name}</span>],
+          ["산업 유형",x=>x.kind==="BUILDING"?"공동주택":x.kind==="FACTORY"?"공장":x.kind],
+          ["신청자 ID",x=>x.applicantId], ["상태",x=><StatusBadge status={x.status||"PENDING"}/>],
+          ["검토",x=><div className="flex flex-wrap gap-2"><Button disabled={busy||!!selected} onClick={()=>{setReason("");setSelected({id:x.id,name:x.name,kind:x.kind,approve:true});}}>승인</Button><Button variant="secondary" disabled={busy||!!selected} onClick={()=>{setReason("");setSelected({id:x.id,name:x.name,kind:x.kind,approve:false});}}>반려</Button></div>]
+        ]}/>}
+        <div className="px-6 pb-5"><ListPager mode="offset" page={page} size={SIZE} total={items.length} loading={loading} error={loadError} busy={busy||!!selected} onPage={setPage} label="조직 승인 목록 페이지"/></div>
       </Card>
       <Modal
         open={!!selected}

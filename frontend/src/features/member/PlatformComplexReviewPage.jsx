@@ -1,3 +1,4 @@
+import DataTable from "../../components/ui/DataTable";
 import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
@@ -97,7 +98,7 @@ function ReviewForm({ item, onDone, onClose }) {
       }}
     >
       <form
-        className="grid max-h-[65vh] gap-4 overflow-y-auto"
+        className="grid gap-4"
         onSubmit={submit}
       >
         <div className="text-sm">
@@ -128,7 +129,7 @@ function ReviewForm({ item, onDone, onClose }) {
         {!loading && !loadError && !candidates.length && (
           <p className="text-sm">동일 주소 후보가 없습니다.</p>
         )}
-        {candidates.map((c) => (
+        {candidates.length>0&&<div tabIndex={0} role="region" aria-label="동일 주소 후보 목록" className="grid max-h-[min(320px,35dvh)] gap-2 overflow-y-auto overscroll-contain pr-2 [scrollbar-width:thin]">{candidates.map((c) => (
           <div
             key={c.id}
             className="rounded-lg border border-fixops-border p-3 text-sm"
@@ -141,7 +142,7 @@ function ReviewForm({ item, onDone, onClose }) {
               {c.kapt_code || "수동 등록"} · {c.verification_status}
             </p>
           </div>
-        ))}
+        ))}</div>}
         <Field
           label="심사 결과"
           as="select"
@@ -238,31 +239,13 @@ export default function PlatformComplexReviewPage() {
         </div>
         {result.loading && <p role="status">조회 중…</p>}
         {result.error && <Alert tone="error">{result.error}</Alert>}
-        {!result.loading && !result.error && !result.items.length && (
-          <p>심사 대기 단지가 없습니다.</p>
-        )}
-        {result.items.map((item) => (
-          <div
-            key={item.management_id}
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-4"
-          >
-            <div>
-              <p className="font-semibold">{item.display_name}</p>
-              <p className="text-sm">{item.road_address}</p>
-              <p className="text-xs text-fixops-muted">
-                조직 #{item.organization_id} · {item.kapt_code || "수동 등록"}
-              </p>
-            </div>
-            <Button
-              onClick={() => {
-                setSelected(item);
-              }}
-            >
-              심사
-            </Button>
-          </div>
-        ))}
-        <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} onPage={setPage}/>
+        {!result.loading&&!result.error&&<DataTable label="심사 대기 단지" emptyTitle="심사 대기 단지가 없습니다." rows={result.items} getRowKey={item=>item.management_id} columns={[
+          ["단지명",item=><span className="font-semibold">{item.display_name}</span>],
+          ["도로명 주소",item=><span className="whitespace-normal">{item.road_address}</span>],
+          ["조직 ID",item=>item.organization_id], ["K-apt",item=>item.kapt_code||"수동 등록"],
+          ["심사",item=><Button disabled={!!selected} onClick={()=>setSelected(item)}>심사</Button>]
+        ]}/>}
+        <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} busy={!!selected} onPage={setPage}/>
       </Card>
       {selected && (
         <ReviewForm

@@ -1,9 +1,11 @@
+import DataTable from "../../components/ui/DataTable";
+import ListPager from "../../components/ui/ListPager";
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import * as api from "./memberApi";
 import { explainError } from "../../api/errors";
-import { Alert, Button, Card, Field } from "../../components/ui";
+import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 
 export function MyOnboardingInvitations() {
   const { clearAuth } = useAuth();
@@ -84,13 +86,21 @@ export function PlatformOnboardingInvitations() {
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const reload = () =>
-    api
-      .listOnboardingInvitations(page)
-      .then(setItems)
-      .catch((e) => setError(explainError(e)));
+  const [loading,setLoading]=useState(true), [loadError,setLoadError]=useState("");
+  const requestVersion=useRef(0);
+  const reload=async()=>{
+    const version=++requestVersion.current;
+    setLoading(true);setLoadError("");
+    try{const rows=await api.listOnboardingInvitations(page);
+      if(version!==requestVersion.current)return;
+      if(!Array.isArray(rows)||rows.length>20)throw new Error("INVALID_RESPONSE");
+      setItems(rows);
+    }catch(e){if(version===requestVersion.current){setItems([]);setLoadError(explainError(e));}}
+    finally{if(version===requestVersion.current)setLoading(false);}
+  };
   useEffect(() => {
     reload();
+    return ()=>{requestVersion.current++;};
   }, [page]);
   async function run(action) {
     if (lock.current) return;
@@ -165,41 +175,17 @@ export function PlatformOnboardingInvitations() {
       </form>
       {error && <Alert tone="error">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
-      {items.map((x) => (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-fixops-border pt-3"
-          key={x.id}
-        >
-          <span className="break-all">
-            {x.organization_name} · {x.invitee_email} · {x.status}
-          </span>
-          {x.status === "PENDING" && (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => run(() => api.revokeOnboardingInvitation(x.id))}
-            >
-              초대 회수
-            </Button>
-          )}
-        </div>
-      ))}
-      <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          disabled={busy || page === 0}
-          onClick={() => setPage((p) => p - 1)}
-        >
-          이전
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || items.length < 20}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          다음
-        </Button>
-      </div>
+      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">발급된 초대</h3><Button variant="secondary" disabled={busy||loading} onClick={reload}>새로고침</Button></div>
+      {loading&&<p role="status" className="text-sm text-fixops-muted">조회 중…</p>}
+      {loadError&&<Alert tone="error">{loadError}</Alert>}
+      {!loading&&!loadError&&!items.length&&<p className="text-sm text-fixops-muted">이 페이지에 초대가 없습니다.</p>}
+      {!loading&&!loadError&&items.length>0&&<DataTable label="조직 개설 초대 목록" rows={items} columns={[
+        ["조직명",x=><span className="font-semibold">{x.organization_name}</span>],
+        ["초대 대상",x=><span className="break-all whitespace-normal">{x.invitee_email}</span>],
+        ["상태",x=><StatusBadge status={x.status} label={x.status==="PENDING"?"수락 대기":x.status==="REVOKED"?"초대 회수":undefined}/>],
+        ["관리",x=>x.status==="PENDING"?<Button variant="secondary" disabled={busy||loading} onClick={()=>run(()=>api.revokeOnboardingInvitation(x.id))}>초대 회수</Button>:"—"]
+      ]}/>}
+      <ListPager mode="array" page={page} size={20} count={items.length} loading={loading} error={loadError} busy={busy} onPage={setPage} label="조직 개설 초대 목록 페이지"/>
     </Card>
   );
 }
