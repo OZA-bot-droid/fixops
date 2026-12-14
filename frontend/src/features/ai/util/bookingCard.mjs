@@ -55,3 +55,52 @@ export function matchesBookingProposal(candidate, proposal, now = Date.now()) {
     && Date.parse(proposal.endAt) === Date.parse(candidate.endAt)
     && Date.parse(proposal.expiresAt) > now);
 }
+
+// Cancellation uses only the user's explicit schedule ID, never a WorkOrder ID
+// or an identifier inferred from the assistant's free-form text.
+export function cancellationCandidate(question) {
+  if (typeof question !== "string") return null;
+  const parts = question.trim().split(/\s*(?:취소\s*)?사유\s*:\s*/u);
+  if (parts.length > 2) return null;
+  const command = parts[0].trim();
+  const match = /^(?:(?:방문\s*)?예약\s*(?:번호\s*)?#?([1-9]\d{0,18})\s*번?\s*(?:을|를)?|#?([1-9]\d{0,18})\s*번\s*(?:방문\s*)?예약\s*(?:을|를)?)\s*취소\s*(?:해\s*(?:줘|주(?:세요|십시오))|하겠습니다|해주세요|요청|할래요?)?\s*[.!]?$/u.exec(command);
+  const scheduleId = match?.[1] ?? match?.[2];
+  if (!scheduleId || BigInt(scheduleId) > 9223372036854775807n) return null;
+  const reason = cancellationReason(parts[1] ?? "");
+  if (parts.length === 2 && !reason && parts[1].trim()) return null;
+  return { operation: "cancel_schedule", scheduleId, reason };
+}
+
+export function cancellationReason(value) {
+  if (typeof value !== "string" || value.length > 1000) return "";
+  return value.trim();
+}
+
+export function cancellationPrepareBody(candidate, complexId) {
+  return {
+    complex_id: complexId,
+    operation: "cancel_schedule",
+    schedule_id: candidate.scheduleId,
+    reason: candidate.reason,
+  };
+}
+
+export function matchesCancellationProposal(candidate, proposal, now = Date.now()) {
+  return Boolean(candidate?.reason && proposal && typeof proposal.proposalId === "string" && proposal.proposalId
+    && proposal.operation === "cancel_schedule"
+    && proposal.scheduleId === candidate.scheduleId
+    && typeof proposal.workOrderId === "string" && /^[1-9]\d{0,18}$/.test(proposal.workOrderId)
+    && BigInt(proposal.workOrderId) <= 9223372036854775807n
+    && proposal.reason === candidate.reason
+    && proposal.canCancel === true
+    && ["PENDING", "COUNTER_PROPOSED", "CONFIRMED"].includes(proposal.status)
+    && Number.isFinite(Date.parse(proposal.startAt))
+    && Date.parse(proposal.endAt) > Date.parse(proposal.startAt)
+    && Date.parse(proposal.expiresAt) > now);
+}
+
+export function matchesCancellationReceipt(proposal, receipt) {
+  return Boolean(receipt && receipt.scheduleId === proposal.scheduleId
+    && receipt.workOrderId === proposal.workOrderId
+    && receipt.status === "CANCELLED" && receipt.canCancel === false);
+}

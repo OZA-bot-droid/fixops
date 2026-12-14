@@ -45,6 +45,7 @@ export default function AIChatContent({ compact = false, visible = true }) {
     handleSuggestedQuestion: applySuggestedQuestion,
     sendMessage,
     confirmBookingCard,
+    prepareCancellationCard,
     dismissBookingCard,
     hasFailedMessage,
     discardFailedMessage,
@@ -755,6 +756,7 @@ export default function AIChatContent({ compact = false, visible = true }) {
                         <BookingConfirmationCard
                           card={item.bookingCard}
                           onConfirm={() => confirmBookingCard(item.id)}
+                          onPrepareCancellation={(reason) => prepareCancellationCard(item.id, reason)}
                           onDismiss={() => dismissBookingCard(item.id)}
                         />
                       )}

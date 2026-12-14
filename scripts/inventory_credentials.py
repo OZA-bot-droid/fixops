@@ -16,7 +16,7 @@ OPTIONAL_RECIPIENTS = {
     "WORKORDER_GRPC_SERVICE_KEY": frozenset(("workorder", "mcp")),
 
     # 방문 예약 사용자 최종 확인 증표 검증 키
-    "WORKORDER_GRPC_CONFIRMATION_KEY": frozenset(("workorder",)),
+    "WORKORDER_GRPC_CONFIRMATION_KEY": frozenset(("workorder", "ai")),
 }
 SCOPED_RECIPIENTS = {**RECIPIENTS, **OPTIONAL_RECIPIENTS}
 MANAGED = {
@@ -35,7 +35,7 @@ def validate(values, required=RECIPIENTS):
     if str(values.get("MCP_TOOLS_ENABLED", "false")).lower() == "true":
         required.add("MCP_SERVICE_KEY")
     if str(values.get("BOOKING_TOOLS_ENABLED", "false")).lower() == "true":
-        required.update(("MCP_SERVICE_KEY", "AI_WORKORDER_READ_KEY", "WORKORDER_GRPC_SERVICE_KEY"))
+        required.update(("MCP_SERVICE_KEY", "AI_WORKORDER_READ_KEY", "WORKORDER_GRPC_SERVICE_KEY", "WORKORDER_GRPC_CONFIRMATION_KEY"))
         if not all(str(values.get(k, "false")).lower() == "true" for k in ("MCP_TOOLS_ENABLED", "WORKORDER_GRPC_ENABLED")):
             errors.append("BOOKING_TOOLS_ENABLED requires MCP_TOOLS_ENABLED and WORKORDER_GRPC_ENABLED")
     seen = {}
