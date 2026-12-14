@@ -9,7 +9,7 @@ class NotificationV4BookingProofTest {
         return new NotificationEventV4Decoder.Event(id,NotificationEventV4Decoder.Type.BOOKING_CONFIRMED,
             Instant.EPOCH,2L,3L,4L,7L,operation,actor,new NotificationEventV4Decoder.Booking(8L,5L,occupancy,home));
     }
-    @Test void exactImmutableProofAndHouseholdExclusion(){
+    @Test void exactImmutableProofAndHouseholdScope(){
         var proof=NotificationSourceVerificationClient.proofRequest(event(null,null,null,null));
         assertEquals(id.toString(),proof.get("eventId"));
         assertEquals(Instant.EPOCH.toString(),proof.get("occurredAt"));
@@ -17,7 +17,11 @@ class NotificationV4BookingProofTest {
         assertEquals(5L,proof.get("requesterMemberId"));
         assertNull(NotificationSourceVerificationClient.proofRequest(event(5L,null,null,null)));
         assertNull(NotificationSourceVerificationClient.proofRequest(event(null,UUID.randomUUID(),null,null)));
-        assertNull(NotificationSourceVerificationClient.proofRequest(event(null,null,1L,4L)));
+        var household=NotificationSourceVerificationClient.proofRequest(event(null,null,1L,4L));
+        assertEquals(1L,household.get("requesterOccupancyVersion"));
+        assertEquals(4L,household.get("requesterHomeLocationId"));
+        assertNull(NotificationSourceVerificationClient.proofRequest(event(null,null,1L,9L)));
+        assertNull(NotificationSourceVerificationClient.proofRequest(event(null,null,1L,null)));
     }
     @Test void admissionFailsClosed(){
         String key="x".repeat(64),authz="y".repeat(64);

@@ -17,8 +17,9 @@ class InternalNotificationBookingEventControllerTest {
         verifyNoInteractions(db);
     }
     @Test void rejectsUnprovedHouseholdSnapshot(){
-        assertEquals(400,assertThrows(ResponseStatusException.class,()->api.check("Bearer "+key,input(1L,4L))).getStatusCode().value());
+        assertEquals(400,assertThrows(ResponseStatusException.class,()->api.check("Bearer "+key,input(1L,9L))).getStatusCode().value());
         verifyNoInteractions(db);
+        assertEquals(404,assertThrows(ResponseStatusException.class,()->api.check("Bearer "+key,input(1L,4L))).getStatusCode().value());
     }
     @Test void missingProofFailsClosed(){
         assertEquals(404,assertThrows(ResponseStatusException.class,()->api.check("Bearer "+key,input(null,null))).getStatusCode().value());

@@ -31,32 +31,41 @@ public class BookingNotificationPublisher {
         this.db=db;this.rabbit=rabbit;
     }
 
+    @Value("${FIXOPS_V4_HOUSEHOLD_BOOKING_PUBLISH_ENABLED:false}")
+    private boolean householdEnabled;
+
     @Scheduled(fixedDelayString="${FIXOPS_BOOKING_OUTBOX_DELAY_MS:5000}",scheduler="bookingNotificationScheduler")
     public void publishPending() {
+        publishTable(false);
+        if(householdEnabled)publishTable(true);
+    }
+    private void publishTable(boolean household) {
+        String table=household?"household_booking_notification_outbox":"booking_notification_outbox";
+        String scope=household?"requester_occupancy_version,requester_home_location_id":"NULL::bigint AS requester_occupancy_version,NULL::bigint AS requester_home_location_id";
         var events=db.query("""
-            SELECT event_id,schedule_id,work_order_id,organization_id,complex_id,location_id,requester_member_id,occurred_at
-            FROM booking_notification_outbox WHERE published_at IS NULL AND next_attempt_at<=now()
+            SELECT event_id,schedule_id,work_order_id,organization_id,complex_id,location_id,requester_member_id,occurred_at,%s
+            FROM %s WHERE published_at IS NULL AND next_attempt_at<=now()
             ORDER BY next_attempt_at,occurred_at,event_id LIMIT 10
-            """,(rs,i)->new BookingNotificationPayload.Event(rs.getObject("event_id",UUID.class),rs.getLong("schedule_id"),
+            """.formatted(scope,table),(rs,i)->new BookingNotificationPayload.Event(rs.getObject("event_id",UUID.class),rs.getLong("schedule_id"),
                 rs.getLong("work_order_id"),rs.getLong("organization_id"),rs.getObject("complex_id",Long.class),rs.getLong("location_id"),rs.getLong("requester_member_id"),
-                rs.getTimestamp("occurred_at").toInstant()));
+                rs.getTimestamp("occurred_at").toInstant(),rs.getObject("requester_occupancy_version",Long.class),rs.getObject("requester_home_location_id",Long.class)));
         for(var event:events) {
             UUID claim=UUID.randomUUID();
             if(db.update("""
-                UPDATE booking_notification_outbox SET publish_claim=?,next_attempt_at=now()+interval '60 seconds',
+                UPDATE %s SET publish_claim=?,next_attempt_at=now()+interval '60 seconds',
                     attempt_count=attempt_count+1 WHERE event_id=? AND published_at IS NULL AND next_attempt_at<=now()
-                """,claim,event.id())!=1)continue;
+                """.formatted(table),claim,event.id())!=1)continue;
             try {
                 String failure=send(event,claim);
                 if(failure==null)db.update("""
-                    UPDATE booking_notification_outbox SET published_at=now(),publish_claim=NULL,publish_error=NULL
+                    UPDATE %s SET published_at=now(),publish_claim=NULL,publish_error=NULL
                     WHERE event_id=? AND publish_claim=? AND published_at IS NULL
-                    """,event.id(),claim);
-                else fail(event,claim,failure);
+                    """.formatted(table),event.id(),claim);
+                else fail(table,event,claim,failure);
             } catch(InterruptedException ex) {
-                Thread.currentThread().interrupt();fail(event,claim,"INTERRUPTED");return;
+                Thread.currentThread().interrupt();fail(table,event,claim,"INTERRUPTED");return;
             } catch(Exception ex) {
-                fail(event,claim,"PUBLISH_FAILED");
+                fail(table,event,claim,"PUBLISH_FAILED");
                 LoggerFactory.getLogger(getClass()).warn("Booking notification deferred: event={}, type={}",event.id(),ex.getClass().getSimpleName());
             }
         }
@@ -73,10 +82,10 @@ public class BookingNotificationPublisher {
             .setContentType(MessageProperties.CONTENT_TYPE_JSON).setContentEncoding("UTF-8")
             .setMessageId(e.id().toString()).setDeliveryMode(MessageDeliveryMode.PERSISTENT).build();
     }
-    private void fail(BookingNotificationPayload.Event e,UUID claim,String error) {
+    private void fail(String table,BookingNotificationPayload.Event e,UUID claim,String error) {
         db.update("""
-            UPDATE booking_notification_outbox SET publish_error=?,publish_claim=NULL
+            UPDATE %s SET publish_error=?,publish_claim=NULL
             WHERE event_id=? AND publish_claim=? AND published_at IS NULL
-            """,error,e.id(),claim);
+            """.formatted(table),error,e.id(),claim);
     }
 }

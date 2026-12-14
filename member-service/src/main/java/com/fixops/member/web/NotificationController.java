@@ -21,6 +21,9 @@ public class NotificationController {
     public NotificationController(NotificationService service, RequestRateLimiter limiter) { this.service=service; this.limiter=limiter; }
     @org.springframework.beans.factory.annotation.Autowired
     private HouseholdAuthorizationService households;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.notification.NotificationV4ExtraInbox extra;
+    private boolean householdV4(){return extra!=null&&extra.householdEnabled();}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private boolean household(JwtAuthenticationToken token){
         Object type=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
@@ -53,7 +56,7 @@ public class NotificationController {
         long member=actor(token,organizationId,complexId);
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
-            var page=service.listHousehold(scope,before,size,unreadOnly);
+            var page=householdV4()?extra.householdList(token,scope,UUID.fromString(token.getToken().getClaimAsString("sid")),before,size,unreadOnly):service.listHousehold(scope,before,size,unreadOnly);
             if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
             return ok(page);
         }
@@ -64,7 +67,7 @@ public class NotificationController {
         long member=actor(token,organizationId,complexId);
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
-            long count=service.unreadHousehold(scope);
+            long count=householdV4()?extra.householdCount(token,scope,UUID.fromString(token.getToken().getClaimAsString("sid"))):service.unreadHousehold(scope);
             if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
             return ok(Map.of("count",count));
         }
@@ -76,7 +79,7 @@ public class NotificationController {
         limiter.check("notification-read-all",Long.toString(member),6,60);
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
-            return ok(Map.of("updated",service.markAllReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")))));
+            return ok(Map.of("updated",householdV4()?extra.householdReadAll(token,scope,UUID.fromString(token.getToken().getClaimAsString("sid"))):service.markAllReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")))));
         }
         return ok(Map.of("updated",v4Enabled()?v4.readAll(token,member,organizationId,complexId):service.markAllRead(member,organizationId,complexId)));
     }
@@ -86,7 +89,8 @@ public class NotificationController {
         long member=actor(token,organizationId,complexId);
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
-            service.markReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
+            if(householdV4())extra.householdRead(token,scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
+            else service.markReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
         }else if(v4Enabled())v4.read(token,member,organizationId,complexId,id);
         else service.markRead(member,organizationId,complexId,id);
         return ok(Map.of("id",Long.toString(id),"read",true));
