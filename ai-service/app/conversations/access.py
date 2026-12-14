@@ -1,6 +1,7 @@
 """대화 이력에 포함된 RAG 문서 및 MCP 업무 데이터의 현재 접근권한 검증"""
 
 import asyncio
+import logging
 from dataclasses import dataclass
 
 import psycopg
@@ -23,6 +24,8 @@ from app.integrations.workorder_authorization import (
     authorize_workorder_items,
 )
 from app.schemas.mcp_source import McpSource
+
+logger = logging.getLogger(__name__)
 
 # 실제 문서 ID와 구분되는 내부 접근 권한 식별자
 _DOCUMENT_LISTING_ADMIN = -1
@@ -839,6 +842,19 @@ def mask_inaccessible_messages(
         item = dict(message)
 
         if not message_is_accessible(item, allowed_ids, workorder_access=workorder_access):
+            # 내용과 인증 정보 없이 메시지별 마스킹 원인만 확인한다.
+            sources = item.get("sources", [])
+            missing = referenced_document_ids([item]) - allowed_ids
+            logger.info(
+                "[AI ACL] masked message=%s sequence=%s sources=%d "
+                "missing_documents=%d missing_capabilities=%d workorder_allowed=%s",
+                item.get("id"),
+                item.get("sequence_number"),
+                len(sources) if isinstance(sources, list) else -1,
+                sum(i > 0 for i in missing),
+                sum(i < 0 for i in missing),
+                workorder_sources_accessible(sources, workorder_access),
+            )
             item["content"] = REVOKED_MESSAGE
             item["sources"] = []
 

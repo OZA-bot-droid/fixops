@@ -84,3 +84,51 @@ def test_classifier_prompt_prioritizes_scope_boundary():
 
     assert "SCOPE_CHANGE를 우선" in SCOPE_SYSTEM_MESSAGE
     assert "조직·단지는 조회 조건으로 추가 질문하지 마세요" in SCOPE_SYSTEM_MESSAGE
+
+
+def test_asset_classifier_prefers_visible_identifiers():
+    from app.agent.request_scope import SCOPE_SYSTEM_MESSAGE
+
+    assert "숫자로 된 설비 코드도 내부 ID와 구분" in SCOPE_SYSTEM_MESSAGE
+    assert "화면에서 확인 가능한 설비명 또는 설비 코드를 질문" in SCOPE_SYSTEM_MESSAGE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role,tools,expected", [
+    ("TECHNICIAN", ("get_my_work_orders",), "본인 배정 목록(WORKORDER_MY_SEARCH)"),
+    ("ADMIN", ("search_work_orders",), "관리 범위의 작업지시 목록은 WORKORDER_SEARCH"),
+])
+async def test_classifier_receives_authenticated_role_and_tools(role, tools, expected):
+    structured = Mock()
+    structured.ainvoke = AsyncMock(return_value={
+        "parsed": RequestDecision(route="UNCLEAR", required_evidence=[]),
+        "parsing_error": None,
+    })
+    model = Mock()
+    model.with_structured_output.return_value = structured
+    await classify_request_scope(
+        model=model, message="작업지시 목록", model_name="gpt-4o",
+        input_budget=24000, role=role, available_tool_names=tools,
+    )
+    system, _ = structured.ainvoke.call_args.args[0]
+    assert f"현재 인증된 역할: {role}" in system.content
+    assert expected in system.content
+    assert tools[0] in system.content
+
+@pytest.mark.asyncio
+async def test_standalone_classifier_instructs_contextual_fallback():
+    structured = Mock()
+    structured.ainvoke = AsyncMock(return_value={
+        "parsed": RequestDecision(route="UNCLEAR", required_evidence=[]),
+        "parsing_error": None,
+    })
+    model = Mock()
+    model.with_structured_output.return_value = structured
+    await classify_request_scope(
+        model=model, message="2026-12-15", model_name="gpt-4o",
+        input_budget=24000, standalone_only=True,
+    )
+    system, user = structured.ainvoke.call_args.args[0]
+    assert "이전 대화가 필요하거나" in system.content
+    assert "불확실하면 UNCLEAR로 분류하세요" in system.content
+    assert json.loads(user.content)["history"] == []

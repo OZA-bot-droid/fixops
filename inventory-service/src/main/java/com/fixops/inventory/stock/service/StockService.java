@@ -224,7 +224,7 @@ public class StockService {
             return replay;
         }
 
-        // 3) 작업 확인
+        // 3) 작업 확인(네트워크)
         checkWorkOrder(member, r.workOrderId(), authorization);
 
         // 4) 차감
