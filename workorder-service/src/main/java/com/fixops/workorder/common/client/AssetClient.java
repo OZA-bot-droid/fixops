@@ -173,6 +173,35 @@ public class AssetClient {
         return location;
     }
 
+    // 공용설비 신고 후보 응답 (Asset의 기존 ReportAssetOptionResponse 계약).
+    public record ReportAssetOption(Long id, String name, String categoryName, Long locationId, String locationName) {}
+    public ReportAssetOption requireReportAsset(String bearer, Long organizationId, Long complexId,
+                                               Long homeLocationId, Long locationId, Long assetId) {
+        if (organizationId == null || organizationId <= 0 || complexId == null || complexId <= 0
+                || homeLocationId == null || homeLocationId <= 0 || locationId == null || locationId <= 0
+                || assetId == null || assetId <= 0 || Objects.equals(homeLocationId, locationId))
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+
+        ReportAssetOption[] options = fetch("/api/assets/report-options", bearer, organizationId, complexId,
+                ReportAssetOption[].class);
+        var matches = Arrays.stream(options).filter(Objects::nonNull)
+                .filter(option -> Objects.equals(option.id(), assetId)).toList();
+        if (matches.size() != 1 || !Objects.equals(matches.getFirst().locationId(), locationId))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        var option = matches.getFirst();
+        if (!validReportLabel(option.name()) || !validReportLabel(option.locationName())
+                || !validReportLabel(option.categoryName()))
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+
+        // Asset 서비스가 인증된 단지의 COMMON_AREA 또는 공용시설 카테고리 설비만 반환한다.
+        // 별도의 카테고리 재필터링은 기존 COMMON_AREA 설비를 잘못 제외하므로 하지 않는다.
+        return option;
+    }
+
+    private boolean validReportLabel(String label) {
+        return label != null && !label.isBlank() && label.length() <= 200;
+    }
+
     // Asset 서비스 공통 GET 요청
     private <T> T fetch(String path, String bearer, Long organizationId, Long complexId, Class<T> responseType) {
 

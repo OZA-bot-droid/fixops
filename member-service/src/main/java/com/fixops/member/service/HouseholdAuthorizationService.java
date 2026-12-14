@@ -82,7 +82,9 @@ public class HouseholdAuthorizationService {
         return scope;
     }
     static boolean allowsReportTarget(long ownLocation,long targetLocation,String targetType){
-        return "UNIT".equals(targetType)&&ownLocation==targetLocation || "COMMON_AREA".equals(targetType)&&ownLocation!=targetLocation;
+        return "UNIT".equals(targetType) && ownLocation == targetLocation
+                || ownLocation != targetLocation && ("COMMON_AREA".equals(targetType)
+                    || "BUILDING".equals(targetType) || "COMPLEX".equals(targetType));
     }
     static long n(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
 }

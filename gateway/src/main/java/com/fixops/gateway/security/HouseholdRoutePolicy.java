@@ -13,6 +13,8 @@ final class HouseholdRoutePolicy {
             path.equals("/api/members/me/notifications/wait")||
             path.equals("/api/locations/household-unit")||
             path.equals("/api/assets/household-unit")||
+            path.equals("/api/assets/report-options")||
+            path.equals("/api/assets/public-facility-categories")||
             path.matches("/api/organizations/[1-9][0-9]{0,18}/complexes/[1-9][0-9]{0,18}/resident-units/mine")||
             path.equals("/api/schedules/requested-by-me")||
             path.equals("/api/schedules/available")||

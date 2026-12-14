@@ -74,9 +74,12 @@ public class ReportService {
         Long userId = decision.memberId();
 
         // dto 값 검증 및 권한 검증
-        validateCreateReport(reportSaveDTO, userId, bearer, decision);
+        validateCreateReport(reportSaveDTO, userId);
+        var asset = validateReportTarget(bearer, reportSaveDTO.getOrganizationId(), reportSaveDTO.getComplexId(),
+                reportSaveDTO.getLocationId(), reportSaveDTO.getAssetId(), decision);
 
         Report report = reportSaveDTO.toEntity(userId);
+        bindReportedAsset(report, asset);
         report.bindOccupancy(decision.occupancyVersion(),decision.homeLocationId());
 
         Report saved = reportRepository.save(report);
@@ -88,7 +91,13 @@ public class ReportService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<ReportResponseDTO> getMyReport(String bearer, Long organizationId, Long complexId, Long locationId, String title,
                                     String status, int page, int size) {
+        return getMyReport(bearer, organizationId, complexId, locationId, title, status, page, size, false);
+    }
 
+    // 기존 locationId 필터는 유지하되 입주민 화면만 현재 입주 기간의 전체 신고를 요청할 수 있다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<ReportResponseDTO> getMyReport(String bearer, Long organizationId, Long complexId, Long locationId,
+                                              String title, String status, int page, int size, boolean includePublicFacilities) {
 
         validateId(organizationId);
         validateOptionalId(complexId);
@@ -124,15 +133,25 @@ public class ReportService {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(
                 Sort.by(Sort.Direction.DESC, "id")));
 
-        // 8. 조건 없음 - 전체 조회
-        return toReadPage(
-                decision.occupancyVersion() == null
+        Page<Report> result;
+        if (includePublicFacilities) {
+            // locationId는 신고 대상이 아니라 인증된 본인 세대 ID여야 한다.
+            if (!"HOUSEHOLD".equals(decision.accountType()) || !Boolean.TRUE.equals(decision.allowed())
+                    || !decision.matchesResource(new com.fixops.workorder.common.security.dto.AuthorizationScope(
+                            organizationId, complexId, locationId))
+                    || !Objects.equals(locationId, decision.homeLocationId())) {
+                throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            }
+            result = reportRepository.findMyReportsForHomeOccupancy(userId, organizationId, complexId,
+                    decision.homeLocationId(), decision.occupancyVersion(), reportStatus, keyword, pageable);
+        } else {
+            result = decision.occupancyVersion() == null
                     ? reportRepository.findMyReportsInScope(userId, organizationId, complexId, locationId, reportStatus, keyword, pageable)
-                    : reportRepository.findMyReportsForOccupancy(userId, organizationId, complexId, locationId, decision.occupancyVersion(), reportStatus, keyword, pageable),
+                    : reportRepository.findMyReportsForOccupancy(userId, organizationId, complexId, locationId, decision.occupancyVersion(), reportStatus, keyword, pageable);
+        }
 
-                decision.role() == MemberRole.USER, bearer,
-                decision.role() == MemberRole.USER ? MemberNameContext.REPORT_OWNER : MemberNameContext.REPORT_STAFF
-        );
+        return toReadPage(result, decision.role() == MemberRole.USER, bearer,
+                decision.role() == MemberRole.USER ? MemberNameContext.REPORT_OWNER : MemberNameContext.REPORT_STAFF);
     }
 
     // 신고 수정
@@ -160,11 +179,16 @@ public class ReportService {
         // 수정 가능 상태 검증
         validateEditableReportState(report);
 
-        // 5. 장소 소속 검증
-        validateReportLocation(bearer, report.getOrganizationId(), report.getComplexId(), dto.getLocationId(), decision);
+        // 기존 공용설비 신고에서 제목/내용만 수정하는 호환 요청은 설비를 유지한다.
+        Long targetAssetId = dto.getAssetId();
+        if (targetAssetId == null && Objects.equals(report.getLocationId(), dto.getLocationId()))
+            targetAssetId = report.getAssetId();
+        var asset = validateReportTarget(bearer, report.getOrganizationId(), report.getComplexId(),
+                dto.getLocationId(), targetAssetId, decision);
 
-        // 6. 신고 수정
+        // 6. 신고 수정 (장소/설비를 함께 변경)
         report.updateReport(dto.getLocationId(), dto.getTitle(), dto.getDescription());
+        bindReportedAsset(report, asset);
 
         // 7. 변경사항 DB 반영
         reportRepository.flush();
@@ -475,34 +499,41 @@ public class ReportService {
         }
     }
 
-    // 신고 장소 검증
-    private void validateReportLocation(String bearer, Long organizationId, Long complexId, Long locationId, AuthorizationDecision decision) {
-
-        // 필수 ID 검증
+    // 신고 대상 검증: 본인 UNIT 또는 Member가 검증한 동일 단지의 신고 허용 활성 설비.
+    private AssetClient.ReportAssetOption validateReportTarget(String bearer, Long organizationId, Long complexId,
+            Long locationId, Long assetId, AuthorizationDecision decision) {
         validateId(organizationId);
         validateId(locationId);
-
-        // 선택적 단지 ID 검증
         validateOptionalId(complexId);
+        validateOptionalId(assetId);
 
-        // 인증된 세대 계정
         if ("HOUSEHOLD".equals(decision.accountType())) {
-
-            // 본인 세대 일치 여부 검증
-            if (!Objects.equals(decision.homeLocationId(), locationId)) {
-
+            if (!Boolean.TRUE.equals(decision.allowed())
+                    || !decision.matchesResource(new com.fixops.workorder.common.security.dto.AuthorizationScope(
+                            organizationId, complexId, locationId))) {
                 throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
             }
+            if (Objects.equals(decision.homeLocationId(), locationId)) {
+                if (assetId != null) throw new BusinessException(ErrorCode.INVALID_INPUT);
+                assetClient.findHouseholdUnit(bearer, organizationId, complexId, locationId);
+                return null;
+            }
 
-            // 일반 유저 전용 세대 조회 API 사용
-            assetClient.findHouseholdUnit(bearer, organizationId, complexId, locationId);
-
-            return;
+            // Member가 동일 단지의 세대 외 활성 위치를 검증했고, Asset에서 설비-장소 연결을 재검증한다.
+            if (assetId == null) throw new BusinessException(ErrorCode.INVALID_INPUT);
+            return assetClient.requireReportAsset(bearer, organizationId, complexId,
+                    decision.homeLocationId(), locationId, assetId);
         }
 
-        // 관리자 및 기술자 장소 검증
+        // 기존 관리자/기술자/일반 PERSONAL 신고 정책은 변경하지 않는다.
+        if (assetId != null) throw new BusinessException(ErrorCode.INVALID_INPUT);
         assetClient.findActiveLocation(bearer, organizationId, complexId, locationId);
+        return null;
+    }
 
+    private void bindReportedAsset(Report report, AssetClient.ReportAssetOption asset) {
+        if (asset == null) report.bindReportedAsset(null, null, null);
+        else report.bindReportedAsset(asset.id(), asset.name(), asset.locationName());
     }
 
     // 조직·회원 검증
@@ -527,7 +558,7 @@ public class ReportService {
     }
 
     // 신고 생성 검증
-    private void validateCreateReport(ReportSaveDTO dto, Long userId, String bearer, AuthorizationDecision decision) {
+    private void validateCreateReport(ReportSaveDTO dto, Long userId) {
         validateUserId(userId);
 
         if (dto == null) {
@@ -544,7 +575,6 @@ public class ReportService {
 
         validateMember(userId, dto.getOrganizationId(), dto.getComplexId());
 
-        validateReportLocation(bearer, dto.getOrganizationId(), dto.getComplexId(), dto.getLocationId(), decision);
     }
 
     // 신고 수정 및 취소 가능 상태 검증

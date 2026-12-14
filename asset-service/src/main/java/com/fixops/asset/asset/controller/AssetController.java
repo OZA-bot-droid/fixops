@@ -69,7 +69,9 @@ public class AssetController {
             @RequestParam @Positive Long complexId) {
         var decision = authorization.requireReportOptionsRead(bearer, organizationId, complexId);
         authorization.requireIndustry(decision, IndustryType.BUILDING);
-        return assets.reportOptions(organizationId, complexId);
+        return decision.household()
+                ? assets.householdPublicReportOptions(organizationId, complexId)
+                : assets.reportOptions(organizationId, complexId);
     }
 
     /** 로그인한 조직의 산업 유형별 설비 카테고리만 조회한다. */

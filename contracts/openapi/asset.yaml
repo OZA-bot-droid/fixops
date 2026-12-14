@@ -204,7 +204,11 @@ paths:
       tags: [assets]
       operationId: listReportAssetOptions
       summary: USER·HOUSEHOLD 신고용 공용설비 조회
-      description: BUILDING 단지의 현재 권한 범위 안에서 활성 공용설비만 최소 정보로 반환한다.
+      description: |
+        BUILDING 단지의 현재 권한 범위 안에서 활성 공용설비만 최소 정보로 반환한다.
+        PERSONAL USER는 기존 COMMON_AREA 설비를 조회한다.
+        HOUSEHOLD USER는 COMMON_AREA 설비 또는 공용시설 신고 허용 카테고리(publicReportable=true)의
+        BUILDING/COMPLEX 등 비세대 설비를 조회한다. UNIT 및 비활성 위치의 설비는 제외한다.
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - $ref: '#/components/parameters/RequiredComplexId'

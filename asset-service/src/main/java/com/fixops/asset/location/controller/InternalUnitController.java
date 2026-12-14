@@ -84,7 +84,8 @@ public class InternalUnitController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         var target=locations.findByIdAndOrganizationIdAndComplexId(locationId,organizationId,complexId)
             .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND"));
-        if(target.getLocationType()!=LocationType.UNIT&&target.getLocationType()!=LocationType.COMMON_AREA)
+        if(target.getLocationType()!=LocationType.UNIT && target.getLocationType()!=LocationType.COMMON_AREA
+                && target.getLocationType()!=LocationType.BUILDING && target.getLocationType()!=LocationType.COMPLEX)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         var seen=new java.util.HashSet<Long>();
         Location node=target;

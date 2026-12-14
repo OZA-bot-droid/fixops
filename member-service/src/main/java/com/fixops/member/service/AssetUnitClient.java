@@ -66,7 +66,7 @@ public class AssetUnitClient {
                 .queryParam("organizationId",org).queryParam("complexId",complex).queryParam("locationId",location).build())
                 .headers(h->h.setBearerAuth(key)).retrieve().body(ReportTarget.class);
             if(result==null||!Long.valueOf(org).equals(result.organizationId())||!Long.valueOf(complex).equals(result.complexId())
-                ||!Long.valueOf(location).equals(result.locationId())||result.locationType()==null||!java.util.Set.of("UNIT","COMMON_AREA").contains(result.locationType()))throw unavailable();
+                ||!Long.valueOf(location).equals(result.locationId())||result.locationType()==null||!java.util.Set.of("UNIT","COMMON_AREA","BUILDING","COMPLEX").contains(result.locationType()))throw unavailable();
             return result;
         }catch(RestClientResponseException ex){
             if(ex.getStatusCode().value()==403||ex.getStatusCode().value()==404)

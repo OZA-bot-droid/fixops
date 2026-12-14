@@ -23,4 +23,11 @@ public class ReportUpdateDTO {
     private String title;
 
     private String description;
+
+    @Positive
+    private Long assetId;
+
+    public ReportUpdateDTO(Long locationId, String title, String description) {
+        this(locationId, title, description, null);
+    }
 }

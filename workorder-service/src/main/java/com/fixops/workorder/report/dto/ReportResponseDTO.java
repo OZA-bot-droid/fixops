@@ -32,6 +32,11 @@ public class ReportResponseDTO {
     // 장소 ID
     private Long locationId;
 
+    // 공용설비 및 신고 당시의 표시 이름
+    private Long assetId;
+    private String assetName;
+    private String locationName;
+
     // 제목
     private String title;
 
@@ -101,6 +106,9 @@ public class ReportResponseDTO {
                 .organizationId(report.getOrganizationId())
                 .complexId(report.getComplexId())
                 .locationId(report.getLocationId())
+                .assetId(report.getAssetId())
+                .assetName(report.getAssetName())
+                .locationName(report.getAssetLocationName())
                 .title(report.getTitle())
                 .description(report.getDescription())
                 .reportedBy(report.getReportedBy())
