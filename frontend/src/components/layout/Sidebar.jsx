@@ -16,6 +16,7 @@ const groupIcons = {
   "플랫폼 관리": "settings",
 };
 const platformItems = [
+  { url: "/platform/monitoring", name: "장애 현황", icon: "settings" },
   {
     url: "/platform/organizations",
     name: "플랫폼 조직 개설 관리",

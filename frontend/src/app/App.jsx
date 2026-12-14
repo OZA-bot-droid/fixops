@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 // FIXOPS_HOME_MODULAR_V3
 import HomePage from "../features/home/HomePage";
+import { MonitoringPage } from "../features/monitoring/MonitoringPanel";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import { isHousehold, householdScope, onboardingIntentForLocation, onboardingQuery } from "../features/member/onboardingPolicy";
@@ -264,6 +265,9 @@ export default function App() {
                 path="/platform/complex-managements"
                 element={<PlatformComplexReviewPage />}
               />
+            </Route>
+            <Route element={<Protected platform><AppLayout /></Protected>}>
+              <Route path="/platform/monitoring" element={<MonitoringPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

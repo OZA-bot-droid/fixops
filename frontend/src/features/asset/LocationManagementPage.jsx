@@ -1,3 +1,4 @@
+import { useTabMotion } from "../../components/ui/TabTransition";
 import { useToast } from "../../components/ui/ToastProvider";
 import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
@@ -28,6 +29,7 @@ function Workspace({
   complex,
 }) {
   const [activeTab, setActiveTab] = useState("overview");
+  const tabMotionRef = useTabMotion(activeTab);
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -302,7 +304,7 @@ function Workspace({
         <button
           type="button"
           aria-pressed={activeTab === "overview"}
-          className={`border-b-2 px-4 py-3 text-sm font-semibold ${activeTab === "overview" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
+          className={`border-b-2 px-4 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "overview" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
           onClick={() => setActiveTab("overview")}
         >
           자산 관리
@@ -310,7 +312,7 @@ function Workspace({
         <button
           type="button"
           aria-pressed={activeTab === "locations"}
-          className={`border-b-2 px-4 py-3 text-sm font-semibold ${activeTab === "locations" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
+          className={`border-b-2 px-4 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "locations" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
           onClick={() => setActiveTab("locations")}
         >
           위치 관리
@@ -318,14 +320,14 @@ function Workspace({
         <button
           type="button"
           aria-pressed={activeTab === "assets"}
-          className={`border-b-2 px-4 py-3 text-sm font-semibold ${activeTab === "assets" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
+          className={`border-b-2 px-4 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "assets" ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
           onClick={() => setActiveTab("assets")}
         >
           설비 관리
         </button>
       </div>
       {activeTab === "overview" ? (
-        <div id="asset-overview-panel" role="tabpanel">
+        <div ref={tabMotionRef} className="relative min-w-0" id="asset-overview-panel" role="tabpanel">
           <AssetOverviewPanel
             organizationId={organizationId}
             complexId={complexId}
@@ -338,7 +340,7 @@ function Workspace({
           />
         </div>
       ) : activeTab === "assets" ? (
-        <div id="asset-management-panel" role="tabpanel">
+        <div ref={tabMotionRef} className="relative min-w-0" id="asset-management-panel" role="tabpanel">
           <AssetListPanel
             organizationId={organizationId}
             complexId={complexId}
@@ -354,7 +356,7 @@ function Workspace({
           />
         </div>
       ) : (
-        <div id="location-management-panel" role="tabpanel">
+        <div ref={tabMotionRef} className="relative min-w-0" id="location-management-panel" role="tabpanel">
           {writable && kind === "BUILDING" && (
             <BuildingUnitImport
               organizationId={organizationId}

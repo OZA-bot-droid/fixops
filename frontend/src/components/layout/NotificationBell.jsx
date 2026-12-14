@@ -1,3 +1,4 @@
+import TabTransition from "../ui/TabTransition";
 import ListPager from "../ui/ListPager";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -71,10 +72,10 @@ function UnifiedBell({user, organizationId, complexId, role, workAllowed,
     {createPortal(<Modal open={open} onClose={close} title={label}
       description={selected === "work" ? "현재 선택한 조직·단지의 알림 이력입니다." : "현재 개인 계정의 조직 개설 관련 알림 이력입니다."}>
       {workAllowed&&organizationAllowed&&<div role="group" aria-label="알림 유형" className="mb-4 grid grid-cols-2 gap-2">
-        <Button type="button" variant={selected==="work"?"primary":"secondary"} aria-pressed={selected==="work"} disabled={busy} onClick={()=>setTab("work")}>업무 알림 ({work.count??"—"})</Button>
-        <Button type="button" variant={selected==="organization"?"primary":"secondary"} aria-pressed={selected==="organization"} disabled={busy} onClick={()=>setTab("organization")}>조직 개설 알림 ({organization.count??"—"})</Button>
+        <Button type="button" variant={selected==="work"?"primary":"secondary"} aria-pressed={selected==="work"} className="transition-colors duration-200 ease-out motion-reduce:transition-none" disabled={busy} onClick={()=>setTab("work")}>업무 알림 ({work.count??"—"})</Button>
+        <Button type="button" variant={selected==="organization"?"primary":"secondary"} aria-pressed={selected==="organization"} className="transition-colors duration-200 ease-out motion-reduce:transition-none" disabled={busy} onClick={()=>setTab("organization")}>조직 개설 알림 ({organization.count??"—"})</Button>
       </div>}
-      {selectedController.panel}
+      <TabTransition value={selected} enabled={open}>{selectedController.panel}</TabTransition>
     </Modal>,document.body)}
   </>;
 }

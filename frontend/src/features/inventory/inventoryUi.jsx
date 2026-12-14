@@ -10,7 +10,7 @@ export function Tabs({ tabs, value, onChange }) {
         const active = t.key === value;
         return (
           <button key={t.key} type="button" role="tab" aria-selected={active} onClick={() => onChange(t.key)}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[13px] font-semibold transition-colors sm:px-4 sm:text-[14px] ${active ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}>
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-3 text-[13px] font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none sm:px-4 sm:text-[14px] ${active ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}>
             {t.label}
           </button>
         );
