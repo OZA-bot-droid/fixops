@@ -61,7 +61,7 @@ public class AssetController {
         return assets.householdUnitAssets(organizationId,complexId,locationId);
     }
 
-    /** USER 신고 화면에 단지의 활성 공용설비만 제공한다. */
+    /** 조직 USER와 현재 거주 중인 HOUSEHOLD에 단지의 활성 공용설비만 제공한다. */
     @GetMapping("/report-options")
     public List<ReportAssetOptionResponse> reportOptions(
             @RequestHeader(value = "Authorization", required = false) String bearer,
@@ -85,18 +85,18 @@ public class AssetController {
         return assets.categories(organizationId, industryType);
     }
 
-    /** USER 신고 화면에는 공동주택 수리 유형 여섯 가지만 제공한다. */
+    /** 조직 USER와 현재 거주 중인 HOUSEHOLD에 공동주택 수리 유형 여섯 가지만 제공한다. */
     @GetMapping("/report-categories")
     public List<AssetCategoryResponse> reportCategories(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @RequestParam @Positive Long organizationId,
             @RequestParam @Positive Long complexId) {
-        var decision = authorization.requireReportOptionsRead(bearer, organizationId, complexId);
+        var decision = authorization.requireReportCategoriesRead(bearer, organizationId, complexId);
         authorization.requireIndustry(decision, IndustryType.BUILDING);
         return assets.reportCategories(organizationId);
     }
 
-    /** 신고 화면에서 공용시설 5종을 조직 구성원에게 별도 목록으로 제공한다. */
+    /** 신고 화면에서 공용시설 5종을 관리·기술·사용자 및 거주 세대 계정에 제공한다. */
     @GetMapping("/public-facility-categories")
     public List<AssetCategoryResponse> publicFacilityCategories(
             @RequestHeader(value = "Authorization", required = false) String bearer,
