@@ -1,4 +1,19 @@
 name: fixops
+# FIXOPS_MONITORING_V23_UNIFIED
+x-fixops-otel-java: &fixops-otel-java
+  JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_PROPAGATORS: tracecontext
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+  OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+  OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+
 services:
   postgres:
     image: fixops-postgres:16-vector0.8.2-hardened
@@ -129,6 +144,8 @@ services:
   member:
     build: { context: ./member-service }
     environment:
+      <<: *fixops-otel-java
+      OTEL_SERVICE_NAME: fixops-member
       ASSET_NOTIFICATION_INTERNAL_KEY: ${ASSET_NOTIFICATION_INTERNAL_KEY:-}
       INVENTORY_NOTIFICATION_INTERNAL_KEY: ${INVENTORY_NOTIFICATION_INTERNAL_KEY:-}
       WORKORDER_NOTIFICATION_INTERNAL_KEY: ${WORKORDER_NOTIFICATION_INTERNAL_KEY:-}
@@ -197,8 +214,11 @@ services:
 
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8088}
     volumes:
+      - fixops_otel_agent_234:/opt/fixops-otel:ro
       - ./local-secrets/jwt:/app/keys:ro
     depends_on:
+      otel-agent-init:
+        condition: service_completed_successfully
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
     restart: on-failure
@@ -206,6 +226,8 @@ services:
   asset:
     build: { context: ./asset-service }
     environment:
+      <<: *fixops-otel-java
+      OTEL_SERVICE_NAME: fixops-asset
       FIXOPS_V4_ASSET_ENABLED: ${FIXOPS_V4_ASSET_ENABLED:-false}
       FIXOPS_MESSAGING_ENABLED: ${FIXOPS_MESSAGING_ENABLED:-false}
       RABBITMQ_HOST: rabbitmq
@@ -223,14 +245,20 @@ services:
       DB_USER: asset_app
       DB_PASSWORD: ${ASSET_DB_PASSWORD:?required}
     depends_on:
+      otel-agent-init:
+        condition: service_completed_successfully
       postgres: { condition: service_healthy }
     restart: on-failure
+    volumes:
+      - fixops_otel_agent_234:/opt/fixops-otel:ro
 
   workorder:
     build:
       context: .
       dockerfile: workorder-service/Dockerfile
     environment:
+      <<: *fixops-otel-java
+      OTEL_SERVICE_NAME: fixops-workorder
       WORKORDER_NOTIFICATION_INTERNAL_KEY: ${WORKORDER_NOTIFICATION_INTERNAL_KEY:-}
       FIXOPS_V4_BOOKING_PUBLISH_ENABLED: ${FIXOPS_V4_BOOKING_PUBLISH_ENABLED:-false}
       FIXOPS_V4_HOUSEHOLD_BOOKING_PUBLISH_ENABLED: ${FIXOPS_V4_HOUSEHOLD_BOOKING_PUBLISH_ENABLED:-false}
@@ -255,13 +283,19 @@ services:
       AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
       INVENTORY_WORKORDER_SERVICE_KEY: ${INVENTORY_WORKORDER_SERVICE_KEY:-}
     depends_on:
+      otel-agent-init:
+        condition: service_completed_successfully
       postgres: { condition: service_healthy }
     restart: on-failure
     # gRPC :9093 is NOT yet implemented by the application.
+    volumes:
+      - fixops_otel_agent_234:/opt/fixops-otel:ro
 
   inventory:
     build: { context: ./inventory-service }
     environment:
+      <<: *fixops-otel-java
+      OTEL_SERVICE_NAME: fixops-inventory
       FIXOPS_V4_INVENTORY_PUBLISH_ENABLED: ${FIXOPS_V4_INVENTORY_PUBLISH_ENABLED:-false}
       FIXOPS_MESSAGING_ENABLED: ${FIXOPS_MESSAGING_ENABLED:-false}
       RABBITMQ_HOST: rabbitmq
@@ -278,8 +312,12 @@ services:
       WORKORDER_SERVICE_URL: http://workorder:8083 # direct internal endpoint
       INVENTORY_WORKORDER_SERVICE_KEY: ${INVENTORY_WORKORDER_SERVICE_KEY:-}
     depends_on:
+      otel-agent-init:
+        condition: service_completed_successfully
       postgres: { condition: service_healthy }
     restart: on-failure
+    volumes:
+      - fixops_otel_agent_234:/opt/fixops-otel:ro
 
   ai-migrate:
     build: { context: ./ai-service }
@@ -345,6 +383,8 @@ services:
   mcp:
     build: { context: ./mcp-server }
     environment:
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
       PORT: 8090
       MCP_PORT: 8090
       MCP_BIND_HOST: 0.0.0.0
@@ -377,6 +417,8 @@ services:
   gateway:
     build: { context: ./gateway }
     environment:
+      <<: *fixops-otel-java
+      OTEL_SERVICE_NAME: fixops-gateway
       PORT: 8080
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       REDIS_HOST: redis
@@ -388,8 +430,11 @@ services:
       INVENTORY_SERVICE_URL: http://inventory:8084
       AI_SERVICE_URL: http://ai:8085
     volumes:
+      - fixops_otel_agent_234:/opt/fixops-otel:ro
       - ./local-secrets/jwt:/app/keys:ro
     depends_on:
+      otel-agent-init:
+        condition: service_completed_successfully
       member: { condition: service_started }
       asset: { condition: service_started }
       workorder: { condition: service_started }
@@ -423,8 +468,40 @@ services:
       gateway: { condition: service_started }
     restart: on-failure
 
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.145.0
+    command:
+    - --config=/etc/otelcol-contrib/config.yaml
+    volumes:
+    - ./infra/observability/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      GOMEMLIMIT: 192MiB
+    mem_limit: 256m
+
+  otel-agent-init:
+    image: python:3.12-slim
+    command: ["python", "/bootstrap/download_agent.py"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: '1'
+    volumes:
+    - ./infra/observability/download_agent.py:/bootstrap/download_agent.py:ro
+    - ./infra/observability/opentelemetry-javaagent.jar.sha256:/bootstrap/opentelemetry-javaagent.jar.sha256:ro
+    - fixops_otel_agent_234:/agent
+    restart: 'no'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: bridge
+
 volumes:
   fixops_pgdata:
   fixops_redisdata:
   fixops_rabbitdata:
   fixops_monitor_data:
+  fixops_otel_agent_234:
