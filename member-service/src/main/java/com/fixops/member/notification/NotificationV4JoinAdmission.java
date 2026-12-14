@@ -4,8 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
 
-@Configuration(proxyBeanMethods=false)
-@ConditionalOnProperty(name="FIXOPS_V4_JOIN_ENABLED",havingValue="true")
+// Retired legacy join admission; no Spring configuration registration.
 class NotificationV4JoinAdmission {
     NotificationV4JoinAdmission(@Value("${FIXOPS_MESSAGING_ENABLED:false}") boolean messaging,@Value("${FIXOPS_NOTIFICATION_CONSUMER_ENABLED:false}") boolean consumer){
         if(!messaging||!consumer)throw new IllegalStateException("Join notification requires messaging and consumer");

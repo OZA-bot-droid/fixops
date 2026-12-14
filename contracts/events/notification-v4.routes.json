@@ -36,6 +36,24 @@
       "sourceService": "AI",
       "resourceType": "RAG_DOCUMENT",
       "routingKey": "notification.v4.ai.document-indexed"
+    },
+    {
+      "eventType": "ORGANIZATION_REQUESTED",
+      "sourceService": "MEMBER",
+      "resourceType": "ORGANIZATION",
+      "routingKey": "notification.v4.member.organization-requested"
+    },
+    {
+      "eventType": "ORGANIZATION_APPROVED",
+      "sourceService": "MEMBER",
+      "resourceType": "ORGANIZATION",
+      "routingKey": "notification.v4.member.organization-approved"
+    },
+    {
+      "eventType": "ORGANIZATION_REJECTED",
+      "sourceService": "MEMBER",
+      "resourceType": "ORGANIZATION",
+      "routingKey": "notification.v4.member.organization-rejected"
     }
   ]
 }

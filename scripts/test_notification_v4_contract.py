@@ -11,6 +11,10 @@ SCHEMA = json.loads((EVENTS / "notification-v4.schema.json").read_text())
 REGISTRY = json.loads((EVENTS / "notification-v4.routes.json").read_text())
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
 SUBJECTS = {
+    "ORGANIZATION_REQUESTED": {},
+    "ORGANIZATION_APPROVED": {},
+    "ORGANIZATION_REJECTED": {},
+
     "MEMBER_JOIN_DECIDED": {"applicantMemberId": "11", "decision": "APPROVED"},
     "ASSET_REGISTERED": {},
     "INVENTORY_REQUESTED": {"requesterMemberId": "11"},
@@ -20,10 +24,11 @@ SUBJECTS = {
 }
 
 def fixture(route):
+    lifecycle = route["eventType"].startswith("ORGANIZATION_")
     return dict(schemaVersion=4, eventId="12345678-1234-4234-8234-123456789abc",
                 sourceService=route["sourceService"], eventType=route["eventType"],
-                occurredAt="2026-12-10T00:00:00Z", organizationId="1", complexId="2",
-                locationId=None, resourceType=route["resourceType"], resourceId="9223372036854775807",
+                occurredAt="2026-12-10T00:00:00Z", organizationId="1", complexId=None if lifecycle else "2",
+                locationId=None, resourceType=route["resourceType"], resourceId="1" if lifecycle else "9223372036854775807",
                 operationId=None, actorMemberId="11", subject=copy.deepcopy(SUBJECTS[route["eventType"]]))
 
 def valid_route(event, route):

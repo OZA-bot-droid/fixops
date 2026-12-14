@@ -41,8 +41,8 @@ class NotificationExtraRelay {
         @Value("${FIXOPS_V4_AI_RELAY_ENABLED:false}") boolean aiRelay,@Value("${FIXOPS_V4_JOIN_PUBLISH_ENABLED:false}") boolean joinRelay,
         @Value("${FIXOPS_V4_AI_ENABLED:false}") boolean aiEnabled,@Value("${FIXOPS_V4_JOIN_ENABLED:false}") boolean joinEnabled,
         @Value("${FIXOPS_NOTIFICATION_CONSUMER_ENABLED:false}") boolean consumer){
-        if((aiRelay&&(!aiEnabled||key.length()<43||key.startsWith("REPLACE_")))||(joinRelay&&!joinEnabled)||((aiRelay||joinRelay)&&!consumer))throw new IllegalStateException("Notification relay requires admitted consumers and strong keys");
-        this.db=db;this.rabbit=rabbit;this.json=json;this.aiKey=key;this.aiRelay=aiRelay;this.joinRelay=joinRelay;
+        if((aiRelay&&(!aiEnabled||key.length()<43||key.startsWith("REPLACE_")))||(aiRelay&&!consumer))throw new IllegalStateException("Notification relay requires admitted consumers and strong keys");
+        this.db=db;this.rabbit=rabbit;this.json=json;this.aiKey=key;this.aiRelay=aiRelay;this.joinRelay=false; // Legacy direct-join relay retired.
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(4));ai=RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }

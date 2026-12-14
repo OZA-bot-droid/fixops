@@ -22,6 +22,9 @@ public class NotificationMessagingTopology {
     public static final List<String> ROUTES=List.of("workorder.reported","workorder.assigned","workorder.completed");
     // Candidate routes are intentionally not declared by the live topology bean.
     public static final List<String> V4_CANDIDATE_ROUTES=List.of(
+        "notification.v4.member.organization-requested",
+        "notification.v4.member.organization-approved",
+        "notification.v4.member.organization-rejected",
         "notification.v4.member.join-decided",
         "notification.v4.asset.registered",
         "notification.v4.inventory.requested",

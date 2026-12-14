@@ -28,7 +28,7 @@ class NotificationMessagingTopologyTest {
         var exchange=topology.getDeclarablesByType(TopicExchange.class).stream()
             .filter(e->e.getName().equals(NotificationMessagingTopology.EVENTS)).findFirst().orElseThrow();
         var candidates=NotificationMessagingTopology.candidateV4Bindings(inbox,exchange);
-        assertEquals(6,candidates.size());
+        assertEquals(9,candidates.size());
         assertEquals(new java.util.HashSet<>(NotificationMessagingTopology.V4_CANDIDATE_ROUTES),
             candidates.stream().map(Binding::getRoutingKey).collect(java.util.stream.Collectors.toSet()));
         for(var binding:candidates){

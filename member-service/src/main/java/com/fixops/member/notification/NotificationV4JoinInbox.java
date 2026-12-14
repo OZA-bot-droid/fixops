@@ -20,7 +20,7 @@ public class NotificationV4JoinInbox {
     private final AuthSessionCache sessions;
     private final boolean enabled;
     public NotificationV4JoinInbox(JdbcTemplate db,NotificationV4ReceiptService receipts,ApplicationEventPublisher signals,AuthSessionCache sessions,
-        @Value("${FIXOPS_V4_JOIN_ENABLED:false}") boolean enabled){this.db=db;this.receipts=receipts;this.signals=signals;this.sessions=sessions;this.enabled=enabled;}
+        @Value("${FIXOPS_V4_JOIN_ENABLED:false}") boolean enabled){this.db=db;this.receipts=receipts;this.signals=signals;this.sessions=sessions;this.enabled=false; // Legacy direct-join notifications retired.}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
     private static ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     public boolean enabled(){return enabled;}

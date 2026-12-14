@@ -67,6 +67,15 @@ function LayoutContent() {
   const { applications, eligible } = useOnboardingAccess();
   const { user, signOut, signingOut } = useAuth();
   const loc = useLocation();
+  const [organizationNoticeReady,setOrganizationNoticeReady]=useState(null);
+  useEffect(()=>{
+    const c=new AbortController();setOrganizationNoticeReady(null);
+    if(user?.emailVerified!==true||(user.accountType??"PERSONAL")!=="PERSONAL")return ()=>c.abort();
+    const key=JSON.stringify([String(user.id),user.platformAdmin===true]);
+    let timer;
+    const probe=()=>joinNotificationCount(null,null,c.signal).then(()=>{if(!c.signal.aborted)setOrganizationNoticeReady(key);}).catch(e=>{if(!c.signal.aborted&&e?.response?.status!==404)timer=setTimeout(probe,10000);});
+    probe();return ()=>{c.abort();clearTimeout(timer);};
+  },[user?.id,user?.accountType,user?.emailVerified,user?.platformAdmin]);
   const [joinReady, setJoinReady] = useState(null);
 
   useEffect(() => {
@@ -264,6 +273,7 @@ function LayoutContent() {
                 <span className="mx-2">/</span> {title}
               </p>
               <NotificationBell {...notificationProps} />
+            {organizationNoticeReady===JSON.stringify([String(user?.id),user?.platformAdmin===true])&&<NotificationBell user={user} personalJoin/>}
 
               {joinReady === String(user?.id) &&
                 !canShowNotifications(notificationProps) && (

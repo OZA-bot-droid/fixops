@@ -11,6 +11,9 @@ final class NotificationEventV4Decoder {
     private static final Set<String> FIELDS=Set.of("schemaVersion","eventId","sourceService","eventType","occurredAt",
         "organizationId","complexId","locationId","resourceType","resourceId","operationId","actorMemberId","subject");
     enum Type {
+        ORGANIZATION_REQUESTED("MEMBER","ORGANIZATION","notification.v4.member.organization-requested"),
+        ORGANIZATION_APPROVED("MEMBER","ORGANIZATION","notification.v4.member.organization-approved"),
+        ORGANIZATION_REJECTED("MEMBER","ORGANIZATION","notification.v4.member.organization-rejected"),
         MEMBER_JOIN_DECIDED("MEMBER","JOIN_REQUEST","notification.v4.member.join-decided"),
         ASSET_REGISTERED("ASSET","ASSET","notification.v4.asset.registered"),
         INVENTORY_REQUESTED("INVENTORY","PART_REQUEST","notification.v4.inventory.requested"),
@@ -53,7 +56,7 @@ final class NotificationEventV4Decoder {
         Long complex=id(n,"complexId",true);
         var q=n.get("subject");
         Subject subject=switch(type){
-            case ASSET_REGISTERED -> {exact(q,Set.of());yield new Empty();}
+            case ASSET_REGISTERED,ORGANIZATION_REQUESTED,ORGANIZATION_APPROVED,ORGANIZATION_REJECTED -> {exact(q,Set.of());yield new Empty();}
             case MEMBER_JOIN_DECIDED -> {exact(q,Set.of("applicantMemberId","decision"));yield new Join(id(q,"applicantMemberId",false),decision(q));}
             case INVENTORY_REQUESTED,AI_DOCUMENT_INDEXED -> {exact(q,Set.of("requesterMemberId"));yield new Requester(id(q,"requesterMemberId",false));}
             case INVENTORY_REQUEST_DECIDED -> {exact(q,Set.of("requesterMemberId","decision"));yield new Decision(id(q,"requesterMemberId",false),decision(q));}
@@ -64,8 +67,12 @@ final class NotificationEventV4Decoder {
                 yield new Booking(id(q,"workOrderId",false),id(q,"requesterMemberId",false),occupancy,home);
             }
         };
-        return new Event(eventId,type,instant,id(n,"organizationId",false),complex,id(n,"locationId",true),
-            id(n,"resourceId",false),uuid(n,"operationId",true),id(n,"actorMemberId",true),subject);
+        long organization=id(n,"organizationId",false), resource=id(n,"resourceId",false);
+        Long location=id(n,"locationId",true),actor=id(n,"actorMemberId",true);
+        UUID operation=uuid(n,"operationId",true);
+        if(OrganizationNotificationInbox.lifecycle(type)&&(organization!=resource||complex!=null||location!=null||operation!=null||actor==null))
+            throw new IllegalArgumentException("Invalid organization notification scope");
+        return new Event(eventId,type,instant,organization,complex,location,resource,operation,actor,subject);
     }
     private static void exact(JsonNode n,Set<String> fields){
         if(n==null||!n.isObject()||n.size()!=fields.size()||!fields.stream().allMatch(n::has))

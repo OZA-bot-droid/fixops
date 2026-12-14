@@ -12,13 +12,13 @@ import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotific
 import { claimNotificationToast, notificationToastScope, browserToastStorage } from "../../api/notificationToastTabs.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
 import { notificationResourceLabel, assetNotificationLink } from "../../api/notificationV4Presentation.mjs";
-const notificationLink=(type,role)=>type==="MEMBER_JOIN_DECIDED"?"/member/applications":assetNotificationLink(type,role)??workOrderLink(type,role);
+const notificationLink=(type,role)=>type==="ORGANIZATION_REQUESTED"&&role==="PLATFORM_ADMIN"?"/platform/organizations":["ORGANIZATION_APPROVED","ORGANIZATION_REJECTED"].includes(type)&&role==="PERSONAL_ORGANIZATION"?"/member/applications":assetNotificationLink(type,role)??workOrderLink(type,role);
 export default function NotificationBell(props){
   if(props.personalJoin){
     const user=props.user;
     if(!user||!validId(user.id)||user.platformAdmin===true||user.emailVerified!==true||(user.accountType??"PERSONAL")!=="PERSONAL")return null;
-    const scope=JSON.stringify([String(user.id),"PERSONAL_JOIN"]);
-    return <ScopedBell key={scope} toastScope={scope} personalJoin role="PERSONAL_JOIN"/>;
+    const scope=JSON.stringify([String(user.id),"ORGANIZATION_LIFECYCLE",user.platformAdmin===true]);
+    return <ScopedBell key={scope} toastScope={scope} personalJoin role={user.platformAdmin===true?"PLATFORM_ADMIN":"PERSONAL_ORGANIZATION"}/>;
   }
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
@@ -105,7 +105,7 @@ function ScopedBell({organizationId,complexId,role,toastScope,personalJoin=false
       if(current()){setCount(null);setList(empty());setCursors([null]);setBusy(false);setRestart(v=>v+1);setRetry(v=>v+1);}
     }
   }
-  const label=personalJoin?"가입 심사 알림":"알림";
+  const label=personalJoin?"조직 개설 알림":"업무 알림";
   const title=count==null?`${label} (미읽음 개수 확인 중 또는 조회 실패)`:`${label}, 미읽음 ${count}개`;
   const disabled=busy||list.loading||!!list.error||!!mutationError;
   return <>

@@ -42,7 +42,10 @@
         "INVENTORY_REQUESTED",
         "INVENTORY_REQUEST_DECIDED",
         "BOOKING_CONFIRMED",
-        "AI_DOCUMENT_INDEXED"
+        "AI_DOCUMENT_INDEXED",
+        "ORGANIZATION_REQUESTED",
+        "ORGANIZATION_APPROVED",
+        "ORGANIZATION_REJECTED"
       ]
     },
     "occurredAt": {
@@ -65,7 +68,8 @@
         "ASSET",
         "PART_REQUEST",
         "BOOKING",
-        "RAG_DOCUMENT"
+        "RAG_DOCUMENT",
+        "ORGANIZATION"
       ]
     },
     "resourceId": {
@@ -318,6 +322,99 @@
               "$ref": "#/$defs/id"
             }
           }
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "ORGANIZATION_REQUESTED"
+        },
+        "sourceService": {
+          "const": "MEMBER"
+        },
+        "resourceType": {
+          "const": "ORGANIZATION"
+        },
+        "complexId": {
+          "type": "null"
+        },
+        "locationId": {
+          "type": "null"
+        },
+        "operationId": {
+          "type": "null"
+        },
+        "actorMemberId": {
+          "$ref": "#/$defs/id"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "ORGANIZATION_APPROVED"
+        },
+        "sourceService": {
+          "const": "MEMBER"
+        },
+        "resourceType": {
+          "const": "ORGANIZATION"
+        },
+        "complexId": {
+          "type": "null"
+        },
+        "locationId": {
+          "type": "null"
+        },
+        "operationId": {
+          "type": "null"
+        },
+        "actorMemberId": {
+          "$ref": "#/$defs/id"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    {
+      "properties": {
+        "eventType": {
+          "const": "ORGANIZATION_REJECTED"
+        },
+        "sourceService": {
+          "const": "MEMBER"
+        },
+        "resourceType": {
+          "const": "ORGANIZATION"
+        },
+        "complexId": {
+          "type": "null"
+        },
+        "locationId": {
+          "type": "null"
+        },
+        "operationId": {
+          "type": "null"
+        },
+        "actorMemberId": {
+          "$ref": "#/$defs/id"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
         }
       }
     }

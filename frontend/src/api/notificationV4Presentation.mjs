@@ -1,5 +1,8 @@
 // Presentation only; all resource access remains enforced by the backend.
 const labels=Object.freeze({
+  ORGANIZATION_REQUESTED:["새로운 조직 개설 신청","조직"],
+  ORGANIZATION_APPROVED:["조직 개설 승인","조직"],
+  ORGANIZATION_REJECTED:["조직 개설 반려","조직"],
   MEMBER_JOIN_DECIDED:["조직 가입 심사 결과","가입 신청"],
   ASSET_REGISTERED:["새로운 설비 등록","설비"],
   INVENTORY_REQUESTED:["새로운 부품 요청","부품 요청"],
