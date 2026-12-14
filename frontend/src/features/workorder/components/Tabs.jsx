@@ -7,7 +7,7 @@ export function Tabs({ items, value, onChange }) {
           type="button"
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={`border-b-2 px-5 py-3 text-sm font-semibold ${value === id ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
+          className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${value === id ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-text"}`}
         >
           {label}
         </button>

@@ -1,3 +1,4 @@
+import { useTabMotion } from "../../components/ui/TabTransition";
 import { useSearchParams } from "react-router-dom";
 import { Card } from "../../components/ui";
 
@@ -25,13 +26,14 @@ export function useProfileTabs(tabs) {
         select(next);
         document.getElementById(`profile-tab-${next}`)?.focus();
       }}
-      className={`shrink-0 whitespace-nowrap border-b-2 px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-fixops-primary ${tab === id ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-primary"}`}>{labels[id]}</button>)}
+      className={`shrink-0 whitespace-nowrap border-b-2 px-5 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-fixops-primary ${tab === id ? "border-fixops-primary text-fixops-primary" : "border-transparent text-fixops-muted hover:text-fixops-primary"}`}>{labels[id]}</button>)}
   </div>;
   return { tab, tabs, navigation };
 }
 
 export function ProfileTabPanel({ tab, active, children }) {
-  return <section id={`profile-panel-${tab}`} role="tabpanel" aria-labelledby={`profile-tab-${tab}`} hidden={tab !== active}>{tab === active ? children : null}</section>;
+  const motionRef = useTabMotion(active, tab === active);
+  return <section ref={motionRef} className="relative min-w-0" id={`profile-panel-${tab}`} role="tabpanel" aria-labelledby={`profile-tab-${tab}`} hidden={tab !== active}>{tab === active ? children : null}</section>;
 }
 
 export function ProfileNotificationNotice() {

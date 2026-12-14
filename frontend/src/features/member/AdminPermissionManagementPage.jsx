@@ -1,3 +1,4 @@
+import TabTransition from "../../components/ui/TabTransition";
 import { useSearchParams } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
 import { memberCapabilities } from "./memberManagementPolicy.mjs";
@@ -14,8 +15,8 @@ export default function AdminPermissionManagementPage() {
  return <>
  <PageHeader title="권한 관리" description={scope.activeOrganizationName||"선택한 조직"}/>
  <div className="mb-4 flex gap-4 border-b border-fixops-border" aria-label="권한 관리 유형">
- {[[ "work","업무 권한",work],["complex","단지 접근 권한",complex]].filter(x=>x[2]).map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} className={`border-b-2 px-3 py-3 text-sm font-semibold ${tab===id?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted"}`} onClick={()=>setParams({tab:id})}>{label}</button>)}
+ {[[ "work","업무 권한",work],["complex","단지 접근 권한",complex]].filter(x=>x[2]).map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} className={`border-b-2 px-3 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${tab===id?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted"}`} onClick={()=>setParams({tab:id})}>{label}</button>)}
  </div>
- {tab==="work"&&work?<AdminInvitationPanel key={String(scope.activeOrganizationId)} orgId={scope.activeOrganizationId} kind={scope.activeOrganizationKind} complexes={scope.complexes}/>:<ComplexAccessPage embedded/>}
+ <TabTransition value={tab}>{tab==="work"&&work?<AdminInvitationPanel key={String(scope.activeOrganizationId)} orgId={scope.activeOrganizationId} kind={scope.activeOrganizationKind} complexes={scope.complexes}/>:<ComplexAccessPage embedded/>}</TabTransition>
  </>;
 }
