@@ -214,12 +214,12 @@ async def _invoke_tool(
             raise ValueError("Invalid MCP Server URL")
 
         # MCP Client 연결 및 Tool 호출 과정에 전체 Timeout 적용
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(settings.mcp_timeout_seconds):
 
             # 인증 정보와 Trace Context를 포함하는 HTTP Client 생성
             async with httpx2.AsyncClient(
                 headers=headers,
-                timeout=httpx2.Timeout(8.0),
+                timeout=httpx2.Timeout(settings.mcp_http_timeout_seconds),
                 follow_redirects=False,
                 trust_env=False,
             ) as http_client:
