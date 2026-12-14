@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from app.agent.request_scope import RequestDecision, classify_request_scope
 from app.schemas.chat import ChatTurn
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 @pytest.mark.parametrize("route,evidence", [
     ("LOOKUP", ["BOOKING_AVAILABILITY"]),
@@ -67,8 +69,28 @@ async def test_classifier_uses_history_for_follow_up():
     system, user = structured.ainvoke.call_args.args[0]
     assert "이미 확인한 정보는 다시 묻지 마세요" in system.content
     assert json.loads(user.content) == {
-        "history": [turn.model_dump() for turn in history],
+        "history": [
+            {
+                "role": "user",
+                "content": "작업지시의 방문 가능 시간을 확인하고 싶어.",
+            },
+            {
+                "role": "assistant",
+                "content": "어떤 작업지시의 어느 날짜를 확인할까요?",
+            },
+            {
+                "role": "user",
+                "content": "작업지시 3번",
+            },
+            {
+                "role": "assistant",
+                "content": "방문 희망 날짜를 알려주시겠어요?",
+            },
+        ],
         "message": "2026-12-14",
+        "today_kst": datetime.now(
+            ZoneInfo("Asia/Seoul")
+        ).date().isoformat(),
     }
 
 
