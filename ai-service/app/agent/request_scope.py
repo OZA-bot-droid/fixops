@@ -288,6 +288,7 @@ async def classify_request_scope(
     input_budget: int,
     role: str | None = None,
     available_tool_names: tuple[str, ...] = (),
+    standalone_only: bool = False,
 ) -> RequestDecision:
     """사용자 질문과 대화 문맥을 기반으로 업무 범위를 판별"""
 
@@ -319,6 +320,18 @@ async def classify_request_scope(
             "관리 범위의 작업지시 목록은 WORKORDER_SEARCH로 분류하세요. "
             "제공된 검색 Tool이 지원하지 않는 담당자 이름 필터를 요청하거나 약속하지 마세요. "
         )
+    if standalone_only:
+        role_instruction += (
+            " 이번 분류에는 이전 대화가 제공되지 않습니다. 현재 질문만으로 "
+            "실행 경로, 조회 대상, 조건 및 비교 기준을 모두 결정할 수 있을 때만 "
+            "독립적인 요청으로 분류하세요. 이전 결과의 재설명, 지시어로 가리킨 대상, "
+            "이전 조회값과의 비교, 날짜만 입력한 후속 질문 등 이전 대화가 필요하거나 "
+            "독립적으로 처리할 수 있는지 불확실하면 UNCLEAR로 분류하세요. "
+            "예: 지금은?, 해당 작업지시의 담당자는?, 담당자가 변경됐는지 확인해 줘, "
+            "2026-12-15, 아까 조회한 문서를 다시 설명해 줘. "
+            "독립적인 요청에는 기존 분류 규칙을 그대로 적용하세요. "
+        )
+
     system = SystemMessage(content=SCOPE_SYSTEM_MESSAGE + role_instruction)
 
     user_message = HumanMessage(

@@ -846,3 +846,142 @@ async def test_asset_search_avoids_unnecessary_detail_tool(monkeypatch, evidence
 
     await orchestrator.run_agent("설비 정보를 알려줘.", make_user(), tools=tools)
     assert {t.name for t in orchestrator.create_agent.call_args.kwargs["tools"]} == expected_names
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route,message", [
+    ("IDENTITY", "너는 어떤 기능을 사용할 수 있어?"),
+    ("OUT_OF_SCOPE", "오늘 저녁 메뉴를 추천해줘."),
+    ("MUTATION_ONLY", "펌프 재고를 100개로 변경해줘."),
+])
+async def test_standalone_notice_does_not_inherit_document_acl(monkeypatch, route, message):
+    from app.schemas.chat import ChatTurn
+    from app.conversations.access import mask_inaccessible_messages, REVOKED_MESSAGE
+
+    agent = setup_agent(monkeypatch)
+    classify = AsyncMock(return_value=RequestDecision(route=route, required_evidence=[]))
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    history = [
+        ChatTurn(role="user", content="문서 요약"),
+        ChatTurn(role="assistant", content="비공개 문서 내용"),
+    ]
+    sources = [{"kind": "access_dependencies", "ids": [12]}]
+    answer = await orchestrator.run_agent(
+        message, make_user(), history, on_history_discarded=sources.clear,
+    )
+
+    classify.assert_awaited_once()
+    assert classify.call_args.kwargs["history"] is None
+    assert classify.call_args.kwargs["standalone_only"] is True
+    assert sources == []
+    agent.ainvoke.assert_not_awaited()
+    messages = [
+        {"role": "assistant", "content": history[-1].content,
+         "sources": [{"document_id": 12, "filename": "manual.pdf", "page_number": 1}]},
+        {"role": "assistant", "content": answer, "sources": sources},
+    ]
+    masked = mask_inaccessible_messages(messages, set())
+    assert masked[0]["content"] == REVOKED_MESSAGE
+    assert masked[1]["content"] == answer
+
+
+@pytest.mark.asyncio
+async def test_standalone_lookup_discards_history_before_collecting_fresh_sources(monkeypatch):
+    from app.schemas.chat import ChatTurn
+    from app.conversations.access import mask_inaccessible_messages
+
+    agent = setup_agent(monkeypatch)
+    classify = AsyncMock(return_value=RequestDecision(
+        route="LOOKUP", required_evidence=["INVENTORY_QUANTITY"],
+    ))
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    history = [
+        ChatTurn(role="user", content="문서 요약"),
+        ChatTurn(role="assistant", content="비공개 문서 내용"),
+    ]
+    sources = [{"kind": "access_dependencies", "ids": [12]}]
+
+    async def execute(payload, **kwargs):
+        assert sources == []
+        assert payload["messages"][1:] == [
+            {"role": "user", "content": "펌프의 현재 재고를 알려줘."},
+        ]
+        sources.append({"kind": "inventory_read"})
+        return {"messages": [
+            ToolMessage(name="search_parts", tool_call_id="call_parts",
+                        content=json.dumps({"ok": True, "toolName": "search_parts"})),
+            AIMessage(content="현재 재고 37개", response_metadata={"finish_reason": "stop"}),
+        ]}
+
+    agent.ainvoke.side_effect = execute
+    answer = await orchestrator.run_agent(
+        "펌프의 현재 재고를 알려줘.", make_user(), history,
+        tools=[SimpleNamespace(name="search_parts")],
+        on_history_discarded=sources.clear,
+    )
+    assert classify.await_count == 1
+    assert sources == [{"kind": "inventory_read"}]
+    from app.conversations.access import INVENTORY_READ, REVOKED_MESSAGE
+    messages = [{"role": "assistant", "content": answer, "sources": sources}]
+    assert mask_inaccessible_messages(messages, {INVENTORY_READ})[0]["content"] == answer
+    assert mask_inaccessible_messages(messages, set())[0]["content"] == REVOKED_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_contextual_follow_up_retains_inherited_acl(monkeypatch):
+    from app.schemas.chat import ChatTurn
+    from app.conversations.access import mask_inaccessible_messages, REVOKED_MESSAGE
+
+    agent = setup_agent(monkeypatch, result={"messages": [
+        AIMessage(content="이전 문서 요약", response_metadata={"finish_reason": "stop"}),
+    ]})
+    classify = AsyncMock(side_effect=[
+        RequestDecision(route="UNCLEAR", required_evidence=[]),
+        RequestDecision(route="DIRECT_ANSWER", required_evidence=[]),
+    ])
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    history = [
+        ChatTurn(role="user", content="문서 요약"),
+        ChatTurn(role="assistant", content="비공개 문서 내용"),
+    ]
+    sources = [{"kind": "access_dependencies", "ids": [12]}]
+    answer = await orchestrator.run_agent(
+        "아까 조회한 내용을 다시 설명해줘.", make_user(), history,
+        on_history_discarded=sources.clear,
+    )
+    assert classify.await_count == 2
+    assert classify.call_args_list[0].kwargs["history"] is None
+    assert classify.call_args_list[1].kwargs["history"] == history
+    assert "standalone_only" not in classify.call_args_list[1].kwargs
+    assert agent.ainvoke.call_args.args[0]["messages"][1:3] == [
+        turn.model_dump() for turn in history
+    ]
+    assert sources == [{"kind": "access_dependencies", "ids": [12]}]
+    messages = [{"role": "assistant", "content": answer, "sources": sources}]
+    assert mask_inaccessible_messages(messages, set())[0]["content"] == REVOKED_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_low_model_budget_keeps_context_and_acl(monkeypatch):
+    from app.schemas.chat import ChatTurn
+
+    setup_agent(monkeypatch)
+    orchestrator.get_settings.return_value.agent_model_call_limit = 4
+    classify = AsyncMock(return_value=RequestDecision(route="IDENTITY", required_evidence=[]))
+    monkeypatch.setattr(orchestrator, "classify_request_scope", classify)
+    history = [ChatTurn(role="assistant", content="이전 문서 내용")]
+    discard = Mock()
+    await orchestrator.run_agent(
+        "어떤 기능이 있어?", make_user(), history, on_history_discarded=discard,
+    )
+    classify.assert_awaited_once()
+    assert classify.call_args.kwargs["history"] == history
+    discard.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_run_chat_forwards_history_discard_callback(monkeypatch):
+    mock_agent = AsyncMock(return_value="answer")
+    monkeypatch.setattr(service, "run_agent", mock_agent)
+    discard = Mock()
+    await service.run_chat("question", make_user(), on_history_discarded=discard)
+    assert mock_agent.call_args.kwargs["on_history_discarded"] is discard

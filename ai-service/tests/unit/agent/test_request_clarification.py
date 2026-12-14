@@ -99,25 +99,36 @@ def test_asset_classifier_prefers_visible_identifiers():
     ("ADMIN", ("search_work_orders",), "관리 범위의 작업지시 목록은 WORKORDER_SEARCH"),
 ])
 async def test_classifier_receives_authenticated_role_and_tools(role, tools, expected):
-
     structured = Mock()
     structured.ainvoke = AsyncMock(return_value={
         "parsed": RequestDecision(route="UNCLEAR", required_evidence=[]),
         "parsing_error": None,
     })
-
     model = Mock()
     model.with_structured_output.return_value = structured
     await classify_request_scope(
-        model=model,
-        message="작업지시 목록",
-        model_name="gpt-4o",
-        input_budget=24000,
-        role=role,
-        available_tool_names=tools,
+        model=model, message="작업지시 목록", model_name="gpt-4o",
+        input_budget=24000, role=role, available_tool_names=tools,
     )
-
     system, _ = structured.ainvoke.call_args.args[0]
     assert f"현재 인증된 역할: {role}" in system.content
     assert expected in system.content
     assert tools[0] in system.content
+
+@pytest.mark.asyncio
+async def test_standalone_classifier_instructs_contextual_fallback():
+    structured = Mock()
+    structured.ainvoke = AsyncMock(return_value={
+        "parsed": RequestDecision(route="UNCLEAR", required_evidence=[]),
+        "parsing_error": None,
+    })
+    model = Mock()
+    model.with_structured_output.return_value = structured
+    await classify_request_scope(
+        model=model, message="2026-12-15", model_name="gpt-4o",
+        input_budget=24000, standalone_only=True,
+    )
+    system, user = structured.ainvoke.call_args.args[0]
+    assert "이전 대화가 필요하거나" in system.content
+    assert "불확실하면 UNCLEAR로 분류하세요" in system.content
+    assert json.loads(user.content)["history"] == []

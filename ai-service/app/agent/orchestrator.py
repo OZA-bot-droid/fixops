@@ -59,6 +59,7 @@ async def run_agent(
     *,
     tools: list | None = None,
     on_event=None,
+    on_history_discarded=None,
 ) -> str:
     """사용자 요청과 접근 범위를 기반으로 Agent를 실행하고 조회 근거를 검증하여 최종 답변을 반환"""
     settings = get_settings()
@@ -96,11 +97,9 @@ async def run_agent(
             model_limit = settings.agent_model_call_limit
             input_budget = settings.agent_input_token_budget
 
-            # Model 호출 횟수 및 입력 Token Budget 설정
-            decision = await classify_request_scope(
+            classification_args = dict(
                 model=model,
                 message=message,
-                history=history,
                 model_name=settings.openai_model,
                 input_budget=input_budget,
                 role=user.role,
@@ -108,8 +107,28 @@ async def run_agent(
                 if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN") else (),
             )
 
-            # 요청 분류에 사용한 Model 호출 횟수 차감
-            model_limit -= 1
+            # ACL 의존성이 있는 이력은 현재 질문만으로 처리할 수 있는지 먼저 확인한다.
+            # 독립적인 경로에서는 분류와 답변 생성 모두 이전 이력을 사용하지 않는다.
+            # 문맥이 필요한 경우 기존 이력과 권한 의존성을 유지하여 재분류한다.
+            # 낮은 Model 호출 제한에서는 기존 실행 경로를 유지한다.
+            decision = None
+            if history and on_history_discarded is not None and model_limit >= 5:
+                candidate = await classify_request_scope(
+                    **classification_args, history=None, standalone_only=True,
+                )
+                model_limit -= 1
+                if candidate.route != "UNCLEAR":
+                    history = None
+                    # Tool 실행 전에만 상속된 Source를 제거한다.
+                    on_history_discarded()
+                    decision = candidate
+                    logger.info("[AI HISTORY] standalone request: inherited context excluded")
+
+            if decision is None:
+                decision = await classify_request_scope(
+                    **classification_args, history=history,
+                )
+                model_limit -= 1
 
             logger.info(
                 "[AI ROUTING] route=%s evidence=%s",

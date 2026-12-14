@@ -2,62 +2,63 @@
 
 import asyncio
 import logging
+import anyio
+from uuid import UUID
 
 # 최종 답변에 사용된느 Source 목록을 별도로 복사하기 위해 사용
 # Tool에서 관리하던 원본 Source 목록이 변경되더라도 확정된 권한 의존성에 영향을 주지 않도록 하는 목적
 from copy import deepcopy
-from uuid import UUID
-
-import anyio
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
 from app.agent.tools.asset_tools import create_asset_tools
+from app.agent.tools.workorder_tools import create_workorder_tools
 from app.agent.tools.booking_tools import create_booking_tools
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
-from app.agent.tools.workorder_tools import create_workorder_tools
+
 from app.api.dependencies.authorization import (
+    authorize_household_chat,
     authorize_admin_permission,
     authorize_document_access,
-    authorize_household_chat,
 )
+
 from app.conversations.access import (
-    ASSET_READ,
-    INVENTORY_READ,
     await_access_checks,
+    INVENTORY_READ,
+    ASSET_READ,
+    filter_history_messages,
+    inherited_access_dependencies,
+    effective_document_role,
+    require_document_sources,
+    require_document_acl,
+    require_inventory_sources,
+    effective_inventory_access,
+    effective_cached_inventory_access,
     effective_asset_access,
     effective_cached_asset_access,
-    effective_cached_inventory_access,
-    effective_document_role,
-    effective_inventory_access,
-    filter_history_messages,
-    filter_workorder_history,
+    require_asset_sources,
     get_allowed_document_ids,
-    has_workorder_dependency,
-    inherited_access_dependencies,
     mask_cached_response,
     message_is_accessible,
     referenced_document_ids,
-    require_asset_sources,
-    require_document_acl,
-    require_document_sources,
-    require_inventory_sources,
+    filter_workorder_history,
     require_workorder_sources,
+    has_workorder_dependency,
     resolve_workorder_access,
     workorder_sources_accessible,
 )
 from app.conversations.history import (
     allocate_history_budget,
+    selected_history_sources,
     build_conversation_history,
     count_history_tokens,
     history_search_terms,
-    selected_history_sources,
     trim_history_by_tokens,
 )
-from app.conversations.incremental_summary import load_or_refresh_summary
 from app.conversations.summarizer import build_older_summary_with_messages
+from app.conversations.incremental_summary import load_or_refresh_summary
 from app.core.config import get_settings
 from app.db.connection import connect_database
 from app.db.repositories import conversation_repository as repo
@@ -299,15 +300,15 @@ def _guard_stream_events(
                     ids = referenced_document_ids([candidate])
 
                     # 위의 권한 검증이 모두 성공한 경우에만 업무별 접근권한 적용
-                    scope = {
-                        "document_ids": ids,
-                        "member_id": user.member_id,
-                        "organization_id": user.organization_id,
-                        "complex_id": complex_id,
-                        "role": user.role,
-                        "inventory_allowed": INVENTORY_READ in ids,
-                        "asset_allowed": ASSET_READ in ids,
-                    }
+                    scope = dict(
+                        document_ids=ids,
+                        member_id=user.member_id,
+                        organization_id=user.organization_id,
+                        complex_id=complex_id,
+                        role=user.role,
+                        inventory_allowed=INVENTORY_READ in ids,
+                        asset_allowed=ASSET_READ in ids,
+                    )
 
                     if any(i > 0 for i in ids):
                         with connect_database() as connection:
@@ -872,6 +873,9 @@ async def send_conversation_message(
             body.message,
             user,
             history,
+            # 현재 Source는 이전 대화의 의존성뿐이다. Agent가 이력을 사용하지
+            # 않는 경로를 선택한 경우에만 Tool 실행 전에 같은 리스트를 비운다.
+            **({"on_history_discarded": sources.clear} if sources else {}),
             **(
                 {"on_event": _guard_stream_events(
                     on_event,
