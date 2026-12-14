@@ -394,6 +394,17 @@ services:
       redis: { condition: service_healthy }
     restart: on-failure
 
+  monitoring:
+    build: { context: ./monitoring-service }
+    restart: unless-stopped
+    environment:
+      RABBITMQ_USER: ${RABBITMQ_USER:-fixops_local}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
+    volumes:
+      - fixops_monitor_data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   frontend:
     build: { context: ./frontend }
     ports:
@@ -406,3 +417,4 @@ volumes:
   fixops_pgdata:
   fixops_redisdata:
   fixops_rabbitdata:
+  fixops_monitor_data:

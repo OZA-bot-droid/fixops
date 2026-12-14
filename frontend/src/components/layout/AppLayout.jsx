@@ -40,6 +40,7 @@ const roleLabels = {
   PLATFORM_ADMIN: "플랫폼 관리자",
 };
 const titles = {
+  "/platform/monitoring": "장애 현황",
   "/member/applications": "내 신청 내역",
   "/member": "내 대시보드",
   "/organizations/apply": "새로운 조직 개설",

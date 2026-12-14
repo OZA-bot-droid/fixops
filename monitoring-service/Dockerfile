@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+RUN groupadd -g 10001 monitor && useradd -u 10001 -g monitor -M monitor && mkdir /data && chown monitor:monitor /data
+WORKDIR /app
+COPY monitor.py /app/monitor.py
+USER 10001:10001
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+EXPOSE 8095
+CMD ["python", "/app/monitor.py"]
