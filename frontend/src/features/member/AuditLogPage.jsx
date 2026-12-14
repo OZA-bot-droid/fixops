@@ -130,11 +130,15 @@ export default function AuditLogPage() {
             onChange={(e) => setOperation(e.target.value)}
           >
             <option value="">전체 이벤트</option>
-            {Object.entries(operations).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(operations)
+              .filter(
+                ([key]) => key !== "JOIN_REQUEST" && key !== "JOIN_DECISION",
+              )
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
           </Field>
           <Field
             label="조회 기간"
@@ -159,7 +163,13 @@ export default function AuditLogPage() {
             onClick={() => {
               setOperation("");
               setDays("30");
-              setQuery((q) => ({ ...q, operation: "", days: 30, page: 0, revision: q.revision + 1 }));
+              setQuery((q) => ({
+                ...q,
+                operation: "",
+                days: 30,
+                page: 0,
+                revision: q.revision + 1,
+              }));
             }}
           >
             조건 초기화
@@ -229,8 +239,10 @@ export default function AuditLogPage() {
                       {row.actor_name || `회원 #${row.actor_id}`}
                     </td>
                     <td className="px-4 py-3">
-                      {row.operation === "HOUSEHOLD_GENERATE" ? "단지" : types[row.target_type] || row.target_type} #
-                      {row.target_id}
+                      {row.operation === "HOUSEHOLD_GENERATE"
+                        ? "단지"
+                        : types[row.target_type] || row.target_type}{" "}
+                      #{row.target_id}
                     </td>
                     <td className="px-4 py-3">{state(row.before_state)}</td>
                     <td className="px-4 py-3">{state(row.after_state)}</td>
