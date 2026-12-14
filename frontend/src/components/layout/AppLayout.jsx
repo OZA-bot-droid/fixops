@@ -1,3 +1,4 @@
+// FIXOPS_HOME_MODULAR_V3
 import { allowsBusinessRoute, allowsBuildingOnboarding } from "../../features/member/businessPermissionPolicy.mjs";
 import { memberRouteAllowed } from "../../features/member/memberManagementPolicy.mjs";
 import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
@@ -162,7 +163,8 @@ function LayoutContent() {
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <Outlet />
+          {/* FIXOPS_HOME_MODULAR_V3 */}
+          <Outlet context={{ visibleNav }} />
           {aiAllowed && (
             <AIChatDrawer
               key={JSON.stringify([user?.id, activeMembershipId, activeOrganizationId, activeComplexId, activeOrganizationKind, activeRole])}
