@@ -48,6 +48,8 @@ class Settings(BaseSettings):
 
     # MCP
     mcp_server_url: str = Field(default="http://localhost:8090/mcp")
+    mcp_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
+    mcp_http_timeout_seconds: float = Field(default=25.0, gt=0, le=60)
 
     # 실제 업무 Tool 인증 계약 완료 전에는 비활성화
     mcp_tools_enabled: bool = False
@@ -56,7 +58,7 @@ class Settings(BaseSettings):
 
     # Agent 실행 설정
     agent_recursion_limit: int = Field(default=16, ge=4, le=50)
-    agent_timeout_seconds: int = Field(default=60, ge=10, le=180)
+    agent_timeout_seconds: int = Field(default=120, ge=10, le=180)
     agent_model_call_limit: int = Field(default=6, ge=1, le=25)
     agent_tool_call_limit: int = Field(default=10, ge=1, le=50)
     agent_input_token_budget: int = Field(default=24000, ge=1000, le=100000)
@@ -92,10 +94,10 @@ class Settings(BaseSettings):
     agent_history_token_budget: int = Field(default=6000, ge=1000, le=30000)
 
     # 외부 AI 제공자 호출
-    llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    llm_timeout_seconds: float = Field(default=60.0, gt=0, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=3)
 
-    embedding_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    embedding_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
     embedding_max_retries: int = Field(default=1, ge=0, le=3)
 
     # Member Service 권한 검증

@@ -18,9 +18,10 @@ async def run_chat(
     *,
     tools: list | None = None,
     on_event=None,
+    on_history_discarded=None,
 ) -> str:
     try:
-        if tools is None and on_event is None:
+        if tools is None and on_event is None and on_history_discarded is None:
             return await run_agent(message, user, history)
 
         return await run_agent(
@@ -29,6 +30,8 @@ async def run_chat(
             history,
             tools=tools,
             **({"on_event": on_event} if on_event is not None else {}),
+            **({"on_history_discarded": on_history_discarded}
+               if on_history_discarded is not None else {}),
         )
 
     except (

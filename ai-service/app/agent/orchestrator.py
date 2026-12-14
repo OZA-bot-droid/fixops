@@ -26,6 +26,7 @@ from app.agent.request_scope import (
     classify_request_scope,
     OUT_OF_SCOPE_MESSAGE,
     SCOPE_CHANGE_MESSAGE,
+    TECHNICIAN_WORKORDER_MESSAGE,
     UNCLEAR_MESSAGE,
     READ_ONLY_MESSAGE,
 )
@@ -39,7 +40,7 @@ LOOKUP_UNAVAILABLE_MESSAGE = (
 
 # 서버에서 확인한 Tool 이름만 사용하고 실제 ID나 거부 사유는 노출하지 않는다.
 _LOOKUP_UNAVAILABLE_MESSAGES = {
-    "get_asset_info": "해당 설비 정보를 확인하지 못했어요. 설비 번호나 설비 코드를 확인해 주세요.",
+    "get_asset_info": "해당 설비 정보를 확인하지 못했어요. 설비명이나 설비 코드를 확인해 주세요.",
     "search_assets": "설비 정보를 확인하지 못했어요. 설비명, 설비 코드 또는 검색 조건을 확인해 주세요.",
     "get_part_stock": "해당 부품의 재고 정보를 확인하지 못했어요. 부품 번호나 SKU를 확인해 주세요.",
     "search_parts": "부품 및 재고 정보를 확인하지 못했어요. 부품명이나 검색 조건을 확인해 주세요.",
@@ -58,6 +59,7 @@ async def run_agent(
     *,
     tools: list | None = None,
     on_event=None,
+    on_history_discarded=None,
 ) -> str:
     """사용자 요청과 접근 범위를 기반으로 Agent를 실행하고 조회 근거를 검증하여 최종 답변을 반환"""
     settings = get_settings()
@@ -95,17 +97,38 @@ async def run_agent(
             model_limit = settings.agent_model_call_limit
             input_budget = settings.agent_input_token_budget
 
-            # Model 호출 횟수 및 입력 Token Budget 설정
-            decision = await classify_request_scope(
+            classification_args = dict(
                 model=model,
                 message=message,
-                history=history,
                 model_name=settings.openai_model,
                 input_budget=input_budget,
+                role=user.role,
+                available_tool_names=tuple(sorted({tool.name for tool in (tools or [])}))
+                if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN") else (),
             )
 
-            # 요청 분류에 사용한 Model 호출 횟수 차감
-            model_limit -= 1
+            # ACL 의존성이 있는 이력은 현재 질문만으로 처리할 수 있는지 먼저 확인한다.
+            # 독립적인 경로에서는 분류와 답변 생성 모두 이전 이력을 사용하지 않는다.
+            # 문맥이 필요한 경우 기존 이력과 권한 의존성을 유지하여 재분류한다.
+            # 낮은 Model 호출 제한에서는 기존 실행 경로를 유지한다.
+            decision = None
+            if history and on_history_discarded is not None and model_limit >= 5:
+                candidate = await classify_request_scope(
+                    **classification_args, history=None, standalone_only=True,
+                )
+                model_limit -= 1
+                if candidate.route != "UNCLEAR":
+                    history = None
+                    # Tool 실행 전에만 상속된 Source를 제거한다.
+                    on_history_discarded()
+                    decision = candidate
+                    logger.info("[AI HISTORY] standalone request: inherited context excluded")
+
+            if decision is None:
+                decision = await classify_request_scope(
+                    **classification_args, history=history,
+                )
+                model_limit -= 1
 
             logger.info(
                 "[AI ROUTING] route=%s evidence=%s",
@@ -119,6 +142,11 @@ async def run_agent(
 
             if decision.route == "SCOPE_CHANGE":
                 return SCOPE_CHANGE_MESSAGE
+
+            if decision.route == "OTHER_ASSIGNEE_LOOKUP":
+                if user.role == "TECHNICIAN":
+                    return TECHNICIAN_WORKORDER_MESSAGE
+                return UNCLEAR_MESSAGE
 
             if decision.route == "UNCLEAR":
                 return decision.clarification or UNCLEAR_MESSAGE
@@ -152,6 +180,16 @@ async def run_agent(
             # 업무 데이터 조회가 필요 없는 요청에는 Tool 제공 제한
             if decision.route == "DIRECT_ANSWER":
                 agent_tools = []
+
+            # 기술자에게 조직 전체 목록을 제공하지 않는다.
+            if user.role == "TECHNICIAN" and "WORKORDER_SEARCH" in decision.required_evidence:
+                return TECHNICIAN_WORKORDER_MESSAGE
+
+            # 설비 검색과 상세의 반환 필드는 동일하다. 단순 설비 검색 요청에서
+            # 상세 Tool을 제외하여 같은 설비에 대한 불필요한 MCP 재호출을 방지한다.
+            # 복합 조회와 명시적인 ID 상세 조회에는 기존 Tool을 유지한다.
+            if decision.required_evidence == ["ASSET_SEARCH"]:
+                agent_tools = [t for t in agent_tools if t.name != "get_asset_info"]
 
             # 분류된 조회 근거를 필수 Tool Group으로 변환
             required = required_tool_groups(decision)
@@ -687,10 +725,10 @@ def build_system_message(
         "과거 대화의 재고는 과거 조회 결과이며 현재 재고의 근거가 될 수 없습니다.",
         "과거 조회 시각은 해당 답변의 조회 출처와 대조하세요. 최신 과거 조회라고 단정하려면 동일 부품의 조회임을 확인하세요.",
         "단일 부품의 현재 수량만 요청하면 안전재고 미만 목록을 추가 조회하지 마세요.",
-        "업무 데이터 조회 시각은 화면의 업무 데이터 조회 출처에 KST로 표시되므로 "
+        "업무 데이터 조회 시각은 조회 출처의 상세 정보에 보존되며 답변 하단 시간은 답변 저장 시각입니다. "
         "답변 본문에는 기본적으로 checkedAt 조회 시각을 중복 출력하지 마세요. "
         "사용자가 조회 시각을 명시적으로 요청하면 실제 checkedAt을 한국 표준시(KST, UTC+09:00)로 "
-        "정확히 변환하고 날짜 변경까지 반영하세요. 정확한 변환이 어려우면 화면의 조회 출처를 안내하세요. "
+        "정확히 변환하고 날짜 변경까지 반영하세요. 정확한 변환이 어려우면 조회 출처의 상세 정보를 안내하고 답변 저장 시각을 조회 시각으로 대체하지 마세요. "
         "업무 발생 시각이나 방문 가능 시간은 조회 시각과 구분하세요.",
         "부품명이나 SKU가 불명확하고 여러 후보가 있으면 임의로 선택하지 말고 확인을 요청하세요.",
     ])
@@ -793,6 +831,10 @@ def build_system_message(
                 "설비명, 설비 코드 또는 카테고리를 기준으로 "
                 "등록된 설비를 찾을 때는 search_assets를 사용하세요. "
                 "검색어는 사용자의 요청에 근거하여 지정하세요. "
+                "search_assets는 개별 설비 상세 조회와 동일한 등록 정보 필드를 반환합니다. "
+                "검색에서 확인한 정보로 답변하고 동일 설비의 상세 조회를 반복하지 마세요. "
+                "사용자에게 내부 설비 ID를 요구하지 말고 화면에서 확인 가능한 설비명이나 설비 코드를 우선 질문하세요. "
+                "설비 코드가 숫자로만 구성되어 있어도 내부 ID로 추정하지 마세요. "
                 "검색어 없이 전체 설비 목록을 조회할 수 있다고 "
                 "설명하지 마세요. "
                 "검색 결과가 여러 개라면 임의로 하나를 선택하지 마세요. "
@@ -803,7 +845,8 @@ def build_system_message(
 
         if "get_asset_info" in available_tool_names:
             instructions.append(
-                "설비 ID가 확인된 경우 get_asset_info를 사용하세요. "
+                "사용자가 내부 설비 ID를 명시하거나 검색 결과에서 ID를 확인한 경우에만 필요에 따라 get_asset_info를 사용하세요. "
+                "검색 결과에 필요한 정보가 모두 포함되어 있으면 추가 상세 조회를 생략하세요. "
                 "설비 ID와 설비 코드를 구분하고 "
                 "확인되지 않은 설비 ID를 임의로 생성하지 마세요."
             )
