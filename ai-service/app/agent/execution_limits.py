@@ -18,6 +18,14 @@ def build_execution_middleware(*, model_limit: int, tool_limit: int):
             self.tool_calls = 0
             self.batch_skipped = False
 
+        def can_retry_with_tool(self) -> bool:
+            """재판단과 그 Tool 결과를 처리할 모델 호출 여유가 있는지 확인."""
+            return (
+                not self.batch_skipped
+                and self.model_calls + 2 <= model_limit
+                and self.tool_calls < tool_limit
+            )
+
         async def awrap_model_call(self, request, handler):
             if self.model_calls >= model_limit:
                 raise HTTPException(503, "AI 모델 호출 제한을 초과했습니다.")

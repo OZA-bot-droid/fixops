@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 
-from app.agent.freshness import required_tool_groups, successful_tools
+from app.agent.freshness import build_freshness_middleware, required_tool_groups, successful_tools
 from app.agent.token_budget import build_budget_middleware
 from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
@@ -20,6 +22,7 @@ from app.agent.final_answer import (
 from app.core.config import get_settings
 from app.core.exceptions import LookupUnavailable
 from app.integrations.llm import get_llm
+from app.integrations.booking_confirmation import decode_confirmation_key
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.chat import ChatTurn
 from app.agent.request_scope import (
@@ -32,6 +35,32 @@ from app.agent.request_scope import (
 )
 
 logger = logging.getLogger(__name__)
+
+BOOKING_CONFIRMATION_MESSAGE = (
+    "예약 취소에는 예약 번호와 취소 사유가 필요합니다. "
+    "예: 예약 7번 취소해 줘. 취소 사유: 방문 일정 변경. "
+    "채팅에 예약 취소 확인 카드가 표시되면 해당 카드에서, 표시되지 않으면 상단 방문 예약 버튼에서 진행해 주세요. "
+    "대상과 시간을 다시 확인한 후 최종 확인 버튼을 눌러야 실제 예약이 변경됩니다. "
+    "현재 예약이 생성되거나 취소된 것은 아닙니다."
+)
+
+
+def booking_confirmation_available(settings, user: VerifiedUserContext, tools: list | None) -> bool:
+    """현재 사용자와 서버 설정에서 예약 확인 경로를 안내할 수 있는지 확인."""
+    if (
+        user.account_type != "PERSONAL"
+        or user.role not in ("ADMIN", "TECHNICIAN")
+        or not getattr(settings, "booking_confirmation_enabled", False)
+        or not getattr(settings, "booking_tools_enabled", False)
+        or not getattr(settings, "mcp_tools_enabled", False)
+        or not any(tool.name == "get_available_slots" for tool in (tools or []))
+    ):
+        return False
+    try:
+        decode_confirmation_key(settings.workorder_grpc_confirmation_key)
+    except (ValueError, AttributeError):
+        return False
+    return True
 
 LOOKUP_UNAVAILABLE_MESSAGE = (
     "요청하신 업무 정보를 모두 확인하지 못했어요. "
@@ -107,6 +136,10 @@ async def run_agent(
                 if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN") else (),
             )
 
+            confirmation_available = booking_confirmation_available(settings, user, tools)
+            if confirmation_available:
+                classification_args["booking_confirmation_enabled"] = True
+
             # ACL 의존성이 있는 이력은 현재 질문만으로 처리할 수 있는지 먼저 확인한다.
             # 독립적인 경로에서는 분류와 답변 생성 모두 이전 이력을 사용하지 않는다.
             # 문맥이 필요한 경우 기존 이력과 권한 의존성을 유지하여 재분류한다.
@@ -150,6 +183,9 @@ async def run_agent(
 
             if decision.route == "UNCLEAR":
                 return decision.clarification or UNCLEAR_MESSAGE
+
+            if decision.route == "BOOKING_CONFIRMATION":
+                return BOOKING_CONFIRMATION_MESSAGE if confirmation_available else READ_ONLY_MESSAGE
 
             if decision.route == "MUTATION_ONLY":
                 return READ_ONLY_MESSAGE
@@ -266,6 +302,24 @@ async def run_agent(
                 ),
             )
 
+            if confirmation_available and set(decision.required_evidence) & {
+                "WORKORDER_SEARCH", "WORKORDER_MY_SEARCH", "WORKORDER_DETAIL", "BOOKING_AVAILABILITY",
+            }:
+                messages[0]["content"] += (
+                    " 예약 준비 요청이면 먼저 확인된 작업지시와 방문 날짜를 사용하세요. "
+                    "본인 작업지시 목록 조회 결과가 한 건이고 날짜가 확인되면 get_available_slots가 제공되는 경우 해당 ID로 반드시 조회하세요. "
+                    "방문 가능 시간을 묻는 요청에 목록 조회만 수행한 뒤 조회하겠다고 답변하지 마세요. "
+                    "여러 건이면 임의로 선택하지 말고 실제 조회된 작업지시 목록을 표시하여 선택을 요청하세요. "
+                    "오전 등 희망 시간대는 KST 기준으로 실제 반환된 후보만 필터링하세요. "
+                    "날짜 또는 작업지시가 불명확하면 필요한 정보만 질문하세요. "
+                    "예약 생성 요청에서 사용자가 시작 시간을 명시했고 이번 조회의 실제 후보와 일치하면, "
+                    "작업지시 ID와 YYYY년 M월 D일, HH:mm~HH:mm(KST) 형식의 한 후보를 명확히 표시하세요. "
+                    "시간이 불명확하거나 후보가 여러 개이면 사용자가 시간을 선택하도록 질문하세요. "
+                    "선택된 후보는 채팅의 예약 최종 확인 카드에서 확인하도록 안내하되 "
+                    "카드가 표시되지 않으면 채팅 상단 방문 예약 버튼을 사용하도록 안내하세요. "
+                    "실제 예약 생성이나 취소가 이루어졌다고 말하지 마세요."
+                )
+
             if decision.route == "DIRECT_ANSWER":
                 messages[0]["content"] += (
                     " 이번 요청에는 업무 조회 Tool이 "
@@ -310,7 +364,8 @@ async def run_agent(
                 messages[0]["content"] += (
                     " 지금은 업무 조회 단계입니다. 필요한 Tool 호출을 모두 마친 뒤 "
                     "사용자에게 보여줄 답변을 작성하지 말고 READY만 출력하세요. "
-                    "Tool이 필요하지 않으면 바로 READY를 출력하세요."
+                    "조회에 필요한 정보가 부족하면 임의의 인자를 만들거나 무리하게 Tool을 호출하지 마세요. "
+                    "추가 조회가 불가능하거나 필요하지 않은 경우 READY를 출력하세요."
                 )
 
             # Model 및 Tool 호출 횟수를 제한하는 Middleware 생성
@@ -319,11 +374,11 @@ async def run_agent(
                 tool_limit=getattr(settings, 'agent_tool_call_limit', 10) - int(summary_data is not None),
             )
 
-            # 개인정보 보호, Token Budget 및 실행 제한이 적용된 Agent 생성
+            # 조회 근거 Middleware를 바깥에 두어 재판단에도 개인정보 보호와 실행 제한을 적용한다.
             agent = create_agent(
                 model=model,
                 tools=agent_tools,
-                middleware=[ModelPrivacyMiddleware(), build_budget_middleware(
+                middleware=[build_freshness_middleware(required, execution), ModelPrivacyMiddleware(), build_budget_middleware(
                     model_name=settings.openai_model,
                     input_budget=input_budget,
                 ), execution],
@@ -393,6 +448,13 @@ async def run_agent(
             # 조회가 거부된 경우 성공 근거로 처리하거나 과거 데이터로 우회하지 않는다.
             # 이미 수집된 출처와 접근 의존성은 상위 서비스의 재검증을 위해 유지한다.
             except LookupUnavailable as exc:
+                # 예약 조회 거부는 기존 작업지시 조회의 성공 여부와 구분한다.
+                if exc.tool_name == "get_available_slots" and exc.status_code == 403:
+                    return (
+                        "해당 작업지시의 방문 가능 시간은 현재 계정의 예약 권한으로 확인할 수 없어요. "
+                        "작업지시의 예약 주체와 접근 권한을 업무 화면에서 확인해 주세요. "
+                        "실제 예약은 변경되지 않았습니다."
+                    )
                 # 복합 조회는 특정 업무만 실패했다고 단정하지 않는다.
                 if (
                     len(decision.required_evidence) == 1
@@ -756,11 +818,12 @@ def build_system_message(
         instructions.append("확인된 작업지시 ID의 상세 조회에는 get_work_order를 사용하세요. 목록 결과가 충분하면 상세 조회를 반복하지 마세요.")
     if "get_available_slots" in available_tool_names:
         instructions.append(
+            f"현재 한국 날짜는 {datetime.now(ZoneInfo('Asia/Seoul')).date().isoformat()}입니다. "
             "get_available_slots에는 확인된 작업지시 ID와 YYYY-MM-DD 날짜만 전달하세요. "
             "대상이나 날짜를 임의로 결정하지 말고 필요한 경우 확인을 요청하세요. "
             "반환된 slots만 방문 가능 후보로 안내하고 timeZone을 기준으로 시간대를 명시하세요. "
             "후보가 없으면 unavailableReason을 바탕으로 안내하며 시간을 계산해 만들어내지 마세요. "
-            "후보 확인 후 실제 예약은 업무 화면에서 진행하도록 안내하세요."
+            "후보 확인 후 실제 예약은 제공된 사용자 확인 화면 또는 업무 화면에서 진행하도록 안내하세요."
         )
     if available_tool_names & {"search_work_orders", "get_my_work_orders"}:
         instructions.append("작업지시 목록의 count는 반환된 건수이며 truncated가 true이면 일부 조회 결과임을 안내하세요.")

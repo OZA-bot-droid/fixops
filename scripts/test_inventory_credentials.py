@@ -24,8 +24,8 @@ class CredentialTest(unittest.TestCase):
         self.assertEqual(validate(enabled),[])
         for flag in ("MCP_TOOLS_ENABLED","WORKORDER_GRPC_ENABLED"):
             self.assertTrue(validate({**enabled,flag:"false"}))
-        for key in ("MCP_SERVICE_KEY","AI_WORKORDER_READ_KEY","WORKORDER_GRPC_SERVICE_KEY"):
-            self.assertTrue(validate({**enabled,key:""}))
+        for key in ("MCP_SERVICE_KEY","AI_WORKORDER_READ_KEY","WORKORDER_GRPC_SERVICE_KEY","WORKORDER_GRPC_CONFIRMATION_KEY"):
+            self.assertTrue(validate({**enabled,key:""}),f"{key} must be required when booking is enabled")
         self.assertTrue(validate({**enabled,"MCP_SERVICE_KEY":enabled["WORKORDER_GRPC_SERVICE_KEY"]}))
     def test_scoped_environment_removes_inherited_keys(self):
         parent = {**{k:"inherited" for k in MANAGED}, "PATH":"fixture"}
@@ -38,7 +38,8 @@ class CredentialTest(unittest.TestCase):
                 else:
                     self.assertNotIn(key,env)
     def test_compose_exact_recipients(self):
-        source = (Path(__file__).resolve().parents[1]/"compose.yml").read_text()
+#         source = (Path(__file__).resolve().parents[1]/"compose.yml").read_text()
+        source = (Path(__file__).resolve().parents[1]/"compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose_mapping_errors(source),[])
         self.assertTrue(compose_mapping_errors(source.replace("INVENTORY_AUTHZ_KEY:", "WRONG_KEY:",1)))
         self.assertTrue(compose_mapping_errors(source.replace("  gateway:\n", "  gateway:\n    environment:\n      INVENTORY_AUTHZ_KEY: ${INVENTORY_AUTHZ_KEY}\n",1)))

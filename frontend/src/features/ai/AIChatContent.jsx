@@ -9,6 +9,9 @@ import AssistantMessage from "./component/AssistantMessage.jsx";
 import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
 import SuggestedQuestions from "./component/SuggestedQuestions.jsx";
 import AIActionModal from "./component/AIActionModal.jsx";
+import BookingConfirmationCard from "./component/BookingConfirmationCard.jsx";
+import BookingConfirmationModal from "./component/BookingConfirmationModal.jsx";
+import { bookingConfirmationApi } from "./api/bookingConfirmationApi.js";
 
 export default function AIChatContent({ compact = false, visible = true }) {
   const {
@@ -41,9 +44,29 @@ export default function AIChatContent({ compact = false, visible = true }) {
     handleDeleteConversation,
     handleSuggestedQuestion: applySuggestedQuestion,
     sendMessage,
+    confirmBookingCard,
+    prepareCancellationCard,
+    dismissBookingCard,
     hasFailedMessage,
     discardFailedMessage,
   } = useAIChat();
+
+  const [bookingScope, setBookingScope] = useState(null);
+  const [bookingModal, setBookingModal] = useState(null);
+  const bookingScopeKey = String(organizationId) + ":" + String(complexId) + ":" + activeRole;
+  const bookingEnabled = capabilities.bookingHint && bookingScope === bookingScopeKey;
+  useEffect(() => {
+    setBookingScope(null);
+    setBookingModal(null);
+    if (!visible || !organizationId || !capabilities.bookingHint) return;
+    const controller = new AbortController();
+    bookingConfirmationApi.status(organizationId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted && data?.enabled === true) setBookingScope(bookingScopeKey);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [visible, organizationId, complexId, activeRole, capabilities.bookingHint, bookingScopeKey]);
 
   const [documentModalOpen, setDocumentModalOpen] = useState(false);
   const closeDocumentModal = useCallback(() => setDocumentModalOpen(false), []);
@@ -599,6 +622,11 @@ export default function AIChatContent({ compact = false, visible = true }) {
               <span>FixOps AI Assistant</span>
             </h2>
 
+            {bookingEnabled && (
+              <Button variant="secondary" disabled={sending} onClick={() => setBookingModal({})}>
+                방문 예약
+              </Button>
+            )}
             {capabilities.documentRead && (
               <Button
                 variant="secondary"
@@ -724,6 +752,14 @@ export default function AIChatContent({ compact = false, visible = true }) {
 
                   {item.role === "assistant" && (
                     <>
+                      {visible && bookingEnabled && item.bookingCard && (
+                        <BookingConfirmationCard
+                          card={item.bookingCard}
+                          onConfirm={() => confirmBookingCard(item.id)}
+                          onPrepareCancellation={(reason) => prepareCancellationCard(item.id, reason)}
+                          onDismiss={() => dismissBookingCard(item.id)}
+                        />
+                      )}
                       <RagSources sources={item.sources} />
                       <CopyAnswerButton content={item.content} createdAt={item.created_at} />
                     </>
@@ -832,6 +868,15 @@ export default function AIChatContent({ compact = false, visible = true }) {
           </form>
         </div>
 
+        {visible && bookingEnabled && bookingModal && (
+          <BookingConfirmationModal
+            key={bookingScopeKey}
+            organizationId={organizationId}
+            complexId={complexId}
+            initial={bookingModal}
+            onClose={() => setBookingModal(null)}
+          />
+        )}
         <DocumentManagementModal
           open={visible && documentModalOpen && capabilities.documentRead}
           onClose={closeDocumentModal}

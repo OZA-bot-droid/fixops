@@ -1,4 +1,5 @@
 """Live booking availability decisions. No grant cache, redirect or fallback."""
+import logging
 import re
 
 import httpx
@@ -6,6 +7,8 @@ from fastapi import HTTPException
 
 from app.core.config import get_settings
 from app.schemas.auth import VerifiedUserContext
+
+logger = logging.getLogger(__name__)
 
 MAX_BATCH = 100
 MAX_ID = 2**63 - 1
@@ -18,6 +21,7 @@ async def authorize_booking_availability(*, user: VerifiedUserContext, complex_i
                                     access_token: str, work_order_ids: list[int]) -> None:
     """Authorize every ID in one batch; return no business data."""
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        logger.warning("[booking authorization] rejected: stage=local_role")
         raise HTTPException(403, "Booking availability access denied")
     if not isinstance(access_token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", access_token):
         raise HTTPException(401, "Authentication required")
@@ -45,7 +49,11 @@ async def authorize_booking_availability(*, user: VerifiedUserContext, complex_i
                 json={"organizationId": user.organization_id, "complexId": complex_id,
                       "workOrderIds": ids})
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        logger.warning("[booking authorization] rejected: stage=transport_or_origin")
         raise HTTPException(503, "Booking availability authorization unavailable") from None
+    # Log only the upstream status, never tokens, IDs, response bodies or headers.
+    if response.status_code != 200:
+        logger.warning("[booking authorization] rejected: stage=workorder_http status=%d", response.status_code)
     if response.status_code in (401, 403):
         raise HTTPException(response.status_code, "Booking availability access denied")
     if response.status_code == 404:
@@ -62,9 +70,21 @@ async def authorize_booking_availability(*, user: VerifiedUserContext, complex_i
                 or not all(_positive(i) for i in data["workOrderIds"])):
             raise ValueError("Invalid decision")
     except (ValueError, KeyError, TypeError, IndexError):
+        logger.warning("[booking authorization] rejected: stage=invalid_response")
         raise HTTPException(503, "Invalid Booking availability authorization response") from None
-    if not (result["success"] and data["allowed"] and data["memberId"] == user.member_id
-            and data["organizationId"] == user.organization_id and data["complexId"] == complex_id
-            and data.get("role") == user.role and data.get("accountType") == "PERSONAL"
-            and data.get("operation") == "BOOKING_WRITE" and data["workOrderIds"] == ids):
+    # Preserve all existing exact-match checks. Only fixed field labels are logged.
+    checks = {
+        "success": result["success"],
+        "allowed": data["allowed"],
+        "memberId": data["memberId"] == user.member_id,
+        "organizationId": data["organizationId"] == user.organization_id,
+        "complexId": data["complexId"] == complex_id,
+        "role": data.get("role") == user.role,
+        "accountType": data.get("accountType") == "PERSONAL",
+        "operation": data.get("operation") == "BOOKING_WRITE",
+        "workOrderIds": data["workOrderIds"] == ids,
+    }
+    mismatches = [field for field, matches in checks.items() if not matches]
+    if mismatches:
+        logger.warning("[booking authorization] rejected: stage=decision_mismatch fields=%s", ",".join(mismatches))
         raise HTTPException(403, "Booking availability access denied")

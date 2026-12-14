@@ -1,6 +1,8 @@
 """사용자 요청이 FixOps AI의 업무 범위에 해당하는지 판별한다."""
 
 import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Literal
 from pydantic import (
     BaseModel,
@@ -23,6 +25,7 @@ RequestRoute = Literal[
     "UNCLEAR",
     "IDENTITY",
     "MUTATION_ONLY",
+    "BOOKING_CONFIRMATION",
     "DIRECT_ANSWER",
     "LOOKUP",
 ]
@@ -244,7 +247,22 @@ SCOPE_SYSTEM_MESSAGE = (
     "어떤 작업지시의 어느 날짜 방문 가능 시간을 확인할까요? 라고 질문하세요. "
     "이미 작업지시가 확인되고 날짜만 없다면 날짜만 질문하세요. "
     "대상과 날짜가 후속 대화에서 확인되면 BOOKING_AVAILABILITY 조회로 분류하세요. "
-    "별도의 조회 없이 예약 생성, 변경, 취소 또는 확정만 요청하면 MUTATION_ONLY입니다. "
+    "예약 확인 기능이 활성화된 경우 예약 생성 희망, 날짜 또는 시간 선택 요청은 실제 변경이 아닌 예약 준비 조회로 처리하세요. "
+    "방문 날짜와 작업지시 ID가 확인되면 LOOKUP 및 BOOKING_AVAILABILITY로 분류하세요. "
+    "예약 가능 시간 또는 예약 준비 요청에서 대상이 이전 대화로 확인되면 BOOKING_AVAILABILITY를 필수 근거로 지정하세요. "
+    "본인 작업지시를 새로 찾아야 하고 날짜도 확인되면 WORKORDER_MY_SEARCH와 BOOKING_AVAILABILITY를 함께 지정하세요. "
+    "관리 범위의 작업지시를 새로 찾아야 하면 WORKORDER_SEARCH와 BOOKING_AVAILABILITY를 함께 지정하세요. "
+    "작업지시가 여러 건이면 임의로 선택하지 말고 사용자에게 선택을 요청하세요. "
+    "날짜가 확인된 예약 가능 시간 또는 예약 준비 요청에는 목록 조회로만 대체하지 말고 BOOKING_AVAILABILITY를 지정하세요. "
+    "날짜는 today_kst를 기준으로 해석하세요. 실제 대상이 불명확하거나 여러 건이면 임의로 선택하지 마세요. "
+    "대상이 한 건으로 확인되면 실제 ID로 방문 가능 시간을 조회해야 합니다. "
+    "날짜가 없으면 날짜를, 대상이 확인되지 않고 검색 Tool도 없으면 작업지시 ID를 질문하세요. "
+    "오전에 가능한 날짜를 알려줘, 오전 10시로 해줘 등의 후속 질문은 직전 예약 대화의 대상과 날짜를 이어받으세요. "
+    "이전 예약 날짜가 명확하면 해당 날짜의 시간 후보를 조회하고, 여러 날짜를 원하는 경우 조회할 날짜 범위를 질문하세요. "
+    "예: 내 작업지시 예약 날짜를 12월 15일 오전으로 잡고 싶어는 기술자 본인 작업지시 검색과 예약 가능 시간 조회 요청입니다. "
+    "예약 취소만 요청하면 BOOKING_CONFIRMATION으로 분류합니다. "
+    "예약 변경(시간 변경), 다른 업무 데이터 변경 및 복합 변경 요청은 MUTATION_ONLY입니다. "
+    "예약 확인 기능이 비활성화된 경우 단독 예약 생성 또는 취소는 기존 MUTATION_ONLY를 사용하세요. "
     "방문 가능 시간 확인과 예약 변경이 함께 요청되면 LOOKUP입니다. "
     "예약 내역, 작업 상태 변경 이력 및 최종 리포트 본문 조회는 현재 지원하지 않으므로 "
     "DIRECT_ANSWER로 분류하여 지원 불가를 안내하도록 하세요. "
@@ -289,10 +307,12 @@ async def classify_request_scope(
     role: str | None = None,
     available_tool_names: tuple[str, ...] = (),
     standalone_only: bool = False,
+    booking_confirmation_enabled: bool = False,
 ) -> RequestDecision:
     """사용자 질문과 대화 문맥을 기반으로 업무 범위를 판별"""
 
     context = {
+        "today_kst": datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat(),
         "history": [
             {
                 "role": turn.role,
@@ -308,6 +328,11 @@ async def classify_request_scope(
         f" 현재 인증된 역할: {role or 'UNKNOWN'}. "
         f"실제로 제공된 Tool: {', '.join(available_tool_names) or '없음'}. "
         "추가 질문은 제공된 기능 범위 안에서만 작성하세요. "
+    )
+    role_instruction += (
+        " 예약 확인 기능: 활성화. 예약 생성 준비에는 LOOKUP을 사용하고 BOOKING_CONFIRMATION은 취소 화면 안내에만 사용하세요. 실제 변경은 실행하지 않습니다. "
+        if booking_confirmation_enabled else
+        " 예약 확인 기능: 비활성화. BOOKING_CONFIRMATION을 사용하지 마세요. "
     )
     if role == "TECHNICIAN":
         role_instruction += (
@@ -328,7 +353,10 @@ async def classify_request_scope(
             "이전 조회값과의 비교, 날짜만 입력한 후속 질문 등 이전 대화가 필요하거나 "
             "독립적으로 처리할 수 있는지 불확실하면 UNCLEAR로 분류하세요. "
             "예: 지금은?, 해당 작업지시의 담당자는?, 담당자가 변경됐는지 확인해 줘, "
-            "2026-12-15, 아까 조회한 문서를 다시 설명해 줘. "
+            "2026-12-15, 아까 조회한 문서를 다시 설명해 줘, 오전에 가능한 날짜를 알려줘, 오전 10시로 해줘. "
+            "대상 또는 날짜가 이전 예약 대화에 의존하는 질문은 반드시 UNCLEAR로 분류하세요. "
+            "예: 12월 15일 예약 가능 시간이 뭐가 남았어?는 작업지시가 명시되지 않았으므로 이전 대화가 필요합니다. "
+            "이 경우 본인 작업지시 목록 조회로 대체하여 독립 요청으로 분류하지 마세요. "
             "독립적인 요청에는 기존 분류 규칙을 그대로 적용하세요. "
         )
 
@@ -380,5 +408,8 @@ async def classify_request_scope(
             status_code=503,
             detail="AI 요청 범위를 확인하지 못했습니다.",
         )
+
+    if decision.route == "BOOKING_CONFIRMATION" and not booking_confirmation_enabled:
+        return RequestDecision(route="MUTATION_ONLY", required_evidence=[])
 
     return decision
