@@ -10,6 +10,8 @@ import {
   deleteConversation,
   renameConversation,
 } from "../api/conversationApi.js";
+import { bookingConfirmationApi } from "../api/bookingConfirmationApi.js";
+import { bookingCandidate, matchesBookingProposal } from "../util/bookingCard.mjs";
 import { getAIErrorMessage } from "../util/errors.js";
 
 // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
@@ -420,6 +422,54 @@ export default function useAIChatSession(enabled = true) {
     setError("");
   }
 
+  // Only live messages carry a local proposal. Historical messages never execute a booking.
+  function changeBookingCard(messageId, update) {
+    const key = String(activeIdRef.current ?? "draft");
+    const request = requestsRef.current[key];
+    const item = request?.messages.find((m) => m.id === messageId && m.bookingCard);
+    if (!item) return null;
+    const card = update(item.bookingCard);
+    if (!card) return null;
+    updateRequest(key, (previous) => ({
+      ...previous,
+      messages: previous.messages.map((m) => m.id === messageId ? { ...m, bookingCard: card } : m),
+    }));
+    return { key, card };
+  }
+
+  async function confirmBookingCard(messageId) {
+    if (!enabled || !capabilities.bookingHint || sendingRef.current) return;
+    const claim = changeBookingCard(messageId, (card) => {
+      if (card.busy || card.result || card.dismissed || !card.proposal
+        || card.organizationId !== Number(organizationId)
+        || card.complexId !== (complexId == null ? null : Number(complexId))
+        || !(Date.parse(card.proposal.expiresAt) > Date.now())) return null;
+      return { ...card, busy: true };
+    });
+    if (!claim) return;
+    const { key, card } = claim;
+    let result;
+    try {
+      result = await bookingConfirmationApi.confirm(card.organizationId, card.proposal.proposalId, card.complexId);
+      if (!result || !["SUCCEEDED", "FAILED", "UNKNOWN"].includes(result.state)) result = { state: "UNKNOWN" };
+    } catch {
+      // A transport error may follow a committed write. Never retry automatically.
+      result = { state: "UNKNOWN" };
+    }
+    const request = requestsRef.current[key];
+    if (!toastMounted.current || !request?.messages.some((m) =>
+      m.id === messageId && m.bookingCard?.proposal?.proposalId === card.proposal.proposalId)) return;
+    updateRequest(key, (previous) => ({
+      ...previous,
+      messages: previous.messages.map((m) => m.id === messageId
+        ? { ...m, bookingCard: { ...m.bookingCard, busy: false, result } } : m),
+    }));
+  }
+
+  function dismissBookingCard(messageId) {
+    changeBookingCard(messageId, (card) => card.busy ? null : { ...card, dismissed: true });
+  }
+
   async function sendMessage(content, failedMessageId = null) {
     const text = content.trim();
 
@@ -518,7 +568,8 @@ export default function useAIChatSession(enabled = true) {
     updateRequest(key, () => ({
       messages:
         failedMessageId === null
-          ? [...messages, pendingMessage]
+          ? [...messages.map((item) => item.bookingCard && !item.bookingCard.result && !item.bookingCard.busy
+              ? { ...item, bookingCard: { ...item.bookingCard, dismissed: true } } : item), pendingMessage]
           : messages.map((item) =>
               item.id === failedMessageId ? pendingMessage : item,
             ),
@@ -610,6 +661,36 @@ export default function useAIChatSession(enabled = true) {
         requestKey,
       });
 
+      let assistant = result.assistant_message;
+      const candidate = capabilities.bookingHint ? bookingCandidate(text, assistant) : null;
+      if (candidate && !streamController.signal.aborted) {
+        try {
+          const status = await bookingConfirmationApi.status(orgId, streamController.signal);
+          if (status?.enabled === true) {
+            streamController.signal.throwIfAborted();
+            const bookingComplexId = complexId == null ? null : Number(complexId);
+            const proposal = await bookingConfirmationApi.prepare(orgId, {
+              complex_id: bookingComplexId,
+              operation: "create_schedule",
+              work_order_id: candidate.workOrderId,
+              date: candidate.date,
+              start_at: candidate.startAt,
+              reason: null,
+            }, streamController.signal);
+            if (matchesBookingProposal(candidate, proposal)) {
+              assistant = { ...assistant, bookingCard: {
+                proposal, organizationId: orgId, complexId: bookingComplexId, busy: false,
+              } };
+            } else {
+              assistant = { ...assistant, bookingCard: { error: "방문 시간이 변경되었습니다. 다시 조회해 주세요." } };
+            }
+          }
+        } catch {
+          assistant = { ...assistant, bookingCard: { error: "예약 내용을 확인하지 못했습니다. 다시 조회하거나 상단 방문 예약 버튼을 이용해 주세요." } };
+        }
+      }
+      streamController.signal.throwIfAborted();
+
       // 3. 임시 메시지를 실제 서버 메시지로 교체
       updateMessages((previous) => {
         // 임시 메시지 제거
@@ -625,7 +706,7 @@ export default function useAIChatSession(enabled = true) {
         // 서버에서 반환된 최신 메시지를 우선 적용
         for (const item of [
           result.user_message,
-          result.assistant_message,
+          assistant,
         ]) {
           messagesById.set(item.id, item);
         }
@@ -726,6 +807,8 @@ export default function useAIChatSession(enabled = true) {
     handleDeleteConversation,
     handleSuggestedQuestion,
     sendMessage,
+    confirmBookingCard,
+    dismissBookingCard,
     hasFailedMessage,
     discardFailedMessage,
   };

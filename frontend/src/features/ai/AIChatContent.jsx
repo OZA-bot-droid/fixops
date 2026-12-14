@@ -9,6 +9,7 @@ import AssistantMessage from "./component/AssistantMessage.jsx";
 import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
 import SuggestedQuestions from "./component/SuggestedQuestions.jsx";
 import AIActionModal from "./component/AIActionModal.jsx";
+import BookingConfirmationCard from "./component/BookingConfirmationCard.jsx";
 import BookingConfirmationModal from "./component/BookingConfirmationModal.jsx";
 import { bookingConfirmationApi } from "./api/bookingConfirmationApi.js";
 
@@ -43,6 +44,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
     handleDeleteConversation,
     handleSuggestedQuestion: applySuggestedQuestion,
     sendMessage,
+    confirmBookingCard,
+    dismissBookingCard,
     hasFailedMessage,
     discardFailedMessage,
   } = useAIChat();
@@ -748,6 +751,13 @@ export default function AIChatContent({ compact = false, visible = true }) {
 
                   {item.role === "assistant" && (
                     <>
+                      {visible && bookingEnabled && item.bookingCard && (
+                        <BookingConfirmationCard
+                          card={item.bookingCard}
+                          onConfirm={() => confirmBookingCard(item.id)}
+                          onDismiss={() => dismissBookingCard(item.id)}
+                        />
+                      )}
                       <RagSources sources={item.sources} />
                       <CopyAnswerButton content={item.content} createdAt={item.created_at} />
                     </>

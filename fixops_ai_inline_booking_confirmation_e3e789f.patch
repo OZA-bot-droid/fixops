@@ -1,0 +1,365 @@
+diff --git a/ai-service/app/agent/orchestrator.py b/ai-service/app/agent/orchestrator.py
+index 16c1c59..d47e473 100644
+--- a/ai-service/app/agent/orchestrator.py
++++ b/ai-service/app/agent/orchestrator.py
+@@ -310,7 +310,11 @@ async def run_agent(
+                     "여러 건이면 임의로 선택하지 말고 실제 조회된 작업지시 목록을 표시하여 선택을 요청하세요. "
+                     "오전 등 희망 시간대는 KST 기준으로 실제 반환된 후보만 필터링하세요. "
+                     "날짜 또는 작업지시가 불명확하면 필요한 정보만 질문하세요. "
+-                    "예약을 원하는 경우 채팅 상단 방문 예약 버튼에서 조회된 작업지시 ID와 날짜 및 시간을 확인하도록 안내하세요. "
++                    "예약 생성 요청에서 사용자가 시작 시간을 명시했고 이번 조회의 실제 후보와 일치하면, "
++                    "작업지시 ID와 YYYY년 M월 D일, HH:mm~HH:mm(KST) 형식의 한 후보를 명확히 표시하세요. "
++                    "시간이 불명확하거나 후보가 여러 개이면 사용자가 시간을 선택하도록 질문하세요. "
++                    "선택된 후보는 채팅의 예약 최종 확인 카드에서 확인하도록 안내하되 "
++                    "카드가 표시되지 않으면 채팅 상단 방문 예약 버튼을 사용하도록 안내하세요. "
+                     "실제 예약 생성이나 취소가 이루어졌다고 말하지 마세요."
+                 )
+ 
+diff --git a/frontend/src/features/ai/AIChatContent.jsx b/frontend/src/features/ai/AIChatContent.jsx
+index bae3979..bb2dff5 100644
+--- a/frontend/src/features/ai/AIChatContent.jsx
++++ b/frontend/src/features/ai/AIChatContent.jsx
+@@ -9,6 +9,7 @@ import AssistantMessage from "./component/AssistantMessage.jsx";
+ import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
+ import SuggestedQuestions from "./component/SuggestedQuestions.jsx";
+ import AIActionModal from "./component/AIActionModal.jsx";
++import BookingConfirmationCard from "./component/BookingConfirmationCard.jsx";
+ import BookingConfirmationModal from "./component/BookingConfirmationModal.jsx";
+ import { bookingConfirmationApi } from "./api/bookingConfirmationApi.js";
+ 
+@@ -43,6 +44,8 @@ export default function AIChatContent({ compact = false, visible = true }) {
+     handleDeleteConversation,
+     handleSuggestedQuestion: applySuggestedQuestion,
+     sendMessage,
++    confirmBookingCard,
++    dismissBookingCard,
+     hasFailedMessage,
+     discardFailedMessage,
+   } = useAIChat();
+@@ -748,6 +751,13 @@ export default function AIChatContent({ compact = false, visible = true }) {
+ 
+                   {item.role === "assistant" && (
+                     <>
++                      {visible && bookingEnabled && item.bookingCard && (
++                        <BookingConfirmationCard
++                          card={item.bookingCard}
++                          onConfirm={() => confirmBookingCard(item.id)}
++                          onDismiss={() => dismissBookingCard(item.id)}
++                        />
++                      )}
+                       <RagSources sources={item.sources} />
+                       <CopyAnswerButton content={item.content} createdAt={item.created_at} />
+                     </>
+diff --git a/frontend/src/features/ai/api/bookingConfirmationApi.js b/frontend/src/features/ai/api/bookingConfirmationApi.js
+index 3598902..4b4b8cd 100644
+--- a/frontend/src/features/ai/api/bookingConfirmationApi.js
++++ b/frontend/src/features/ai/api/bookingConfirmationApi.js
+@@ -13,8 +13,8 @@ export const bookingConfirmationApi = {
+     api.get(BASE + "/status", config(organizationId, signal)).then(unwrap),
+   slots: (organizationId, body) =>
+     api.post(BASE + "/slots", body, config(organizationId)).then(unwrap),
+-  prepare: (organizationId, body) =>
+-    api.post(BASE + "/prepare", body, config(organizationId)).then(unwrap),
++  prepare: (organizationId, body, signal) =>
++    api.post(BASE + "/prepare", body, config(organizationId, signal)).then(unwrap),
+   confirm: (organizationId, proposalId, complexId) =>
+     api.post(BASE + "/" + encodeURIComponent(proposalId) + "/confirm",
+       { complex_id: complexId, confirmed: true }, config(organizationId)).then(unwrap),
+diff --git a/frontend/src/features/ai/component/BookingConfirmationCard.jsx b/frontend/src/features/ai/component/BookingConfirmationCard.jsx
+new file mode 100644
+index 0000000..30d990d
+--- /dev/null
++++ b/frontend/src/features/ai/component/BookingConfirmationCard.jsx
+@@ -0,0 +1,57 @@
++import { useEffect, useState } from "react";
++import { Alert, Button } from "../../../components/ui/index.jsx";
++
++const dateLabel = (value) => new Intl.DateTimeFormat("ko-KR", {
++  timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric",
++}).format(new Date(value));
++const timeLabel = (value) => new Intl.DateTimeFormat("en-GB", {
++  timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
++}).format(new Date(value));
++
++export default function BookingConfirmationCard({ card, onConfirm, onDismiss }) {
++  const { proposal, result, busy } = card;
++  const [now, setNow] = useState(Date.now);
++  useEffect(() => {
++    if (!proposal || result) return;
++    const timer = setInterval(() => setNow(Date.now()), 1000);
++    return () => clearInterval(timer);
++  }, [proposal, result]);
++  const expired = !proposal || Date.parse(proposal.expiresAt) <= now;
++  if (card.dismissed) return null;
++  if (card.error) return <Alert tone="warning">{card.error}</Alert>;
++  if (!proposal) return null;
++
++  return (
++    <section aria-label="방문 예약 확인" className="mt-3 grid gap-3 rounded-xl border border-fixops-border bg-white p-4 whitespace-normal">
++      <p className="font-semibold">다음 방문 예약 내용을 확인해 주세요.</p>
++      <div className="grid gap-1">
++        <p className="font-medium">작업지시 {proposal.workOrderId}번</p>
++        <p>{dateLabel(proposal.startAt)}</p>
++        <p className="text-lg font-semibold tabular-nums">
++          {timeLabel(proposal.startAt)} ~ {timeLabel(proposal.endAt)} <span className="text-xs font-normal">KST</span>
++        </p>
++      </div>
++      {result ? (
++        result.state === "SUCCEEDED" && result.receipt ? (
++          <Alert tone="success">예약이 완료되었습니다. 예약 번호 {result.receipt.scheduleId}</Alert>
++        ) : result.state === "FAILED" ? (
++          <Alert tone="error">예약이 거부되었습니다. 예약 관리 화면에서 상태를 확인해 주세요.</Alert>
++        ) : (
++          <Alert tone="warning">처리 결과를 확인할 수 없습니다. 다시 실행하지 말고 예약 관리 화면에서 확인해 주세요.</Alert>
++        )
++      ) : expired && !busy ? (
++        <Alert tone="warning">확인 시간이 만료되었습니다. 방문 가능 시간을 다시 조회해 주세요.</Alert>
++      ) : (
++        <>
++          <p className="text-xs text-fixops-muted">최종 확인 전에는 예약이 생성되지 않습니다.</p>
++          <div className="flex flex-wrap gap-2">
++            <Button variant="primary" disabled={busy || expired} onClick={onConfirm}>
++              {busy ? "예약 처리 중..." : "예약 최종 확인"}
++            </Button>
++            <Button variant="secondary" disabled={busy} onClick={onDismiss}>닫기</Button>
++          </div>
++        </>
++      )}
++    </section>
++  );
++}
+diff --git a/frontend/src/features/ai/hooks/useAIChatSession.js b/frontend/src/features/ai/hooks/useAIChatSession.js
+index 32f0b3c..d60cf9e 100644
+--- a/frontend/src/features/ai/hooks/useAIChatSession.js
++++ b/frontend/src/features/ai/hooks/useAIChatSession.js
+@@ -10,6 +10,8 @@ import {
+   deleteConversation,
+   renameConversation,
+ } from "../api/conversationApi.js";
++import { bookingConfirmationApi } from "../api/bookingConfirmationApi.js";
++import { bookingCandidate, matchesBookingProposal } from "../util/bookingCard.mjs";
+ import { getAIErrorMessage } from "../util/errors.js";
+ 
+ // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
+@@ -420,6 +422,54 @@ export default function useAIChatSession(enabled = true) {
+     setError("");
+   }
+ 
++  // Only live messages carry a local proposal. Historical messages never execute a booking.
++  function changeBookingCard(messageId, update) {
++    const key = String(activeIdRef.current ?? "draft");
++    const request = requestsRef.current[key];
++    const item = request?.messages.find((m) => m.id === messageId && m.bookingCard);
++    if (!item) return null;
++    const card = update(item.bookingCard);
++    if (!card) return null;
++    updateRequest(key, (previous) => ({
++      ...previous,
++      messages: previous.messages.map((m) => m.id === messageId ? { ...m, bookingCard: card } : m),
++    }));
++    return { key, card };
++  }
++
++  async function confirmBookingCard(messageId) {
++    if (!enabled || !capabilities.bookingHint || sendingRef.current) return;
++    const claim = changeBookingCard(messageId, (card) => {
++      if (card.busy || card.result || card.dismissed || !card.proposal
++        || card.organizationId !== Number(organizationId)
++        || card.complexId !== (complexId == null ? null : Number(complexId))
++        || !(Date.parse(card.proposal.expiresAt) > Date.now())) return null;
++      return { ...card, busy: true };
++    });
++    if (!claim) return;
++    const { key, card } = claim;
++    let result;
++    try {
++      result = await bookingConfirmationApi.confirm(card.organizationId, card.proposal.proposalId, card.complexId);
++      if (!result || !["SUCCEEDED", "FAILED", "UNKNOWN"].includes(result.state)) result = { state: "UNKNOWN" };
++    } catch {
++      // A transport error may follow a committed write. Never retry automatically.
++      result = { state: "UNKNOWN" };
++    }
++    const request = requestsRef.current[key];
++    if (!toastMounted.current || !request?.messages.some((m) =>
++      m.id === messageId && m.bookingCard?.proposal?.proposalId === card.proposal.proposalId)) return;
++    updateRequest(key, (previous) => ({
++      ...previous,
++      messages: previous.messages.map((m) => m.id === messageId
++        ? { ...m, bookingCard: { ...m.bookingCard, busy: false, result } } : m),
++    }));
++  }
++
++  function dismissBookingCard(messageId) {
++    changeBookingCard(messageId, (card) => card.busy ? null : { ...card, dismissed: true });
++  }
++
+   async function sendMessage(content, failedMessageId = null) {
+     const text = content.trim();
+ 
+@@ -518,7 +568,8 @@ export default function useAIChatSession(enabled = true) {
+     updateRequest(key, () => ({
+       messages:
+         failedMessageId === null
+-          ? [...messages, pendingMessage]
++          ? [...messages.map((item) => item.bookingCard && !item.bookingCard.result && !item.bookingCard.busy
++              ? { ...item, bookingCard: { ...item.bookingCard, dismissed: true } } : item), pendingMessage]
+           : messages.map((item) =>
+               item.id === failedMessageId ? pendingMessage : item,
+             ),
+@@ -610,6 +661,36 @@ export default function useAIChatSession(enabled = true) {
+         requestKey,
+       });
+ 
++      let assistant = result.assistant_message;
++      const candidate = capabilities.bookingHint ? bookingCandidate(text, assistant) : null;
++      if (candidate && !streamController.signal.aborted) {
++        try {
++          const status = await bookingConfirmationApi.status(orgId, streamController.signal);
++          if (status?.enabled === true) {
++            streamController.signal.throwIfAborted();
++            const bookingComplexId = complexId == null ? null : Number(complexId);
++            const proposal = await bookingConfirmationApi.prepare(orgId, {
++              complex_id: bookingComplexId,
++              operation: "create_schedule",
++              work_order_id: candidate.workOrderId,
++              date: candidate.date,
++              start_at: candidate.startAt,
++              reason: null,
++            }, streamController.signal);
++            if (matchesBookingProposal(candidate, proposal)) {
++              assistant = { ...assistant, bookingCard: {
++                proposal, organizationId: orgId, complexId: bookingComplexId, busy: false,
++              } };
++            } else {
++              assistant = { ...assistant, bookingCard: { error: "방문 시간이 변경되었습니다. 다시 조회해 주세요." } };
++            }
++          }
++        } catch {
++          assistant = { ...assistant, bookingCard: { error: "예약 내용을 확인하지 못했습니다. 다시 조회하거나 상단 방문 예약 버튼을 이용해 주세요." } };
++        }
++      }
++      streamController.signal.throwIfAborted();
++
+       // 3. 임시 메시지를 실제 서버 메시지로 교체
+       updateMessages((previous) => {
+         // 임시 메시지 제거
+@@ -625,7 +706,7 @@ export default function useAIChatSession(enabled = true) {
+         // 서버에서 반환된 최신 메시지를 우선 적용
+         for (const item of [
+           result.user_message,
+-          result.assistant_message,
++          assistant,
+         ]) {
+           messagesById.set(item.id, item);
+         }
+@@ -726,6 +807,8 @@ export default function useAIChatSession(enabled = true) {
+     handleDeleteConversation,
+     handleSuggestedQuestion,
+     sendMessage,
++    confirmBookingCard,
++    dismissBookingCard,
+     hasFailedMessage,
+     discardFailedMessage,
+   };
+diff --git a/frontend/src/features/ai/util/bookingCard.mjs b/frontend/src/features/ai/util/bookingCard.mjs
+new file mode 100644
+index 0000000..9b8adb2
+--- /dev/null
++++ b/frontend/src/features/ai/util/bookingCard.mjs
+@@ -0,0 +1,57 @@
++// Assistant text is only a selection hint, never a booking authorization.
++// Only a fresh explicit create request and an availability source can prepare a card.
++export function bookingCandidate(question, assistant) {
++  if (typeof question !== "string" || !assistant || typeof assistant.content !== "string") return null;
++  if (!/예약\s*(?:해\s*줘|해\s*주|해\s*주세요|해\s*달|하겠|할래|하고\s*싶|하자|생성|등록|잡아|부탁|신청)|예약\s*(?:하겠습니다|합니다)/u.test(question)
++      || /취소|변경|연기|예약\s*(?:하지\s*마|안\s*할)|예약\s*가능\s*(?:여부|한\s*시간)/u.test(question)) return null;
++
++  const sources = (Array.isArray(assistant.sources) ? assistant.sources : []).filter((s) => s?.kind === "mcp"
++    && s.source_service === "workorder" && s.tool_name === "get_available_slots");
++  const ids = [...new Set(sources.map((s) => /^workorder:([1-9]\d{0,18})$/.exec(s.resource_id)?.[1]))];
++  if (ids.length !== 1 || !ids[0] || BigInt(ids[0]) > 9223372036854775807n) return null;
++
++  const times = (value) => [...value.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)]
++    .map((m) => m[1].padStart(2, "0") + ":" + m[2]);
++  const requested = [...new Set(times(question))];
++  if (requested.length < 1 || requested.length > 2) return null;
++  if (requested.length === 2 && !/\d:\d{2}\s*[~～–—-]\s*\d{1,2}:\d{2}/u.test(question)) return null;
++
++  const answer = assistant.content.replace(/\*/g, "");
++  const datePattern = /(?<!\d)(\d{4})(?:년\s*|-)(\d{1,2})(?:월\s*|-)(\d{1,2})(?:일)?(?!\d)/gu;
++  const dates = [...new Set([...answer.matchAll(datePattern)].map((m) =>
++    m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0")))];
++  if (dates.length !== 1) return null;
++  const date = dates[0];
++  const midday = new Date(date + "T12:00:00Z");
++  if (!Number.isFinite(+midday) || midday.toISOString().slice(0, 10) !== date) return null;
++  const explicitDates = [...question.matchAll(datePattern)].map((m) =>
++    m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0"));
++  if (explicitDates.some((d) => d !== date)) return null;
++  const explicitIds = [...question.matchAll(/작업\s*지시\s*#?\s*([1-9]\d*)\s*번?/gu)].map((m) => m[1]);
++  const answerIds = [...answer.matchAll(/작업\s*지시\s*#?\s*([1-9]\d*)\s*번?/gu)].map((m) => m[1]);
++  if (explicitIds.some((id) => id !== ids[0]) || answerIds.some((id) => id !== ids[0])) return null;
++  const monthDays = [...question.matchAll(/(?<!\d)(\d{1,2})월\s*(\d{1,2})일/gu)]
++    .map((m) => m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0"));
++  if (monthDays.some((d) => d !== date.slice(5))) return null;
++
++  const ranges = [...answer.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)\s*[~～–—-]\s*([01]?\d|2[0-3]):([0-5]\d)(?!\d)/gu)]
++    .map((m) => [m[1].padStart(2, "0") + ":" + m[2], m[3].padStart(2, "0") + ":" + m[4]]);
++  const matching = [...new Set(ranges.filter(([start, end]) => start === requested[0]
++    && (!requested[1] || end === requested[1]) && start < end).map((r) => r.join("/")))];
++  if (matching.length !== 1) return null;
++  const [start, end] = matching[0].split("/");
++  return {
++    workOrderId: ids[0], date,
++    startAt: new Date(date + "T" + start + ":00+09:00").toISOString(),
++    endAt: new Date(date + "T" + end + ":00+09:00").toISOString(),
++  };
++}
++
++export function matchesBookingProposal(candidate, proposal, now = Date.now()) {
++  return Boolean(proposal && typeof proposal.proposalId === "string" && proposal.proposalId
++    && proposal.operation === "create_schedule"
++    && String(proposal.workOrderId) === candidate.workOrderId && proposal.date === candidate.date
++    && Date.parse(proposal.startAt) === Date.parse(candidate.startAt)
++    && Date.parse(proposal.endAt) === Date.parse(candidate.endAt)
++    && Date.parse(proposal.expiresAt) > now);
++}
+diff --git a/frontend/tests/bookingCard.test.mjs b/frontend/tests/bookingCard.test.mjs
+new file mode 100644
+index 0000000..2d82b6c
+--- /dev/null
++++ b/frontend/tests/bookingCard.test.mjs
+@@ -0,0 +1,33 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { bookingCandidate, matchesBookingProposal } from "../src/features/ai/util/bookingCard.mjs";
++
++const source = { kind: "mcp", source_service: "workorder", tool_name: "get_available_slots", resource_id: "workorder:2" };
++const assistant = { content: "작업지시 2번의 **2026년 12월 15일 10:00–11:00(KST)** 시간은 방문 가능 후보입니다.", sources: [source] };
++const question = "10:00–11:00 으로 예약해 줘";
++const candidate = {workOrderId: "2", date: "2026-12-15", startAt: "2026-12-15T01:00:00.000Z", endAt: "2026-12-15T02:00:00.000Z"};
++test("explicit selected slot produces KST candidate", () => {
++  assert.deepEqual(bookingCandidate(question, assistant), candidate);
++  assert.deepEqual(bookingCandidate("10:00에 예약해 줘", assistant), candidate);
++});
++test("lookup, no time or cancellation do not prepare", () => {
++  for (const q of ["10:00 방문 가능 시간 보여줘", "조회된 방문 가능 시간으로 예약해 줘", "10:00 예약 취소", "10:00 또는 11:00 예약해 줘", "10:00 예약하지 마"]) assert.equal(bookingCandidate(q, assistant), null);
++});
++test("no trusted availability source or ambiguous target is rejected", () => {
++  assert.equal(bookingCandidate(question, {...assistant, sources: []}), null);
++  assert.equal(bookingCandidate(question, {...assistant, sources: [source, {...source, resource_id: "workorder:3"}]}), null);
++  assert.equal(bookingCandidate("작업지시 3번 10:00 예약해 줘", assistant), null);
++});
++test("date and selected time must match", () => {
++  assert.equal(bookingCandidate("2026-12-16 10:00 예약해 줘", assistant), null);
++  assert.equal(bookingCandidate("10:00~12:00 예약해 줘", assistant), null);
++  assert.equal(bookingCandidate(question, {...assistant, content: assistant.content.replace("12월 15일", "2월 30일")}), null);
++});
++test("only exact live proposal is accepted", () => {
++  const proposal = {...candidate, operation: "create_schedule", proposalId: "abc", expiresAt: "2026-12-15T00:30:00Z"};
++  const now = Date.parse("2026-12-15T00:00:00Z");
++  assert.equal(matchesBookingProposal(candidate, proposal, now), true);
++  for (const changed of [{endAt: "2026-12-15T03:00:00Z"}, {workOrderId: "3"}, {expiresAt: "2026-12-14T23:00:00Z"}, {operation: "cancel_schedule"}]) {
++    assert.equal(matchesBookingProposal(candidate, {...proposal, ...changed}, now), false);
++  }
++});

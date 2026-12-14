@@ -13,8 +13,8 @@ export const bookingConfirmationApi = {
     api.get(BASE + "/status", config(organizationId, signal)).then(unwrap),
   slots: (organizationId, body) =>
     api.post(BASE + "/slots", body, config(organizationId)).then(unwrap),
-  prepare: (organizationId, body) =>
-    api.post(BASE + "/prepare", body, config(organizationId)).then(unwrap),
+  prepare: (organizationId, body, signal) =>
+    api.post(BASE + "/prepare", body, config(organizationId, signal)).then(unwrap),
   confirm: (organizationId, proposalId, complexId) =>
     api.post(BASE + "/" + encodeURIComponent(proposalId) + "/confirm",
       { complex_id: complexId, confirmed: true }, config(organizationId)).then(unwrap),
