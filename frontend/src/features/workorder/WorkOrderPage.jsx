@@ -60,11 +60,12 @@ function WorkOrderContent({ base }) {
   const [params, setParams] = useSearchParams();
   const [create, setCreate] = useState(null),
     [revision, setRevision] = useState(0);
-  const canReport=staffOperation(ctx,"REPORT_READ"),canOrder=staffOperation(ctx,"WORKORDER_READ");
+  const canReport = staffOperation(ctx, "REPORT_READ"),
+    canOrder = staffOperation(ctx, "WORKORDER_READ");
   const kind =
     ctx.role === "USER"
       ? "report"
-      : (params.get("tab") === "order" || !canReport)
+      : params.get("tab") === "order" || !canReport
         ? "order"
         : "report";
   const id = params.get("id");
@@ -99,8 +100,8 @@ function WorkOrderContent({ base }) {
                   ["order", "내 배정 작업"],
                 ]
               : [
-                  ...(canReport?[["report", "신고 관리"]]:[]),
-                  ...(canOrder?[["order", "작업지시 관리"]]:[]),
+                  ...(canReport ? [["report", "신고 관리"]] : []),
+                  ...(canOrder ? [["order", "작업지시 관리"]] : []),
                 ]
           }
           value={kind}
@@ -119,61 +120,77 @@ function WorkOrderContent({ base }) {
         />
       )}
       <TabTransition value={kind}>
-      {(kind==="report"?canReport:canOrder) && (id ? (
-        kind === "report" ? (
-          <ReportDetail
-            key={id}
-            id={id}
-            ctx={ctx}
-            onBack={back}
-            onOrder={(i) => open("order", i)}
-            goBooking={goBooking}
-          />
-        ) : (
-          <OrderDetail
-            key={id}
-            id={id}
-            ctx={ctx}
-            onBack={back}
-            onOrder={(i) => open("order", i)}
-            goBooking={goBooking}
-          />
-        )
-      ) : (
-        (!needsResidentScope || residentLocationId != null) && (
-          <RecordList
-            key={`${kind}:${revision}:${residentLocationId ?? ""}`}
-            kind={kind}
-            ctx={ctx}
-            onOpen={(i) => open(kind, i)}
-            onCreate={
-              ctx.role === "USER"
-                ? () => setCreate("newReport")
-                : ["ADMIN", "TECHNICIAN"].includes(ctx.role) && kind === "order" && staffOperation(ctx,"WORKORDER_WRITE")
-                  ? () => setCreate("newWork")
-                  : undefined
-            }
-          />
-        )
-      ))}
+        {(kind === "report" ? canReport : canOrder) &&
+          (id ? (
+            kind === "report" ? (
+              <ReportDetail
+                key={id}
+                id={id}
+                ctx={ctx}
+                onBack={back}
+                onOrder={(i) => open("order", i)}
+                goBooking={goBooking}
+              />
+            ) : (
+              <OrderDetail
+                key={id}
+                id={id}
+                ctx={ctx}
+                onBack={back}
+                onOrder={(i) => open("order", i)}
+                goBooking={goBooking}
+              />
+            )
+          ) : (
+            (!needsResidentScope || residentLocationId != null) && (
+              <RecordList
+                key={`${kind}:${revision}:${residentLocationId ?? ""}`}
+                kind={kind}
+                ctx={ctx}
+                onOpen={(i) => open(kind, i)}
+                onCreate={
+                  ctx.role === "USER"
+                    ? () => setCreate("newReport")
+                    : ["ADMIN", "TECHNICIAN"].includes(ctx.role) &&
+                        kind === "order" &&
+                        staffOperation(ctx, "WORKORDER_WRITE")
+                      ? () => setCreate("newWork")
+                      : undefined
+                }
+              />
+            )
+          ))}
       </TabTransition>
-      {create && (create==="newReport"||staffOperation(ctx,"WORKORDER_WRITE")) && (!needsResidentScope || residentLocationId != null) && (
-        <RecordForm
-          mode={create}
-          ctx={ctx}
-          onClose={() => {
-            setCreate(null);
-            setRevision((r) => r + 1);
-          }}
-          onSuccess={(result) => {
-            setCreate(null);
-            setRevision((r) => r + 1);
-            if (create === "newReport") notify("고장 신고를 등록했습니다.", { tone: "success", correlationKey: reportCreatedToastKey("WORK_ORDER_REPORTED",result.id) });
-            else if (create === "newWork" && ctx.role !== "TECHNICIAN") notify("작업지시를 등록했습니다.", { tone: "success" });
-            open(create === "newReport" ? "report" : "order", result.id);
-          }}
-        />
-      )}
+      {create &&
+        (create === "newReport" || staffOperation(ctx, "WORKORDER_WRITE")) &&
+        (!needsResidentScope || residentLocationId != null) && (
+          <RecordForm
+            mode={create}
+            ctx={ctx}
+            onClose={({ refresh = false } = {}) => {
+              setCreate(null);
+
+              if (refresh) {
+                setRevision((r) => r + 1);
+              }
+            }}
+            onSuccess={(result) => {
+              setCreate(null);
+              setRevision((r) => r + 1);
+              if (create === "newReport")
+                notify("고장 신고를 등록했습니다.", {
+                  tone: "success",
+                  correlationKey: reportCreatedToastKey(
+                    "WORK_ORDER_REPORTED",
+                    result.id,
+                  ),
+                });
+              else if (create === "newWork" && ctx.role !== "TECHNICIAN")
+                notify("작업지시를 등록했습니다.", { tone: "success" });
+              open(create === "newReport" ? "report" : "order", result.id);
+            }}
+          />
+        )}
     </>
   );
 }

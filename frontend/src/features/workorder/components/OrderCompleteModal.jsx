@@ -15,7 +15,11 @@ import {
 } from "../utils/partReturnPlan.mjs";
 
 import { message } from "../utils/errors";
-import { completionReportValid, normalizeCompletionReport, COMPLETION_REPORT_MAX } from "../utils/completionReport.mjs";
+import {
+  completionReportValid,
+  normalizeCompletionReport,
+  COMPLETION_REPORT_MAX,
+} from "../utils/completionReport.mjs";
 
 /**
  * 서버에서 처리됐지만 응답이 유실되었을 가능성이 있는 오류
@@ -55,6 +59,12 @@ export function OrderCompleteModal({
   const [revision, setRevision] = useState(0);
   const [retryRequired, setRetryRequired] = useState(false);
   const [completionBlocked, setCompletionBlocked] = useState(false);
+
+  const [open, setOpen] = useState(true);
+
+  const closing = useRef(false);
+  const exitResult = useRef(null);
+  const refreshRequired = useRef(false);
 
   // 중복 클릭 방지
   const lock = useRef(false);
@@ -245,11 +255,34 @@ export function OrderCompleteModal({
    * 모달 닫기
    */
   function close() {
-    if (lock.current || transaction.current) {
+    if (lock.current || transaction.current || closing.current) {
       return;
     }
 
-    onClose();
+    closing.current = true;
+    setOpen(false);
+  }
+
+  async function handleExited() {
+    const result = exitResult.current;
+
+    exitResult.current = null;
+
+    if (result !== null) {
+      try {
+        await onSuccess(result.data);
+      } catch (e) {
+        console.error("[작업 완료 모달] 성공 콜백 오류:", e);
+
+        onClose({ refresh: true });
+      }
+
+      return;
+    }
+
+    onClose({
+      refresh: refreshRequired.current,
+    });
   }
 
   /**
@@ -278,6 +311,7 @@ export function OrderCompleteModal({
   async function completeWorkOrder() {
     if (
       lock.current ||
+      closing.current ||
       completed.current ||
       completionBlocked ||
       loading ||
@@ -288,8 +322,13 @@ export function OrderCompleteModal({
     }
 
     // 최초 실행인 경우 최종 사용자 확인 필수
-    if (!transaction.current &&
-        (!confirmed || !completionReportValid(failureCause, workContent) || planned.error || error)) {
+    if (
+      !transaction.current &&
+      (!confirmed ||
+        !completionReportValid(failureCause, workContent) ||
+        planned.error ||
+        error)
+    ) {
       return;
     }
 
@@ -311,7 +350,10 @@ export function OrderCompleteModal({
 
         transaction.current = {
           // 반환 재시도 중에는 동일한 작업 보고서를 유지한다.
-          completionReport: normalizeCompletionReport(failureCause, workContent),
+          completionReport: normalizeCompletionReport(
+            failureCause,
+            workContent,
+          ),
           items: items.map((item) => ({
             ...item,
 
@@ -372,6 +414,18 @@ export function OrderCompleteModal({
         }
       }
 
+      refreshRequired.current = true;
+
+      await returnWorkOrderPartUsage(
+        requestScope,
+        {
+          usageId: item.usageId,
+          quantity: item.quantity,
+          reason: item.reason,
+        },
+        item.operationKey,
+      );
+
       /**
        * 사용 기록별 순차 반환
        */
@@ -426,20 +480,14 @@ export function OrderCompleteModal({
       setCompletionBlocked(true);
       setProgress("작업 완료 처리 성공");
 
-      try {
-        console.log("[작업 완료 모달] 성공 콜백 실행");
+      // 성공 결과 임시 저장
+      exitResult.current = {
+        data: result,
+      };
 
-        await onSuccess(result);
-
-        console.log("[작업 완료 모달] 성공 콜백 처리 완료");
-      } catch (e) {
-        console.error("[작업 완료 모달] 성공 콜백 오류:", e);
-
-        setError(
-          "작업 완료 처리는 성공했습니다. " +
-            "화면을 닫고 최신 정보를 조회해 주세요.",
-        );
-      }
+      // 공통 닫기 애니메이션 시작
+      closing.current = true;
+      setOpen(false);
     } catch (e) {
       /**
        * Inventory 반환 오류
@@ -502,25 +550,32 @@ export function OrderCompleteModal({
     }
   }
 
-  const inputDisabled = busy || loading || retryRequired || completionBlocked;
+  // 입력 및 제출 방지 조건
+  const inputDisabled =
+    !open || busy || loading || retryRequired || completionBlocked;
 
   const submitDisabled =
+    !open ||
     busy ||
     loading ||
     !loaded ||
     completionBlocked ||
     !!grouped.error ||
-    (!retryRequired && (!confirmed || !completionReportValid(failureCause, workContent) ||
-      !!planned.error || !!error));
+    (!retryRequired &&
+      (!confirmed ||
+        !completionReportValid(failureCause, workContent) ||
+        !!planned.error ||
+        !!error));
 
   return (
     <Modal
-      open
+      open={open}
       title="작업 완료"
       description={
         "미사용 부품의 반환 수량과 작업 보고서를 확인한 후 완료해 주세요."
       }
       onClose={close}
+      onExited={handleExited}
     >
       <form
         className="grid gap-4"
@@ -815,14 +870,18 @@ export function OrderCompleteModal({
             type="checkbox"
             checked={confirmed}
             disabled={
-              inputDisabled || !loaded || !completionReportValid(failureCause, workContent) ||
-              !!grouped.error || !!planned.error
+              inputDisabled ||
+              !loaded ||
+              !completionReportValid(failureCause, workContent) ||
+              !!grouped.error ||
+              !!planned.error
             }
             onChange={(e) => setConfirmed(e.target.checked)}
           />
 
           <span className="text-sm">
-            작업 보고서와 부품 사용·반환 내역을 확인했으며 작업 완료에 동의합니다.
+            작업 보고서와 부품 사용·반환 내역을 확인했으며 작업 완료에
+            동의합니다.
           </span>
         </label>
 
@@ -831,7 +890,7 @@ export function OrderCompleteModal({
           <Button
             type="button"
             variant="secondary"
-            disabled={busy || retryRequired}
+            disabled={!open || busy || retryRequired}
             onClick={close}
           >
             {completionBlocked ? "닫고 최신 정보 확인" : "취소"}

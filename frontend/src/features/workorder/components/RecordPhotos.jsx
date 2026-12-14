@@ -1,111 +1,75 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { Button, Modal } from "../../../components/ui";
 import { workOrderPhotos } from "../api/workOrderPhotoApi";
 
 // 사진 확대 보기
 function PhotoViewer({ photos, selectedIndex, onChange, onClose }) {
-  const dialogRef = useRef(null);
+  const [open, setOpen] = useState(true);
 
   const photo = photos[selectedIndex];
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-    }
-
-    return () => {
-      if (dialog?.open) {
-        dialog.close();
-      }
-    };
-  }, []);
+  function close() {
+    setOpen(false);
+  }
 
   if (!photo) {
     return null;
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      className="
-        m-auto w-[95vw] max-w-5xl
-        overflow-hidden rounded-xl
-        bg-black p-0 text-white
-        backdrop:bg-black/70
-      "
+    <Modal
+      open={open}
+      onClose={close}
+      onExited={onClose}
+      title={`첨부 사진 ${selectedIndex + 1} / ${photos.length}`}
+      size="wide"
+      contentClassName="min-w-0"
     >
-      <div className="p-4">
-        {/* 확대 화면 상단 */}
-        <div className="mb-4 flex items-center justify-between">
-          <span className="text-sm font-medium">
-            첨부 사진 {selectedIndex + 1} / {photos.length}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="사진 확대 보기 닫기"
-            className="rounded-md px-3 py-1 text-xl hover:bg-white/10"
-          >
-            ×
-          </button>
+      <div className="grid gap-4">
+        {/* 실제 이미지 */}
+        <div
+          className="
+            flex items-center justify-center
+            overflow-hidden rounded-xl
+            bg-black
+          "
+        >
+          <img
+            src={photo.url}
+            alt={`첨부 사진 ${selectedIndex + 1}`}
+            className="
+              mx-auto max-h-[65vh]
+              w-full object-contain
+            "
+          />
         </div>
 
-        {/* 실제 이미지 */}
-        <img
-          src={photo.url}
-          alt={`첨부 사진 ${selectedIndex + 1}`}
-          className="
-            mx-auto max-h-[70vh] w-full
-            object-contain
-          "
-        />
-
         {/* 이전 / 다음 사진 */}
-        <div className="mt-4 flex items-center justify-between">
-          <button
+        <div className="flex items-center justify-between gap-3">
+          <Button
             type="button"
-            disabled={selectedIndex === 0}
+            variant="secondary"
+            disabled={!open || selectedIndex === 0}
             onClick={() => onChange(selectedIndex - 1)}
-            className="
-              rounded-md border border-white/30
-              px-4 py-2 text-sm
-              disabled:cursor-not-allowed
-              disabled:opacity-30
-            "
           >
             이전
-          </button>
+          </Button>
 
-          <span className="text-sm text-white/70">
+          <span className="text-sm text-fixops-muted">
             {selectedIndex + 1} / {photos.length}
           </span>
 
-          <button
+          <Button
             type="button"
-            disabled={selectedIndex === photos.length - 1}
+            variant="secondary"
+            disabled={!open || selectedIndex === photos.length - 1}
             onClick={() => onChange(selectedIndex + 1)}
-            className="
-              rounded-md border border-white/30
-              px-4 py-2 text-sm
-              disabled:cursor-not-allowed
-              disabled:opacity-30
-            "
           >
             다음
-          </button>
+          </Button>
         </div>
       </div>
-    </dialog>
+    </Modal>
   );
 }
 

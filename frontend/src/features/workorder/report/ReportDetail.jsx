@@ -60,7 +60,9 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                       "작업 위치",
                       r.locationName || locationName(ctx, r.locationId),
                     ],
-                    ...(r.assetId != null ? [["신고 설비", r.assetName || `#${r.assetId}`]] : []),
+                    ...(r.assetId != null
+                      ? [["신고 설비", r.assetName || `#${r.assetId}`]]
+                      : []),
                     ["등록일", formatDate(r.createdAt)],
                     ["수정일", formatDate(r.updatedAt)],
                     ["검토자", memberName(ctx, r.reviewedBy, r.reviewedByName)],
@@ -108,7 +110,11 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                         <>
                           <Button
                             variant="secondary"
-                            disabled={ctx.household && ctx.building && ctx.residentLocationId == null}
+                            disabled={
+                              ctx.household &&
+                              ctx.building &&
+                              ctx.residentLocationId == null
+                            }
                             onClick={() => setAction("editReport")}
                           >
                             수정
@@ -173,9 +179,12 @@ export function ReportDetail({ id, ctx, onBack, onOrder, goBooking }) {
                     mode={action}
                     ctx={ctx}
                     item={r}
-                    onClose={() => {
+                    onClose={({ refresh = false } = {}) => {
                       setAction(null);
-                      q.reload();
+
+                      if (refresh) {
+                        q.reload();
+                      }
                     }}
                     onSuccess={(result) => {
                       if (action === "convert") {

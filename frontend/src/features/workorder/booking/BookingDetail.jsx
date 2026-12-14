@@ -26,11 +26,14 @@ export function BookingDetail({ id, ctx, onBack }) {
     notify("예약 변경사항을 반영했습니다.", { tone: "success" });
     q.reload();
   }
-  function close() {
-    setAction(null);
-    q.reload();
-  }
 
+  function close({ refresh = false } = {}) {
+    setAction(null);
+
+    if (refresh) {
+      q.reload();
+    }
+  }
   // 연결된 작업지시 상세로 이동
   function goWorkOrder(workOrderId) {
     if (!workOrderId) return;

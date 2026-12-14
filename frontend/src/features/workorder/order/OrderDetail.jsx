@@ -90,7 +90,9 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs text-fixops-muted">WO-{w.id}</p>
-                  <h2 className="text-xl font-bold [overflow-wrap:anywhere]">{w.title}</h2>
+                  <h2 className="text-xl font-bold [overflow-wrap:anywhere]">
+                    {w.title}
+                  </h2>
                 </div>
                 <State value={w.status} />
               </div>
@@ -212,7 +214,10 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                   />
                 </>
               ) : tab === "completionReport" ? (
-                <WorkCompletionReport report={w.completionReport} status={w.status} />
+                <WorkCompletionReport
+                  report={w.completionReport}
+                  status={w.status}
+                />
               ) : (
                 <OrderHistory
                   key={`${id}:${tab}`}
@@ -367,9 +372,12 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                               ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
                               : "작업지시 상태를 변경합니다."
                     }
-                    onClose={() => {
+                    onClose={({ refresh = false } = {}) => {
                       setAction(null);
-                      q.reload();
+
+                      if (refresh) {
+                        q.reload();
+                      }
                     }}
                     onSuccess={done}
                     build={() =>
