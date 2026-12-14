@@ -24,6 +24,7 @@ import {
 import { useEffect, useState } from "react";
 import { joinNotificationCount } from "../../api/notificationApi";
 import { Outlet, useLocation } from "react-router-dom";
+import PageTransition from "./PageTransition";
 import { useAuth } from "../../features/member/AuthProvider";
 import { useOrganization } from "../../features/member/OrganizationProvider";
 import ComplexSelector from "./ComplexSelector";
@@ -283,7 +284,9 @@ function LayoutContent() {
           </header>
           <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
             {/* FIXOPS_HOME_MODULAR_V3 */}
-            <Outlet context={{ visibleNav }} />
+            <PageTransition pathname={loc.pathname}>
+              <Outlet context={{ visibleNav }} />
+            </PageTransition>
             {aiAllowed && (
               <AIChatDrawer
                 key={JSON.stringify([

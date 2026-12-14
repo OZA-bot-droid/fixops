@@ -1,0 +1,31 @@
+import { useLayoutEffect, useRef } from "react";
+
+// Only route pathname changes animate. Do not key/remount the outlet.
+export default function PageTransition({ pathname, children }) {
+  const element = useRef(null);
+  const previous = useRef(pathname);
+
+  useLayoutEffect(() => {
+    const changed = previous.current !== pathname;
+    previous.current = pathname;
+    if (!changed || !element.current?.animate) return;
+    const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (preference?.matches) return;
+    // Opacity only: no transform or retained animation fill that could alter
+    // fixed positioning or stacking after the transition.
+    const animation = element.current.animate(
+      [{ opacity: 0.65 }, { opacity: 1 }],
+      { duration: 200, easing: "ease-out", fill: "none" },
+    );
+    const handlePreference = (event) => {
+      if (event.matches) animation.cancel();
+    };
+    preference?.addEventListener?.("change", handlePreference);
+    return () => {
+      preference?.removeEventListener?.("change", handlePreference);
+      animation.cancel();
+    };
+  }, [pathname]);
+
+  return <div ref={element} className="min-w-0">{children}</div>;
+}
