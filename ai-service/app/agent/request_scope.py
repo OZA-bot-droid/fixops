@@ -19,6 +19,7 @@ from app.schemas.chat import ChatTurn
 RequestRoute = Literal[
     "OUT_OF_SCOPE",
     "SCOPE_CHANGE",
+    "OTHER_ASSIGNEE_LOOKUP",
     "UNCLEAR",
     "IDENTITY",
     "MUTATION_ONLY",
@@ -113,6 +114,12 @@ SCOPE_CHANGE_MESSAGE = (
 )
 
 
+TECHNICIAN_WORKORDER_MESSAGE = (
+    "기술자 계정에서는 본인에게 배정된 작업지시만 조회할 수 있어요. "
+    "본인에게 배정된 작업지시를 확인해 드릴까요?"
+)
+
+
 UNCLEAR_MESSAGE = (
     "어떤 시설 관리 업무를 도와드리면 될까요? "
     "설비, 재고, 점검 문서 또는 예약 등 "
@@ -137,6 +144,11 @@ SCOPE_SYSTEM_MESSAGE = (
     "조직명·단지명·ID를 추가 질문하지 말고 required_evidence는 빈 배열, clarification은 null로 반환하세요. "
     "현재 선택된 조직·단지 내 조회나 일반적인 조직·단지 개념 설명은 이 경로로 분류하지 마세요. "
     "문장에 조직명이나 단지명이 있다는 이유만으로 다른 범위라고 추정하지 마세요. "
+
+    "OTHER_ASSIGNEE_LOOKUP: 기술자 계정에서 다른 담당자의 작업지시나 "
+    "조직 전체 작업지시를 명시적으로 요청하는 경우. UNCLEAR보다 우선하며 "
+    "담당자 이름을 추가 질문하지 마세요. required_evidence는 빈 배열, clarification은 null입니다. "
+    "관리자의 동일 요청이나 다른 조직·단지 조회에는 이 경로를 사용하지 마세요. "
 
     "OUT_OF_SCOPE: FixOps 업무와 무관한 "
     "일상 대화, 일반 상식, 오락, 창작 등의 요청. "
@@ -272,6 +284,8 @@ async def classify_request_scope(
     history: list[ChatTurn] | None = None,
     model_name: str,
     input_budget: int,
+    role: str | None = None,
+    available_tool_names: tuple[str, ...] = (),
 ) -> RequestDecision:
     """사용자 질문과 대화 문맥을 기반으로 업무 범위를 판별"""
 
@@ -286,7 +300,24 @@ async def classify_request_scope(
         "message": minimize_text(message),
     }
 
-    system = SystemMessage(content=SCOPE_SYSTEM_MESSAGE)
+    # 역할 및 제공 Tool은 인증된 서버 Context에서만 전달한다.
+    role_instruction = (
+        f" 현재 인증된 역할: {role or 'UNKNOWN'}. "
+        f"실제로 제공된 Tool: {', '.join(available_tool_names) or '없음'}. "
+        "추가 질문은 제공된 기능 범위 안에서만 작성하세요. "
+    )
+    if role == "TECHNICIAN":
+        role_instruction += (
+            "일반적인 작업지시 목록 요청은 본인 배정 목록(WORKORDER_MY_SEARCH)으로 분류하세요. "
+            "다른 담당자 또는 조직 전체 목록을 명시적으로 요청하면 OTHER_ASSIGNEE_LOOKUP으로 분류하세요. "
+            "본인 배정 작업의 상세나 방문 가능 시간은 기존 조회 조건을 적용하세요. "
+        )
+    elif role == "ADMIN":
+        role_instruction += (
+            "관리 범위의 작업지시 목록은 WORKORDER_SEARCH로 분류하세요. "
+            "제공된 검색 Tool이 지원하지 않는 담당자 이름 필터를 요청하거나 약속하지 마세요. "
+        )
+    system = SystemMessage(content=SCOPE_SYSTEM_MESSAGE + role_instruction)
 
     user_message = HumanMessage(
         content=json.dumps(

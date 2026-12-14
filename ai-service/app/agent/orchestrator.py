@@ -26,6 +26,7 @@ from app.agent.request_scope import (
     classify_request_scope,
     OUT_OF_SCOPE_MESSAGE,
     SCOPE_CHANGE_MESSAGE,
+    TECHNICIAN_WORKORDER_MESSAGE,
     UNCLEAR_MESSAGE,
     READ_ONLY_MESSAGE,
 )
@@ -102,6 +103,9 @@ async def run_agent(
                 history=history,
                 model_name=settings.openai_model,
                 input_budget=input_budget,
+                role=user.role,
+                available_tool_names=tuple(sorted({tool.name for tool in (tools or [])}))
+                if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN") else (),
             )
 
             # 요청 분류에 사용한 Model 호출 횟수 차감
@@ -119,6 +123,11 @@ async def run_agent(
 
             if decision.route == "SCOPE_CHANGE":
                 return SCOPE_CHANGE_MESSAGE
+
+            if decision.route == "OTHER_ASSIGNEE_LOOKUP":
+                if user.role == "TECHNICIAN":
+                    return TECHNICIAN_WORKORDER_MESSAGE
+                return UNCLEAR_MESSAGE
 
             if decision.route == "UNCLEAR":
                 return decision.clarification or UNCLEAR_MESSAGE
@@ -152,6 +161,16 @@ async def run_agent(
             # 업무 데이터 조회가 필요 없는 요청에는 Tool 제공 제한
             if decision.route == "DIRECT_ANSWER":
                 agent_tools = []
+
+            # 기술자에게 조직 전체 목록을 제공하지 않는다.
+            if user.role == "TECHNICIAN" and "WORKORDER_SEARCH" in decision.required_evidence:
+                return TECHNICIAN_WORKORDER_MESSAGE
+
+            # 설비 검색과 상세의 반환 필드는 동일하다. 단순 설비 검색 요청에서
+            # 상세 Tool을 제외하여 같은 설비에 대한 불필요한 MCP 재호출을 방지한다.
+            # 복합 조회와 명시적인 ID 상세 조회에는 기존 Tool을 유지한다.
+            if decision.required_evidence == ["ASSET_SEARCH"]:
+                agent_tools = [t for t in agent_tools if t.name != "get_asset_info"]
 
             # 분류된 조회 근거를 필수 Tool Group으로 변환
             required = required_tool_groups(decision)
@@ -793,6 +812,8 @@ def build_system_message(
                 "설비명, 설비 코드 또는 카테고리를 기준으로 "
                 "등록된 설비를 찾을 때는 search_assets를 사용하세요. "
                 "검색어는 사용자의 요청에 근거하여 지정하세요. "
+                "search_assets는 개별 설비 상세 조회와 동일한 등록 정보 필드를 반환합니다. "
+                "검색에서 확인한 정보로 답변하고 동일 설비의 상세 조회를 반복하지 마세요. "
                 "검색어 없이 전체 설비 목록을 조회할 수 있다고 "
                 "설명하지 마세요. "
                 "검색 결과가 여러 개라면 임의로 하나를 선택하지 마세요. "
