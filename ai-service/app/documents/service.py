@@ -1,6 +1,7 @@
 """문서 업로드 및 목록 조회의 처리 흐름"""
 from collections.abc import Callable
 from hashlib import sha256
+from uuid import uuid4
 
 import psycopg
 
@@ -127,6 +128,19 @@ def save_pdf_document(
             store.grant_document_access(
                 document_id=result.document_id,
                 member_id=member_id,
+            )
+            operation_id = uuid4()
+            connection.execute(
+                """INSERT INTO notification_index_proofs(operation_id,document_id,requester_member_id,indexed_at)
+                   SELECT %s,id,%s,indexed_at FROM rag_documents WHERE id=%s""",
+                (operation_id, member_id, result.document_id),
+            )
+            connection.execute(
+                """INSERT INTO ai_notification_outbox(event_id,document_id,organization_id,complex_id,requester_member_id,occurred_at)
+                   SELECT p.operation_id,d.id,d.organization_id,d.complex_id,p.requester_member_id,p.indexed_at
+                   FROM notification_index_proofs p JOIN rag_documents d ON d.id=p.document_id
+                   WHERE p.operation_id=%s""",
+                (operation_id,),
             )
 
     except psycopg.errors.UniqueViolation as exc:

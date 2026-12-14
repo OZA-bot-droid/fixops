@@ -47,7 +47,7 @@ class NotificationSourceVerificationClient {
         Endpoint ep=endpoints.get(e.type().source);
         if(ep==null||ep.key().length()<43)throw unavailable();
         try{
-            var response=ep.client().post().uri(("INVENTORY".equals(e.type().source)||"WORKORDER".equals(e.type().source))?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
+            var response=ep.client().post().uri(("INVENTORY".equals(e.type().source)||"WORKORDER".equals(e.type().source)||"AI".equals(e.type().source))?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
                 .body(request).retrieve()
                 .onStatus(status->!status.is2xxSuccessful()&&!status.isError(),(req,res)->{throw unavailable();})
                 .body(tools.jackson.databind.JsonNode.class);
@@ -65,6 +65,10 @@ class NotificationSourceVerificationClient {
             r.put("eventId",e.eventId().toString());
             r.put("occurredAt",e.occurredAt().toString());
             return r;
+        }
+        if(e.type()==NotificationEventV4Decoder.Type.AI_DOCUMENT_INDEXED){
+            if(e.actorMemberId()!=null||!e.eventId().equals(e.operationId()))return null;
+            r.put("eventId",e.eventId().toString());r.put("occurredAt",e.occurredAt().toString());return r;
         }
         if(!"INVENTORY".equals(e.type().source))return r;
         if(e.actorMemberId()==null||e.actorMemberId()<=0||e.operationId()!=null)return null;
@@ -89,9 +93,10 @@ class NotificationSourceVerificationClient {
             }
             case BOOKING_CONFIRMED -> {
                 if(e.locationId()==null||!(e.subject() instanceof NotificationEventV4Decoder.Booking s)
-                    ||s.occupancyVersion()!=null||s.homeLocationId()!=null)return null;
+                    ||(s.occupancyVersion()==null)!=(s.homeLocationId()==null)
+                    ||(s.occupancyVersion()!=null&&(e.complexId()==null||!e.locationId().equals(s.homeLocationId()))))return null;
                 r.put("workOrderId",s.workOrderId());r.put("requesterMemberId",s.requesterMemberId());
-                r.put("requesterOccupancyVersion",null);r.put("requesterHomeLocationId",null);
+                r.put("requesterOccupancyVersion",s.occupancyVersion());r.put("requesterHomeLocationId",s.homeLocationId());
             }
             case AI_DOCUMENT_INDEXED -> {
                 if(e.locationId()!=null||e.operationId()==null||!(e.subject() instanceof NotificationEventV4Decoder.Requester s))return null;

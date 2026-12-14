@@ -13,6 +13,10 @@ class NotificationV4Persistence {
     private final NotificationV4RecipientPolicy staff;
     private final NotificationV4PersonalRecipientPolicy personal;
     private final ApplicationEventPublisher signals;
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_V4_HOUSEHOLD_BOOKING_ENABLED:false}")
+    private boolean householdEnabled;
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_V4_AI_ENABLED:false}")
+    private boolean aiEnabled;
 
     NotificationV4Persistence(JdbcTemplate db,NotificationV4ReceiptService receipts,
         NotificationV4RecipientPolicy staff,NotificationV4PersonalRecipientPolicy personal,
@@ -25,10 +29,15 @@ class NotificationV4Persistence {
     @Transactional
     public void persistVerified(NotificationEventV4Decoder.Event e){
         if(!supported(e))throw new IllegalArgumentException("V4_EVENT_NOT_ADMITTED");
+        boolean household=e.subject() instanceof NotificationEventV4Decoder.Booking b&&b.occupancyVersion()!=null;
+        if(household&&!householdEnabled)throw new IllegalArgumentException("V4_HOUSEHOLD_NOT_ADMITTED");
+        if(e.type()==NotificationEventV4Decoder.Type.AI_DOCUMENT_INDEXED&&!aiEnabled)throw new IllegalArgumentException("V4_AI_NOT_ADMITTED");
         // Serialize with organization permission mutations and complex lifecycle.
         db.queryForList("select id from organizations where id=? for update",e.organizationId());
         if(e.complexId()!=null)
             db.queryForList("select id from apartment_complexes where id=? for update",e.complexId());
+        if(household&&e.subject() instanceof NotificationEventV4Decoder.Booking b)
+            db.queryForList("select id from members where id=? for update",b.requesterMemberId());
         if(receipts.claim(e)==NotificationV4ReceiptService.Claim.DUPLICATE)return;
         var recipients=switch(e.type()){
             case ASSET_REGISTERED,INVENTORY_REQUESTED -> staff.staffCandidates(e).stream()
@@ -37,15 +46,15 @@ class NotificationV4Persistence {
             default -> throw new IllegalArgumentException("V4_EVENT_NOT_ADMITTED");
         };
         for(var r:recipients){
-            if(r.occupancyVersion()!=null||r.homeLocationId()!=null)
+            if(!household&&(r.occupancyVersion()!=null||r.homeLocationId()!=null))
                 throw new IllegalArgumentException("V4_HOUSEHOLD_NOT_ADMITTED");
             int changed=db.update("""
                 insert into member_notifications(event_id,recipient_membership_id,recipient_role,
-                    complex_id,location_id,event_type,resource_id,schema_version,source_service,resource_type,operation_id)
-                values (?,?,?,?,?,?,?,4,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
+                    complex_id,location_id,event_type,resource_id,schema_version,source_service,resource_type,operation_id,occupancy_version,recipient_home_location_id)
+                values (?,?,?,?,?,?,?,4,?,?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
                 """,e.eventId(),r.membershipId(),r.role(),e.complexId(),e.locationId(),e.type().name(),e.resourceId(),
-                e.type().source,e.type().resource,e.operationId());
-            if(changed>0)signals.publishEvent(new NotificationSignals.Changed(r.memberId()));
+                e.type().source,e.type().resource,e.operationId(),r.occupancyVersion(),r.homeLocationId());
+            if(changed>0)signals.publishEvent(new NotificationSignals.Changed(r.memberId(),r.occupancyVersion()));
         }
     }
 

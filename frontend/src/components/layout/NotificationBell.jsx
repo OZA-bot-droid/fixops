@@ -6,14 +6,20 @@ import { useToast } from "../ui/ToastProvider";
 import { notificationToastGroups } from "../../api/notificationToastGroups.mjs";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
-import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
+import { notificationCount, notificationList, notificationRead, notificationReadAll, joinNotificationCount, joinNotificationList, joinNotificationRead, joinNotificationReadAll } from "../../api/notificationApi";
 import { waitForNotificationChange } from "../../api/notificationSignal";
-import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts } from "../../api/notificationPolicy.mjs";
+import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts, abortableDelay, validId } from "../../api/notificationPolicy.mjs";
 import { claimNotificationToast, notificationToastScope, browserToastStorage } from "../../api/notificationToastTabs.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
 import { notificationResourceLabel, assetNotificationLink } from "../../api/notificationV4Presentation.mjs";
-const notificationLink=(type,role)=>assetNotificationLink(type,role)??workOrderLink(type,role);
+const notificationLink=(type,role)=>type==="MEMBER_JOIN_DECIDED"?"/member/applications":assetNotificationLink(type,role)??workOrderLink(type,role);
 export default function NotificationBell(props){
+  if(props.personalJoin){
+    const user=props.user;
+    if(!user||!validId(user.id)||user.platformAdmin===true||user.emailVerified!==true||(user.accountType??"PERSONAL")!=="PERSONAL")return null;
+    const scope=JSON.stringify([String(user.id),"PERSONAL_JOIN"]);
+    return <ScopedBell key={scope} toastScope={scope} personalJoin role="PERSONAL_JOIN"/>;
+  }
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
   const scope=notificationToastScope(props);
@@ -25,7 +31,11 @@ function displayDate(value){
   return Number.isNaN(date.getTime())?"—":date.toLocaleString("ko-KR");
 }
 const empty=()=>({items:[],nextCursor:null,loading:true,error:""});
-function ScopedBell({organizationId,complexId,role,toastScope}){
+function ScopedBell({organizationId,complexId,role,toastScope,personalJoin=false}){
+  const readCount=personalJoin?joinNotificationCount:notificationCount;
+  const readList=personalJoin?joinNotificationList:notificationList;
+  const markOne=personalJoin?joinNotificationRead:notificationRead;
+  const markAll=personalJoin?joinNotificationReadAll:notificationReadAll;
   const navigate=useNavigate();
   const {notify}=useToast();
   const notificationBaseline=useRef(null);
@@ -43,10 +53,10 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
     const controller=new AbortController(), generation=getGeneration();loopRequest.current=controller;
     runNotificationLoop({signal:controller.signal,current:()=>generation===getGeneration()&&getSnapshot().status==="authenticated",
       readCount:async (signal,{reconcile})=>{
-        const count=await notificationCount(organizationId,complexId,signal);
+        const count=await readCount(organizationId,complexId,signal);
         // Reconcile on signals, count changes, and periodic fallback even if count stays unchanged.
         if(!reconcile && notificationBaseline.current!==null && lastCount.current===count)return count;
-        const page=await notificationList(organizationId,complexId,signal);
+        const page=await readList(organizationId,complexId,signal);
         if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
         const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items,20);
         notificationBaseline.current=cursor;
@@ -61,7 +71,7 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
           if(current())notify(group.message,group.options);
         }
         return count;
-      },wait:waitForNotificationChange,
+      },wait:personalJoin?async signal=>{await abortableDelay(10000,signal);return true;}:waitForNotificationChange,
       onCount:(value,{reconcile})=>{setCount(value);setConnectionError("");if(reconcile||lastRenderedCount.current!==value)setRevision(v=>v+1);lastRenderedCount.current=value;},
       onError:error=>{setCount(null);setConnectionError(explainError(error));}
     });
@@ -72,7 +82,7 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
     const controller=new AbortController(), generation=getGeneration();listRequest.current=controller;
     const current=()=>!controller.signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
     setList(old=>({...old,loading:true,error:""}));
-    notificationList(organizationId,complexId,controller.signal,{before,unreadOnly}).then(data=>{
+    readList(organizationId,complexId,controller.signal,{before,unreadOnly}).then(data=>{
       if(current()) {setList({...data,loading:false,error:""});}
     }).catch(error=>{if(current())setList({items:[],nextCursor:null,loading:false,error:explainError(error)});});
     return ()=>controller.abort();
@@ -87,15 +97,16 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
     const current=()=>!controller.signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
     listRequest.current?.abort();loopRequest.current?.abort();setBusy(true);setNotice("");setMutationError("");setConfirmAll(false);
     try{
-      if(id===null){const updated=await notificationReadAll(organizationId,complexId,controller.signal);if(current())setNotice(`${updated}개의 알림을 읽음 처리했습니다.`);}
-      else {await notificationRead(organizationId,complexId,id,controller.signal);if(current())setNotice("읽음 처리했습니다.");}
+      if(id===null){const updated=await markAll(organizationId,complexId,controller.signal);if(current())setNotice(`${updated}개의 알림을 읽음 처리했습니다.`);}
+      else {await markOne(organizationId,complexId,id,controller.signal);if(current())setNotice("읽음 처리했습니다.");}
     }catch(error){if(current())setMutationError(`${explainError(error)} 처리 결과가 불명확할 수 있습니다. 목록을 다시 조회한 후 확인해 주세요.`);}
     finally{
       if(pending.current===controller)pending.current=null;
       if(current()){setCount(null);setList(empty());setCursors([null]);setBusy(false);setRestart(v=>v+1);setRetry(v=>v+1);}
     }
   }
-  const title=count==null?"알림 (미읽음 개수 확인 중 또는 조회 실패)":`알림, 미읽음 ${count}개`;
+  const label=personalJoin?"가입 심사 알림":"알림";
+  const title=count==null?`${label} (미읽음 개수 확인 중 또는 조회 실패)`:`${label}, 미읽음 ${count}개`;
   const disabled=busy||list.loading||!!list.error||!!mutationError;
   return <>
     <button type="button" aria-label={title} aria-haspopup="dialog" aria-expanded={open} title={title} onClick={()=>{setList(empty());setCursors([null]);setUnreadOnly(false);setOpen(true);}} className="relative ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-[9px] border border-fixops-border bg-white text-fixops-text hover:bg-fixops-background">
@@ -111,7 +122,7 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
         {connectionError&&<Alert tone="warning">실시간 알림 갱신을 확인하지 못했습니다. {connectionError}</Alert>}
         {mutationError&&<><Alert tone="error">{mutationError}</Alert><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||count==null} onClick={()=>setMutationError("")}>결과 확인 완료</Button></>}{notice&&<Alert tone="success">{notice}</Alert>}
         {list.loading&&<p role="status" className="text-sm text-fixops-muted">알림 조회 중…</p>}
-        {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}</p><p className="mt-1 text-xs text-fixops-muted">{notificationResourceLabel(row.event_type,row.resource_id)} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{notificationLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(notificationLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
+        {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}{row.event_type==="MEMBER_JOIN_DECIDED"?(row.decision==="APPROVED"?" (승인)":row.decision==="REJECTED"?" (반려)":""):""}</p><p className="mt-1 text-xs text-fixops-muted">{notificationResourceLabel(row.event_type,row.resource_id)} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{notificationLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(notificationLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
         <nav aria-label="알림 이력 페이지" className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-fixops-muted">{cursors.length} 페이지 · 현재 {list.items.length}건</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage([null])}>처음</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage(cursors.slice(0,-1))}>이전</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||!list.nextCursor} onClick={()=>changePage([...cursors,list.nextCursor])}>다음</Button></div></nav>
       </div>
     </Modal>,document.body)}

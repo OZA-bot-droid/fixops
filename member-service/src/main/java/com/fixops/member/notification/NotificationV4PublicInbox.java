@@ -42,7 +42,9 @@ public class NotificationV4PublicInbox {
     private NotificationV4BookingBatchClient bookingSource;
     @Value("${FIXOPS_V4_BOOKING_ENABLED:false}")
     private boolean bookingEnabled;
-    public boolean enabled(){return enabled||inventoryEnabled||bookingEnabled;}
+    @org.springframework.beans.factory.annotation.Autowired
+    private NotificationV4ExtraInbox extra;
+    public boolean enabled(){return enabled||inventoryEnabled||bookingEnabled||(extra!=null&&extra.aiEnabled());}
     private NotificationV4CandidateInbox.Scope bookingScope(long member,long org,Long complex){
         if(!bookingEnabled)return null;
         var ids=db.queryForList("""
@@ -158,6 +160,7 @@ public class NotificationV4PublicInbox {
         var inventory=scanInventory(auth,scope(member,org,complex),before,unreadOnly,size+1);
         var booking=scanBooking(auth,bookingScope(member,org,complex),before,unreadOnly,size+1);
         var all=new ArrayList<Map<String,Object>>(old.items());rows.forEach(r->all.add(itemMap(r)));inventory.forEach(r->all.add(itemMap(r)));booking.forEach(r->all.add(itemMap(r)));
+        if(extra!=null)extra.scan(auth,extra.aiScope(member,org,complex),before,unreadOnly,size+1).forEach(r->all.add(NotificationV4ExtraInbox.item(r)));
         all.sort(Comparator.comparingLong((Map<String,Object> r)->Long.parseLong((String)r.get("id"))).reversed());
         boolean more=all.size()>size||old.nextCursor()!=null;
         var result=List.copyOf(all.subList(0,Math.min(size,all.size())));
@@ -169,6 +172,7 @@ public class NotificationV4PublicInbox {
         long count=legacy.unread(member,org,complex)+scan(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
         count+=scanInventory(auth,scope(member,org,complex),null,true,MAX_SCAN+1).size();
         count+=scanBooking(auth,bookingScope(member,org,complex),null,true,MAX_SCAN+1).size();
+        if(extra!=null)count+=extra.scan(auth,extra.aiScope(member,org,complex),null,true,MAX_SCAN+1).size();
         session(auth,member);return count;
     }
     public void read(JwtAuthenticationToken auth,long member,long org,Long complex,long id) {
@@ -187,7 +191,10 @@ public class NotificationV4PublicInbox {
             }
             var bs=bookingScope(member,org,complex);
             var booking=bs==null?null:candidates.findBooking(bs,id);
-            if(booking==null)throw missing();
+            if(booking==null){
+                if(extra==null)throw missing();var as=extra.aiScope(member,org,complex);var aiRows=extra.checkOne(auth,as,id);
+                if(aiRows.isEmpty())throw missing();session(auth,member);extra.mark(as,aiRows,true);return;
+            }
             var checked=verifiedBooking(auth,bs,List.of(booking),false);
             if(checked.isEmpty())throw missing();
             session(auth,member);candidates.markVerifiedBookings(bs,checked,true);return;
@@ -204,16 +211,18 @@ public class NotificationV4PublicInbox {
         var inventory=scanInventory(auth,s,null,true,MAX_SCAN+1);
         var bs=bookingScope(member,org,complex);
         var booking=scanBooking(auth,bs,null,true,MAX_SCAN+1);
+        var as=extra==null?null:extra.aiScope(member,org,complex);
+        var aiRows=extra==null?java.util.List.<NotificationV4ExtraInbox.Row>of():extra.scan(auth,as,null,true,MAX_SCAN+1);
         session(auth,member);
         // Source calls have ended. One local transaction for all verified sets of rows.
         return Objects.requireNonNull(tx.execute(status->{
             session(auth,member);
-            if(!rows.isEmpty()||!inventory.isEmpty()||!booking.isEmpty()) {
+            if(!rows.isEmpty()||!inventory.isEmpty()||!booking.isEmpty()||!aiRows.isEmpty()) {
                 db.queryForList("SELECT id FROM organizations WHERE id=? FOR UPDATE",org);
                 if(complex!=null)db.queryForList("SELECT id FROM apartment_complexes WHERE id=? FOR UPDATE",complex);
             }
             int changed=legacy.markAllRead(member,org,complex);
-            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false))+(inventory.isEmpty()?0:candidates.markVerifiedInventory(s,inventory,false))+(booking.isEmpty()?0:candidates.markVerifiedBookings(bs,booking,false));
+            return changed+(rows.isEmpty()?0:candidates.markVerifiedAssets(s,rows,false))+(inventory.isEmpty()?0:candidates.markVerifiedInventory(s,inventory,false))+(booking.isEmpty()?0:candidates.markVerifiedBookings(bs,booking,false))+(aiRows.isEmpty()?0:extra.mark(as,aiRows,false));
         }));
     }
 }

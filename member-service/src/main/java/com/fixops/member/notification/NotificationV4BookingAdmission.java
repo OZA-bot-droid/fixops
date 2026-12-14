@@ -26,11 +26,15 @@ class NotificationV4BookingAdmission {
             .to(new TopicExchange(NotificationMessagingTopology.EVENTS,true,false))
             .with(NotificationEventV4Decoder.Type.BOOKING_CONFIRMED.route);
     }
+    @Value("${FIXOPS_V4_HOUSEHOLD_BOOKING_ENABLED:false}")
+    private boolean householdEnabled;
     @Bean NotificationEventHandler bookingNotificationV4Handler(NotificationV4HandlerPipeline p){
         return new NotificationEventHandler(){
             public NotificationEventV4Decoder.Type type(){return NotificationEventV4Decoder.Type.BOOKING_CONFIRMED;}
             public void handle(NotificationEventV4Decoder.Event e){
                 if(e==null||e.type()!=type())throw new IllegalArgumentException("V4_HANDLER_TYPE_MISMATCH");
+                if(e.subject() instanceof NotificationEventV4Decoder.Booking b&&b.occupancyVersion()!=null&&!householdEnabled)
+                    throw new IllegalArgumentException("V4_HOUSEHOLD_NOT_ADMITTED");
                 p.handle(e);
             }
         };
