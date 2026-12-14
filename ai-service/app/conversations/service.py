@@ -77,6 +77,26 @@ from app.schemas.conversation import ConversationStartRequest, MessageCreate
 logger = logging.getLogger(__name__)
 
 
+def _log_saved_acl(assistant_message: dict, expected_sources: list[dict]) -> None:
+    """저장된 출처의 정합성만 기록한다. 답변, 문서 내용 및 인증 정보는 기록하지 않는다."""
+    stored_sources = assistant_message.get("sources")
+    ids = referenced_document_ids([{
+        "role": "assistant",
+        "sources": stored_sources,
+    }])
+    logger.info(
+        "[AI ACL] saved message=%s sequence=%s sources=%d documents=%d "
+        "capabilities=%d workorder=%s matches_expected=%s",
+        assistant_message.get("id"),
+        assistant_message.get("sequence_number"),
+        len(stored_sources) if isinstance(stored_sources, list) else -1,
+        sum(i > 0 for i in ids),
+        sum(i < 0 for i in ids),
+        has_workorder_dependency(stored_sources),
+        stored_sources == expected_sources,
+    )
+
+
 async def _claim_request_safely(**kwargs):
     """멱등성 요청을 선점하고 실행 취소 시 선점된 요청을 안전하게 해제"""
 
@@ -790,7 +810,8 @@ async def send_conversation_message(
         # 5. 이전 대화의 Source 상속 및 Agent Tool 구성
         # ACL 검증이 완료된 대화 이력의 접근 권한 의존성을 상속하여
         # 이후 접근 권한이 회수되는 경우에도 재검증할 수 있도록 유지
-        sources: list[dict] = list(summary_sources)
+        # 실제 Agent에 전달하는 요약이 존재할 때만 요약의 ACL을 상속한다.
+        sources: list[dict] = list(summary_sources) if summary_history else []
         for source in (
             selected_history_sources(previous_messages, recent_history)
             + selected_history_sources(older_messages, older_history)
@@ -978,6 +999,8 @@ async def send_conversation_message(
             request_key=request_key,
             owner_token=owner_token,
         )
+
+        _log_saved_acl(assistant_message, sources)
 
         # 사용자 메시지 및 Agent 답변으로 응답 구성
         response = {
@@ -1357,6 +1380,7 @@ async def start_conversation_message(
                 )
 
         response = await run_in_threadpool(persist)
+        _log_saved_acl(response.get("assistant_message", {}), sources)
 
         # 최종 응답 반환 직전 현재 접근 권한 재검증
         await _recheck_chat_permission(

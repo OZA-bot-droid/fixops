@@ -194,3 +194,23 @@ def test_empty_sources_preserve_general_chat():
         messages,
         allowed_ids=set(),
     ) == messages
+
+
+def test_mask_diagnostics_preserve_unrelated_answer_and_hide_content(caplog):
+    import logging
+
+    old = make_history([100])
+    old[1]["sequence_number"] = 2
+    old[1]["content"] = "비공개 본문"
+    new = make_history([])
+    new[1]["sequence_number"] = 4
+    new[1]["content"] = "정상 기능 안내"
+
+    with caplog.at_level(logging.INFO, logger="app.conversations.access"):
+        result = mask_inaccessible_messages(old + new, allowed_ids=set())
+
+    assert result[1]["content"] == REVOKED_MESSAGE
+    assert result[3]["content"] == "정상 기능 안내"
+    assert "sequence=2 sources=1 missing_documents=1" in caplog.text
+    assert "sequence=4" not in caplog.text
+    assert "비공개 본문" not in caplog.text

@@ -32,6 +32,8 @@ def context(monkeypatch):
         "_load_summary_history": Mock(return_value=[]),
         "create_document_tools": Mock(return_value=[]),
         "create_inventory_tools": Mock(return_value=[]),
+        "create_workorder_tools": Mock(return_value=[]),
+        "create_booking_tools": Mock(return_value=[]),
         "run_chat": AsyncMock(return_value="answer"),
         "_save_conversation_messages": Mock(return_value=({}, {})),
         "_sanitize_response": Mock(side_effect=lambda response, **kwargs: response),
@@ -131,3 +133,50 @@ async def test_standalone_answer_saves_only_new_sources(context, monkeypatch):
     from app.conversations.access import REVOKED_MESSAGE
     assert masked[0]["content"] == REVOKED_MESSAGE
     assert masked[1]["content"] == "현재 재고 37개"
+
+
+@pytest.mark.asyncio
+async def test_unused_summary_does_not_inherit_document_dependencies(context):
+    """전달하지 않는 요약의 출처 때문에 신규 응답이 제한되지 않아야 한다."""
+    context.mocks["_load_conversation_context"].return_value = (
+        {"complex_id": 3, "next_message_seq": 101}, [],
+    )
+    context.mocks["load_or_refresh_summary"].return_value = (
+        [], [{"kind": "access_dependencies", "ids": [12]}], 0,
+    )
+    await service.send_conversation_message(**context.args)
+
+    assert context.mocks["run_chat"].call_args.args[2] == []
+    assert context.mocks["_save_conversation_messages"].call_args.kwargs["sources"] == []
+
+
+@pytest.mark.asyncio
+async def test_new_identity_after_document_revocation_has_no_dependencies(context):
+    """삭제된 문서의 이력은 제외하되 새 답변은 독립적으로 저장한다."""
+    from app.conversations.access import (
+        filter_history_messages, mask_inaccessible_messages, REVOKED_MESSAGE,
+    )
+
+    prior = pair(81, "문서 요약")
+    prior[1]["sources"] = [
+        {"document_id": 12, "filename": "manual.pdf", "page_number": 1},
+    ]
+    filtered = filter_history_messages(prior, set())
+    assert filtered == []
+    context.mocks["_load_conversation_context"].return_value = (
+        {"complex_id": 3, "next_message_seq": 83}, filtered,
+    )
+    context.args["body"].message = "너는 어떤 기능을 사용할 수 있어?"
+    answer = "FixOps AI Assistant입니다."
+    context.mocks["run_chat"].return_value = answer
+    await service.send_conversation_message(**context.args)
+
+    assert context.mocks["run_chat"].call_args.args[2] == []
+    saved = context.mocks["_save_conversation_messages"].call_args.kwargs
+    assert saved["sources"] == []
+    visible = mask_inaccessible_messages(
+        [prior[1], {"role": "assistant", "content": saved["answer"], "sources": saved["sources"]}],
+        set(),
+    )
+    assert visible[0]["content"] == REVOKED_MESSAGE
+    assert visible[1]["content"] == answer
