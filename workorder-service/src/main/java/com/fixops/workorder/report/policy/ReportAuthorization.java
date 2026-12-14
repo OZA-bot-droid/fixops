@@ -95,6 +95,7 @@ public class ReportAuthorization {
 
                 throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
             }
+            return target;
         }
 
         return owner;

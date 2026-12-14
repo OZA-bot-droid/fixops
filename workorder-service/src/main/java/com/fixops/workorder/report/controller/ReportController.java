@@ -36,9 +36,12 @@ public class ReportController {
                                          @RequestParam(required = false) String title,
                                          @RequestParam(required = false) String status,
                                          @RequestParam(defaultValue = "0") int page,
-                                         @RequestParam(defaultValue = "10") int size) {
+                                         @RequestParam(defaultValue = "10") int size,
+                                         @RequestParam(defaultValue = "false") boolean includePublicFacilities) {
 
-        return ResponseEntity.ok(ApiResponse.success(reportService.getMyReport(bearer, organizationId, complexId, locationId, title, status, page, size)));
+        return ResponseEntity.ok(ApiResponse.success(includePublicFacilities
+                ? reportService.getMyReport(bearer, organizationId, complexId, locationId, title, status, page, size, true)
+                : reportService.getMyReport(bearer, organizationId, complexId, locationId, title, status, page, size)));
     }
 
     // 본인 신고 상세 조회

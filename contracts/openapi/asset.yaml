@@ -203,8 +203,12 @@ paths:
     get:
       tags: [assets]
       operationId: listReportAssetOptions
-      summary: USER 신고용 공용설비 조회
-      description: BUILDING 단지의 신고에 노출되는 활성 공용설비만 최소 정보로 반환한다.
+      summary: USER·HOUSEHOLD 신고용 공용설비 조회
+      description: |
+        BUILDING 단지의 현재 권한 범위 안에서 활성 공용설비만 최소 정보로 반환한다.
+        PERSONAL USER는 기존 COMMON_AREA 설비를 조회한다.
+        HOUSEHOLD USER는 COMMON_AREA 설비 또는 공용시설 신고 허용 카테고리(publicReportable=true)의
+        BUILDING/COMPLEX 등 비세대 설비를 조회한다. UNIT 및 비활성 위치의 설비는 제외한다.
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - $ref: '#/components/parameters/RequiredComplexId'
@@ -223,7 +227,8 @@ paths:
     get:
       tags: [assets]
       operationId: listReportCategories
-      summary: USER 공동주택 수리 유형 조회
+      summary: USER·HOUSEHOLD 공동주택 수리 유형 조회
+      description: 활성 BUILDING 단지에 접근할 수 있는 조직 USER와 현재 거주 중인 HOUSEHOLD가 조회한다.
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - $ref: '#/components/parameters/RequiredComplexId'
@@ -243,7 +248,7 @@ paths:
       tags: [assets]
       operationId: listPublicFacilityCategories
       summary: 공동주택 공용시설 신고 카테고리 조회
-      description: ADMIN, TECHNICIAN, USER가 조직 범위 안에서 조회할 수 있다.
+      description: ADMIN, TECHNICIAN, USER 및 현재 거주 중인 HOUSEHOLD가 BUILDING 단지 범위 안에서 조회할 수 있다.
       parameters:
         - $ref: '#/components/parameters/OrganizationId'
         - $ref: '#/components/parameters/RequiredComplexId'

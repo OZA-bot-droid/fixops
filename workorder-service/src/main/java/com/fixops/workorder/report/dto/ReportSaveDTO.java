@@ -37,6 +37,14 @@ public class ReportSaveDTO {
     // 신고 내용
     private String description;
 
+    // 공용설비 신고 시 필수, 기존 세대 신고에는 null
+    @Positive
+    private Long assetId;
+
+    public ReportSaveDTO(Long organizationId, Long complexId, Long locationId, String title, String description) {
+        this(organizationId, complexId, locationId, title, description, null);
+    }
+
     public Report toEntity(Long reportedBy) {
         return Report.builder()
                 .organizationId(this.organizationId)

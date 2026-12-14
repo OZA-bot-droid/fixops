@@ -39,6 +39,22 @@ public class Report extends BaseEntity {
     @Column(name = "location_id", nullable = false)
     private Long locationId;
 
+    // 공용설비 신고 대상 (Asset 서비스의 논리 참조)
+    @Column(name = "asset_id")
+    private Long assetId;
+
+    @Column(name = "reported_asset_name", length = 200)
+    private String assetName;
+
+    @Column(name = "reported_location_name", length = 200)
+    private String assetLocationName;
+
+    public void bindReportedAsset(Long assetId, String assetName, String locationName) {
+        this.assetId = assetId;
+        this.assetName = assetName;
+        this.assetLocationName = locationName;
+    }
+
     // 신고 내용
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;

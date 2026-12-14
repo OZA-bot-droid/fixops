@@ -115,6 +115,8 @@ public class WorkOrderService {
                                                                        dto.getComplexId(), dto.getLocationId(),
                                                                        report != null, decision.role());
 
+        Long effectiveAssetId = resolveReportedAsset(report, dto.getAssetId());
+
         // 선택한 설비의 실제 존재 여부 및
         // 조직·단지·장소·활성 상태 검증
         assetClient.validateWorkOrderAsset(
@@ -122,7 +124,7 @@ public class WorkOrderService {
                 dto.getOrganizationId(),
                 dto.getComplexId(),
                 dto.getLocationId(),
-                dto.getAssetId()
+                effectiveAssetId
         );
 
         // 6. 작업지시 생성
@@ -134,7 +136,7 @@ public class WorkOrderService {
 
                 .locationId(dto.getLocationId())
 
-                .assetId(dto.getAssetId())
+                .assetId(effectiveAssetId)
 
                 .title(dto.getTitle().trim())
 
@@ -748,6 +750,13 @@ public class WorkOrderService {
     }
 
     // 신고 기반 작업지시 등록 검증
+    static Long resolveReportedAsset(Report report, Long requestedAssetId) {
+        if (report == null || report.getAssetId() == null) return requestedAssetId;
+        if (requestedAssetId != null && !Objects.equals(report.getAssetId(), requestedAssetId))
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        return report.getAssetId();
+    }
+
     private void validateReportForWorkOrder(Report report, WorkOrderSaveDTO dto) {
 
         // 접수 상태가 아니거나 이미 작업지시가 연결된 신고는 등록 불가

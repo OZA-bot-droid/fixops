@@ -54,13 +54,17 @@ public class AssetAuthorization {
     public Decision requireLocationStatusWrite(String bearer,Long org,Long complex){
         return requireOperation(bearer,org,complex,"LOCATION_STATUS_WRITE",false);
     }
-    /** USER 신고 화면에는 허용된 공동주택 공용설비 조회만 제공한다. */
+    /** 조직 USER와 현재 거주 중인 HOUSEHOLD에 실제 공용설비 조회만 허용한다. */
     public Decision requireReportOptionsRead(String bearer,Long org,Long complex){
-        return require(bearer,org,complex,Set.of("USER"));
+        return requireReportRead(bearer,org,complex,"REPORT_OPTIONS_READ");
     }
-    /** 공용시설 신고 카테고리는 조직 구성원 모두에게 읽기만 허용한다. */
+    /** USER 및 현재 거주 중인 HOUSEHOLD가 집 안 수리 유형을 조회한다. */
+    public Decision requireReportCategoriesRead(String bearer,Long org,Long complex){
+        return requireReportRead(bearer,org,complex,"REPORT_CATEGORIES_READ");
+    }
+    /** 공용시설 종류는 ADMIN·TECHNICIAN·USER와 현재 거주 중인 HOUSEHOLD에 읽기만 허용한다. */
     public Decision requirePublicFacilityCategoriesRead(String bearer,Long org,Long complex){
-        return requireAssetRead(bearer,org,complex);
+        return requireReportRead(bearer,org,complex,"PUBLIC_FACILITY_CATEGORIES_READ");
     }
     /** Category definitions belong to the organization, not a complex. */
     public Decision requireOrganizationWrite(String bearer,Long org){
@@ -70,6 +74,53 @@ public class AssetAuthorization {
     public record OperationDecision(Long memberId,Long membershipId,Long organizationId,Long complexId,
         String organizationKind,String role,Boolean allowed,String accountType,String adminKind,String operation){}
     public record OperationEnvelope(Boolean success,OperationDecision data){}
+    public record ReportReadScope(Long organizationId,Long complexId,String operation){}
+    public record ReportReadDecision(Long memberId,Long membershipId,Long organizationId,Long complexId,
+        String organizationKind,String role,Boolean allowed,String accountType,Long occupancyVersion,
+        String adminKind,String operation){}
+    public record ReportReadEnvelope(Boolean success,ReportReadDecision data){}
+
+    /** 신고용 읽기 API만 Member의 단지 범위 인가를 거치며 설비 변경 권한은 포함하지 않는다. */
+    private Decision requireReportRead(String bearer,Long org,Long complex,String operation){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.length()<=7)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
+        if(org==null||org<=0||complex==null||complex<=0)throw denied();
+        if(key.length()<43)throw unavailable();
+        ReportReadEnvelope response;
+        try{
+            response=client.post().uri("/internal/authorization/asset-report-read/check")
+                .header("Authorization",bearer).header("X-FixOps-Service","asset")
+                .header("X-FixOps-Service-Key",key).body(new ReportReadScope(org,complex,operation))
+                .retrieve().body(ReportReadEnvelope.class);
+        }catch(RestClientResponseException ex){
+            int status=ex.getStatusCode().value();
+            if(status==401)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
+            if(status==403)throw denied();
+            throw unavailable();
+        }catch(RestClientException ex){throw unavailable();}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)throw unavailable();
+        return validateReportRead(response.data(),org,complex,operation);
+    }
+
+    static Decision validateReportRead(ReportReadDecision d,Long org,Long complex,String operation){
+        boolean household="HOUSEHOLD".equals(d.accountType());
+        boolean roleAllowed=switch(operation){
+            case "REPORT_CATEGORIES_READ","REPORT_OPTIONS_READ" -> "USER".equals(d.role());
+            case "PUBLIC_FACILITY_CATEGORIES_READ" -> Set.of("ADMIN","TECHNICIAN","USER").contains(d.role());
+            default -> false;
+        };
+        boolean accountAllowed=household
+            ? "USER".equals(d.role())&&d.occupancyVersion()!=null&&d.occupancyVersion()>0
+            : "PERSONAL".equals(d.accountType())&&d.occupancyVersion()==null;
+        boolean adminScope=!"ADMIN".equals(d.role())||Set.of("OWNER","DELEGATED").contains(d.adminKind());
+        if(!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0
+            ||!Objects.equals(org,d.organizationId())||!Objects.equals(complex,d.complexId())
+            ||!"BUILDING".equals(d.organizationKind())||!operation.equals(d.operation())
+            ||!roleAllowed||!accountAllowed||!adminScope)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        return new Decision(d.memberId(),d.membershipId(),org,d.organizationKind(),d.role(),true,d.accountType(),d.occupancyVersion());
+    }
+
     private Decision requireOperation(String bearer,Long org,Long complex,String operation,boolean technicianRead){
         if(bearer==null||!bearer.startsWith("Bearer ")||bearer.length()<=7)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");

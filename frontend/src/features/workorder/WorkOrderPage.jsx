@@ -13,6 +13,7 @@ import { OrderDetail } from "./order/OrderDetail";
 import { ResidentScopeField } from "./components/ResidentScopeField";
 import { useResidentScope } from "./hooks/useResidentScope";
 import { useAssetNames } from "./hooks/useAssetNames";
+import { useReportAssets } from "./hooks/useReportAssets";
 
 export default function WorkOrderPage() {
   const base = useScope();
@@ -43,10 +44,12 @@ function WorkOrderContent({ base }) {
   );
 
   const residentLocationId = resident.residentLocationId;
+  const reportAssetData = useReportAssets(base, residentLocationId);
 
   const ctx = {
     ...base,
     ...assetData,
+    ...reportAssetData,
     residentLocationId,
     residentUnit: resident.residentUnit,
     residentUnits: resident.residentUnits,

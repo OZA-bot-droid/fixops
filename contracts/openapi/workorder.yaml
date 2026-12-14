@@ -103,6 +103,13 @@ paths:
           type: integer
           format: int64
           minimum: 1
+      - name: includePublicFacilities
+        in: query
+        required: false
+        description: HOUSEHOLD 본인 세대 ID로 현재 입주 기간의 전체 본인 신고 조회
+        schema:
+          type: boolean
+          default: false
       - name: title
         in: query
         required: false
@@ -1697,6 +1704,20 @@ components:
           type: integer
           format: int64
           minimum: 1
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: 공용설비 신고 시 필수, 본인 세대 신고 시 null
+        assetName:
+          type: string
+          nullable: true
+          description: 신고 당시 설비 이름
+        locationName:
+          type: string
+          nullable: true
+          description: 신고 당시 공용설비 설치 장소 이름
         title:
           type: string
           minLength: 1
@@ -1880,6 +1901,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: 공용설비 신고 시 필수, 본인 세대 신고 시 null
         title:
           type: string
           minLength: 1
@@ -1898,6 +1925,12 @@ components:
           type: integer
           format: int64
           minimum: 1
+        assetId:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+          description: 공용설비 신고 시 필수, 본인 세대 신고 시 null
         title:
           type: string
           minLength: 1

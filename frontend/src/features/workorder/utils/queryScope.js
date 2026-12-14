@@ -24,7 +24,8 @@ export function assertListScope(data, params) {
       (row) =>
         !same(row.organizationId, params.organizationId) ||
         !same(row.complexId, params.complexId) ||
-        (params.locationId != null && !same(row.locationId, params.locationId)),
+        (params.locationId != null && params.includePublicFacilities !== true &&
+          !same(row.locationId, params.locationId)),
     )
   ) {
     throw new Error(

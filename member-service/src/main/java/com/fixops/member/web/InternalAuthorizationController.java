@@ -132,6 +132,75 @@ public class InternalAuthorizationController {
     public record AssetOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
         @NotBlank @Size(max=64) String operation){}
 
+    public record AssetReportReadScope(@NotNull @Positive Long organizationId,@NotNull @Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** Read-only 신고 화면 조회: 활성 조직 USER와 현재 거주 중인 HOUSEHOLD를 단지 범위로 확인한다. */
+    @PostMapping("/asset-report-read/check")
+    public ResponseEntity<Map<String,Object>> checkAssetReportRead(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssetReportReadScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"asset".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||scope.complexId()==null||scope.complexId()<=0||token==null
+            ||!Set.of("REPORT_CATEGORIES_READ","PUBLIC_FACILITY_CATEGORIES_READ","REPORT_OPTIONS_READ").contains(scope.operation()))
+            throw denied();
+
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        var result=new LinkedHashMap<String,Object>();
+
+        if("HOUSEHOLD".equals(accountType)){
+            // 세대 계정은 세션의 현재 점유 단지가 요청 단지와 일치하는 경우에만 신고 조회를 허용한다.
+            Object raw=token.getToken().getClaims().get("occupancy_version");
+            if(!(raw instanceof Integer||raw instanceof Long))throw denied();
+            UUID sid;
+            try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}
+            catch(IllegalArgumentException|NullPointerException e){throw denied();}
+            var household=households.requireSession(member,sid,((Number)raw).longValue());
+            if(household.organizationId()!=scope.organizationId()||household.complexId()!=scope.complexId())throw denied();
+            result.put("memberId",member);result.put("membershipId",household.membershipId());
+            result.put("organizationId",scope.organizationId());result.put("complexId",scope.complexId());
+            result.put("organizationKind","BUILDING");result.put("role","USER");
+            result.put("accountType","HOUSEHOLD");result.put("occupancyVersion",household.occupancyVersion());
+        }else{
+            // 개인 계정은 활성 BUILDING 조직·단지의 구성원일 때만 신고용 조회를 허용한다.
+            if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();
+            var rows=db.queryForList("""
+                select om.id,om.role,o.kind from organization_members om
+                join organizations o on o.id=om.organization_id and o.status='ACTIVE' and o.kind='BUILDING'
+                join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                join complex_managements cm on cm.organization_id=o.id and cm.complex_id=? and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=cm.complex_id and c.verification_status='VERIFIED'
+                where om.organization_id=? and om.member_id=? and om.status='ACTIVE'
+                """,scope.complexId(),scope.organizationId(),member);
+            if(rows.size()!=1)throw denied();
+            var row=rows.getFirst();
+            String role=(String)row.get("role");
+            boolean publicCategories="PUBLIC_FACILITY_CATEGORIES_READ".equals(scope.operation());
+            if("USER".equals(role)){
+                // 일반 USER는 신고 조회만 허용하며 설비·위치 관리 권한은 부여하지 않는다.
+            }else if(publicCategories&&"TECHNICIAN".equals(role)){
+                boolean assigned=Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from member_complex_access a
+                    where a.organization_member_id=? and a.complex_id=? and a.access_scope='TECHNICIAN' and a.status='ACTIVE')
+                    """,Boolean.class,row.get("id"),scope.complexId()));
+                if(!assigned)throw denied();
+            }else if(publicCategories&&"ADMIN".equals(role)){
+                var admin=AdminPermissionPolicy.requireBatch(db,scope.organizationId(),member,scope.complexId(),List.of("ASSET_READ"));
+                result.put("adminKind",admin.adminKind());
+            }else throw denied();
+            result.put("memberId",member);result.put("membershipId",row.get("id"));
+            result.put("organizationId",scope.organizationId());result.put("complexId",scope.complexId());
+            result.put("organizationKind",row.get("kind"));result.put("role",role);result.put("accountType","PERSONAL");
+        }
+        result.put("allowed",true);result.put("operation",scope.operation());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
     /** The service chooses an operation, never a role. Role and scope come from live membership. */
     @PostMapping("/asset-operation/check")
     public ResponseEntity<Map<String,Object>> checkAssetOperation(

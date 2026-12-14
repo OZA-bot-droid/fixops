@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Field } from "../../../components/ui";
+import { assetsForCategory } from "../utils/publicReportOptions.mjs";
+import { Alert, Button, Field } from "../../../components/ui";
 import { reports } from "../api/reportApi";
 import { orders } from "../api/workOrderApi";
 import { PRIORITIES, labels } from "../utils/constants";
@@ -9,7 +10,7 @@ import { LocationField } from "./LocationField";
 import { positive, inScope, sameId } from "../utils/ids";
 import { locationName } from "../utils/displayNames";
 import { AssetField } from "./AssetField";
-import { selectableAssets } from "../utils/assets";
+import { assetName, selectableAssets } from "../utils/assets";
 import { PhotoPicker } from "./PhotoPicker";
 import { workOrderPhotos } from "../api/workOrderPhotoApi";
 
@@ -39,10 +40,41 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
     item?.locationId ?? ctx.residentLocationId ?? "",
   );
 
-  // 설비 ID
+  // 설비 ID (신고 수정/접수 시 원본 신고의 설비를 초기값으로 사용)
   const [assetId, setAssetId] = useState(
-    followUp ? String(item?.assetId ?? "") : "",
+    followUp || editing || conversion ? String(item?.assetId ?? "") : "",
   );
+  const residentReport = isReport && ctx.role === "USER" && ctx.building;
+  const publicReportEnabled = residentReport && ctx.household;
+  const [reportTarget, setReportTarget] = useState(
+    publicReportEnabled && editing &&
+      (item?.assetId != null || !ctx.residentUnits.some((unit) => sameId(unit.locationId, item?.locationId)))
+      ? "PUBLIC_FACILITY" : "UNIT",
+  );
+  const commonAsset = (ctx.reportAssets ?? []).find((asset) => sameId(asset.id, assetId));
+  const [chosenCategoryKey, setChosenCategoryKey] = useState(null);
+  // 수정 시 원래 설비의 현재 카테고리를 자동 표시한다.
+  const categoryKey = chosenCategoryKey ?? String(commonAsset?.categoryKey ?? "");
+  const categoryAssets = assetsForCategory(ctx.reportAssets ?? [], categoryKey);
+
+  function changeReportTarget(value) {
+    setReportTarget(value);
+    setChosenCategoryKey("");
+    setAssetId("");
+    setLoc(value === "UNIT" ? (ctx.residentLocationId ?? "") : "");
+  }
+
+  function changeReportCategory(value) {
+    setChosenCategoryKey(value);
+    setAssetId("");
+    setLoc("");
+  }
+
+  function changeReportAsset(value) {
+    const selected = categoryAssets.find((asset) => sameId(asset.id, value));
+    setAssetId(value);
+    setLoc(selected?.locationId ?? "");
+  }
 
   // 첨부할 사진 목록
   const [photos, setPhotos] = useState([]);
@@ -54,9 +86,6 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
     if (!sameId(loc, value)) setAssetId("");
     setLoc(value);
   }
-
-  // 입주민 여부 변수
-  const residentReport = isReport && ctx.role === "USER" && ctx.building;
 
   return (
     <ActionModal
@@ -157,27 +186,27 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
           }
         }
 
-        if (
-          residentReport &&
-          !ctx.residentUnits.some((unit) => unit.locationId === locationId)
-        ) {
-          throw new Error("접근 가능한 본인 세대를 선택해 주세요.");
+        if (residentReport) {
+          if (publicReportEnabled && reportTarget === "PUBLIC_FACILITY") {
+            if (ctx.reportAssetsLoading || ctx.reportAssetsError ||
+                !commonAsset || commonAsset.categoryKey !== categoryKey ||
+                !sameId(commonAsset.locationId, locationId))
+              throw new Error("조회 가능한 공용설비를 선택해 주세요.");
+          } else {
+            if (!ctx.residentUnits.some((unit) => sameId(unit.locationId, locationId)))
+              throw new Error("접근 가능한 본인 세대를 선택해 주세요.");
+            if (!editing && !sameId(locationId, ctx.residentLocationId))
+              throw new Error("선택된 세대 정보가 변경되었습니다. 다시 확인해 주세요.");
+          }
         }
 
-        if (
-          residentReport &&
-          !editing &&
-          locationId !== ctx.residentLocationId
-        ) {
-          throw new Error(
-            "선택된 세대 정보가 변경되었습니다. 다시 확인해 주세요.",
-          );
-        }
-
-        const selectedAssetId = isReport ? null : positive(assetId, true);
+        const selectedAssetId = isReport
+          ? (publicReportEnabled && reportTarget === "PUBLIC_FACILITY" ? positive(assetId) : null)
+          : positive(assetId, true);
 
         if (
           isStaff &&
+          !(conversion && item?.assetId != null) &&
           selectedAssetId != null &&
           !selectableAssets(ctx, locationId).some((asset) =>
             sameId(asset.id, selectedAssetId),
@@ -206,6 +235,7 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
 
         const values = {
           locationId,
+          ...(isReport ? { assetId: selectedAssetId } : {}),
           title,
           description: String(f.get("description") ?? ""),
         };
@@ -307,33 +337,82 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
         <Info
           items={[
             ["원본 신고", `#${item.id}`],
-            ["신고 위치", locationName(ctx, item.locationId)],
+            ["신고 위치", item.locationName || locationName(ctx, item.locationId)],
           ]}
         />
       ) : residentReport ? (
         <>
-          <Field
-            label="신고 위치"
-            as="select"
-            required
-            value={loc}
-            disabled={!editing || ctx.residentUnits.length === 0}
-            onChange={(e) => setLoc(e.target.value)}
-            className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
-          >
-            <option value="">세대를 선택하세요.</option>
+          {publicReportEnabled && (
+            <Field label="신고 대상" as="select" value={reportTarget}
+              onChange={(e) => changeReportTarget(e.target.value)}>
+              <option value="UNIT">본인 세대</option>
+              <option value="PUBLIC_FACILITY">공용시설</option>
+            </Field>
+          )}
+          {publicReportEnabled && reportTarget === "PUBLIC_FACILITY" ? (
+            <>
+              <Field label="공용시설 종류" as="select" required value={categoryKey}
+                disabled={ctx.reportAssetsLoading || !!ctx.reportAssetsError}
+                onChange={(e) => changeReportCategory(e.target.value)}>
+                <option value="">공용시설 종류를 선택하세요.</option>
+                {(ctx.reportCategories ?? []).map((category) => (
+                  <option key={category.key} value={category.key}>{category.name}</option>
+                ))}
+              </Field>
+              <Field label="공용설비" as="select" required value={assetId}
+                disabled={ctx.reportAssetsLoading || !!ctx.reportAssetsError || !categoryKey}
+                onChange={(e) => changeReportAsset(e.target.value)}>
+                <option value="">공용설비를 선택하세요.</option>
+                {categoryAssets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.locationName} · {asset.name}
+                  </option>
+                ))}
+              </Field>
+              {ctx.reportAssetsLoading ? (
+                <p className="text-sm text-fixops-muted">공용설비 조회 중…</p>
+              ) : ctx.reportAssetsError ? (
+                <>
+                  <Alert tone="error">{ctx.reportAssetsError}</Alert>
+                  <Button type="button" variant="secondary" onClick={ctx.reloadReportAssets}>다시 조회</Button>
+                </>
+              ) : !commonAsset && assetId ? (
+                <Alert>기존 설비가 조회되지 않습니다. 신고 가능한 공용시설 종류와 설비를 다시 선택해 주세요.</Alert>
+              ) : !ctx.reportCategories?.length ? (
+                <Alert>신고 가능한 공용시설 종류가 없습니다.</Alert>
+              ) : categoryKey && !categoryAssets.length ? (
+                <Alert>선택한 종류에 등록된 활성 공용설비가 없습니다.</Alert>
+              ) : null}
+              <Field label="신고 위치" value={commonAsset?.locationName ??
+                (editing && sameId(item?.assetId, assetId) ? item?.locationName ?? "" : "")} disabled />
+              <p className="text-sm text-fixops-muted">공용시설 방문 일정은 담당 기술자가 관리합니다.</p>
+            </>
+          ) : (
+            <>
+              <Field
+                label="신고 위치"
+                as="select"
+                required
+                value={loc}
+                disabled={!editing || ctx.residentUnits.length === 0}
+                onChange={(e) => setLoc(e.target.value)}
+                className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+              >
+                <option value="">세대를 선택하세요.</option>
 
-            {ctx.residentUnits.map((unit) => (
-              <option key={unit.locationId} value={unit.locationId}>
-                {unit.buildingNo}동 {unit.unitNo}호
-              </option>
-            ))}
-          </Field>
+                {ctx.residentUnits.map((unit) => (
+                  <option key={unit.locationId} value={unit.locationId}>
+                    {unit.buildingNo}동 {unit.unitNo}호
+                  </option>
+                ))}
+              </Field>
 
-          {ctx.residentUnits.length === 0 && (
-            <Alert>
-              조회 가능한 본인 세대가 없습니다. 세대 등록 상태를 확인해 주세요.
-            </Alert>
+              {ctx.residentUnits.length === 0 && (
+                <Alert>
+                  조회 가능한 본인 세대가 없습니다. 세대 등록 상태를 확인해 주세요.
+                </Alert>
+              )}
+            </>
           )}
         </>
       ) : ctx.role === "USER" ? (
@@ -367,12 +446,12 @@ export function RecordForm({ mode, ctx, item, onClose, onSuccess }) {
 
       {/* 작업지시 설비 선택 */}
       {!isReport && isStaff && (
-        <AssetField
-          ctx={ctx}
-          locationId={loc}
-          value={assetId}
-          onChange={setAssetId}
-        />
+        conversion && item?.assetId != null ? (
+          <Field label="신고 대상 설비" value={item.assetName || assetName(ctx, item.assetId)}
+            disabled hint="신고에 연결된 설비는 작업지시로 승계됩니다." />
+        ) : (
+          <AssetField ctx={ctx} locationId={loc} value={assetId} onChange={setAssetId} />
+        )
       )}
 
       {/* 연관 작업지시가 있는 경우에만 표시 */}

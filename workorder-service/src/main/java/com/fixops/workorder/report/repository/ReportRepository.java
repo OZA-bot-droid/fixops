@@ -97,6 +97,23 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
                                       @Param("occupancyVersion") Long occupancyVersion, @Param("status") ReportStatus status, @Param("keyword") String keyword,
                                       Pageable pageable);
 
+    // 입주민의 현재 입주 기간에 등록한 본인 세대 및 공용시설 신고.
+    // 신고 대상 locationId와 신고자 본인 세대 reporterHomeLocationId는 구분한다.
+    @Query("""
+            SELECT r FROM Report r
+            WHERE r.reportedBy = :userId
+              AND r.organizationId = :organizationId
+              AND r.complexId = :complexId
+              AND r.reporterHomeLocationId = :homeLocationId
+              AND r.reporterOccupancyVersion = :occupancyVersion
+              AND (:status IS NULL OR r.status = :status)
+              AND (:keyword = '' OR LOWER(r.title) LIKE LOWER(CONCAT('%', :keyword, '%')))
+            """)
+    Page<Report> findMyReportsForHomeOccupancy(@Param("userId") Long userId,
+            @Param("organizationId") Long organizationId, @Param("complexId") Long complexId,
+            @Param("homeLocationId") Long homeLocationId, @Param("occupancyVersion") Long occupancyVersion,
+            @Param("status") ReportStatus status, @Param("keyword") String keyword, Pageable pageable);
+
     // 관리자용 신고 목록 조회
     // 조직 전체 및 필터별 신고 목록 조회 - 조직 조건은 항상 적용하고 나머지 조건은 입력된 경우에만 적용
     // 아파트는 검증받은 단지만 조회하고, 공장은 complexId IS NULL인 데이터를 조회

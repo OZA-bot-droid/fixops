@@ -77,6 +77,24 @@ public class AssetService {
                 .toList();
     }
 
+    /** HOUSEHOLD 신고 대상: 공용구역 또는 공용시설 카테고리에 속하는 활성 설비 (사유 세대 제외). */
+    public List<ReportAssetOptionResponse> householdPublicReportOptions(Long organizationId, Long complexId) {
+        Set<Long> publicCategoryIds = new HashSet<>();
+        publicFacilityCategories(organizationId).forEach(category -> publicCategoryIds.add(category.id()));
+
+        return assets.findAllByOrganizationIdAndComplexIdAndStatusOrderByIdDesc(
+                        organizationId, complexId, AssetStatus.ACTIVE).stream()
+                .filter(asset -> asset.getLocation().getLocationType() == LocationType.COMMON_AREA
+                        || publicCategoryIds.contains(asset.getCategoryId()))
+                .filter(asset -> asset.getLocation().getLocationType() != LocationType.UNIT
+                        && asset.getLocation().getLocationType().industryType() == IndustryType.BUILDING)
+                .filter(asset -> java.util.Objects.equals(organizationId, asset.getLocation().getOrganizationId())
+                        && java.util.Objects.equals(complexId, asset.getLocation().getComplexId()))
+                .filter(asset -> isLocationHierarchyActive(asset.getLocation()))
+                .map(ReportAssetOptionResponse::from)
+                .toList();
+    }
+
     @Transactional
     public List<AssetCategoryResponse> categories(Long organizationId, IndustryType industryType) {
         // First category lookup also repairs organizations created after the database migration ran.
