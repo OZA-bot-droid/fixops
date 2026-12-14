@@ -37,6 +37,7 @@ function Workspace({
   const { notify } = useToast();
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [assetToOpen, setAssetToOpen] = useState(null);
   const [unitSearch, setUnitSearch] = useState("");
   const [appliedUnitSearch, setAppliedUnitSearch] = useState("");
@@ -215,13 +216,16 @@ function Workspace({
     setAssetToOpen(assetId);
     setActiveTab("assets");
   }
+  function openLocationForm(values) {
+    setForm(values);
+    setFormOpen(true);
+  }
   async function save(values) {
     if (!writable || !form) throw new Error("ACCESS_DENIED");
     const saved = form.item
       ? await updateLocation(organizationId, complexId, form.item.id, values)
       : await createLocation(organizationId, complexId, values);
     setSelectedId(saved.id);
-    setForm(null);
     notify("위치 정보를 저장했습니다.", { tone: "success" });
     setRevision((v) => v + 1);
   }
@@ -268,7 +272,7 @@ function Workspace({
                 size="sm"
                 className="whitespace-nowrap"
                 variant="secondary"
-                onClick={() => setForm({ item: selected })}
+                onClick={() => openLocationForm({ item: selected })}
               >
                 위치 수정
               </Button>
@@ -276,7 +280,7 @@ function Workspace({
                 size="sm"
                 className="whitespace-nowrap"
                 disabled={!allowedTypes(kind, selected).length}
-                onClick={() => setForm({ parent: selected })}
+                      onClick={() => openLocationForm({ parent: selected })}
               >
                 하위 위치 추가
               </Button>
@@ -391,7 +395,7 @@ function Workspace({
                   {writable && !hasBuildingRoot && (
                     <Button
                       disabled={loading || rootCreating || !!error || !!form}
-                      onClick={() => setForm({ parent: null })}
+                      onClick={() => openLocationForm({ parent: null })}
                     >
                       루트 위치 추가
                     </Button>
@@ -677,7 +681,7 @@ function Workspace({
                     {writable && (
                       <Button
                         disabled={loading || !!error || !!form}
-                        onClick={() => setForm({ parent: null })}
+                        onClick={() => openLocationForm({ parent: null })}
                       >
                         루트 위치 추가
                       </Button>
@@ -708,11 +712,13 @@ function Workspace({
           )}
           {form && writable && (
             <LocationFormModal
+              open={formOpen}
               kind={kind}
               complex={complex}
               parent={form.parent}
               item={form.item}
-              onClose={() => setForm(null)}
+              onClose={() => setFormOpen(false)}
+              onExited={() => setForm(null)}
               onSave={save}
             />
           )}

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import useModalPresence from "./useModalPresence";
 import useDialogLifecycle from "./useDialogLifecycle";
 import SelectField from "./SelectField";
@@ -205,6 +205,7 @@ export function ModalCloseButton({ onClose, disabled = false }) {
 export function Modal({
   open,
   onClose,
+  onExited,
   title,
   description,
   children,
@@ -215,6 +216,14 @@ export function Modal({
 }) {
   const { present, state, finish } = useModalPresence(open);
   const dialogRef = useDialogLifecycle(open, onClose);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (!present && wasOpen.current) {
+      wasOpen.current = false;
+      onExited?.();
+    }
+  }, [onExited, open, present]);
   if (!present) return null;
   return (
     <div

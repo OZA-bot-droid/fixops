@@ -15,6 +15,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
   const { notify } = useToast();
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [keyword, setKeyword] = useState("");
   const [keywordDraft, setKeywordDraft] = useState("");
@@ -34,6 +35,11 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
   const pageCount = Math.max(1, Math.ceil(filteredAssets.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
   const visibleAssets = filteredAssets.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  function openForm(asset = null) {
+    setForm({ asset });
+    setFormOpen(true);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,7 +77,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
     {!locationsLoading && !locationsError && !hasActiveLocation && writable && <div className="mb-4"><Alert>설비 등록 전에 활성 위치를 먼저 등록해 주세요.</Alert></div>}
     <Card className="grid content-start gap-4 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h2 className="font-bold">설비 목록</h2>{!loading && !error && <p className="mt-1 text-sm text-fixops-muted">{keyword.trim() || statusFilter !== "ALL" ? `조건 결과 ${filteredAssets.length}개 · 전체 ${assets.length}개` : `총 ${assets.length}개`} · 설비를 선택하면 상세 정보와 전체 작업 이력을 확인할 수 있습니다.</p>}</div>
-        <div className={`flex gap-2 ${writable?"flex-row-reverse":"flex-row"} sm:flex-row`}><Button variant="secondary" disabled={loading} onClick={() => { setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button className="flex-1 sm:flex-none" disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => { setForm({ asset: null }); }}>설비 등록</Button>}</div>
+        <div className={`flex gap-2 ${writable?"flex-row-reverse":"flex-row"} sm:flex-row`}><Button variant="secondary" disabled={loading} onClick={() => { setRevision(value => value + 1); }}>새로고침</Button>{writable && <Button className="flex-1 sm:flex-none" disabled={locationsLoading || !!locationsError || !hasActiveLocation} onClick={() => openForm()}>설비 등록</Button>}</div>
       </div>
       {assets.length > 0 && <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <form className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); setKeyword(keywordDraft); setPage(0); }}>
@@ -98,7 +104,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
         <thead className="bg-fixops-background text-xs text-fixops-muted"><tr><th scope="col" className="px-4 py-3 font-semibold">설비코드</th><th scope="col" className="px-4 py-3 font-semibold">설비명</th><th scope="col" className="px-4 py-3 font-semibold">카테고리</th><th scope="col" className="px-4 py-3 font-semibold">설치 위치</th><th scope="col" className="px-4 py-3 font-semibold">상태</th>{writable && <th scope="col" className="px-4 py-3 font-semibold">작업</th>}</tr></thead>
         <tbody>{visibleAssets.map(asset => <tr key={asset.id} tabIndex={0} onClick={() => setSelectedAsset(asset)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedAsset(asset); } }} className="cursor-pointer border-t border-fixops-border align-middle hover:bg-fixops-background">
           <td className="px-4 py-3 font-medium">{asset.assetCode}</td><td className="px-4 py-3"><p className="font-semibold">{asset.name}</p>{asset.description && <p className="mt-1 text-xs text-fixops-muted">{asset.description}</p>}</td><td className="px-4 py-3">{asset.categoryName || "—"}</td><td className="px-4 py-3">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</td><td className="whitespace-nowrap px-4 py-3"><StatusBadge status={asset.status} /></td>
-          {writable && <td className="whitespace-nowrap px-4 py-3"><Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={event => { event.stopPropagation(); setForm({ asset }); }}>수정</Button></td>}
+          {writable && <td className="whitespace-nowrap px-4 py-3"><Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={event => { event.stopPropagation(); openForm(asset); }}>수정</Button></td>}
         </tr>)}</tbody>
         </table></div>
         {/* 모바일은 가로 표 대신 카드를 누르면 상세 팝업을 열고, 수정은 팝업 안에서만 제공한다. */}
@@ -110,7 +116,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
         {filteredAssets.length > pageSize && <ListPager mode="offset" page={currentPage} size={pageSize} count={visibleAssets.length} total={filteredAssets.length} totalPages={pageCount} loading={loading} error={error} onPage={setPage}/> }
       </>}
     </Card>
-    <AssetDetailModal open={!!selectedAsset} asset={selectedAsset} locationPath={selectedAsset ? locationPaths.get(String(selectedAsset.locationId)) : ""} organizationId={organizationId} complexId={complexId} role={role} writable={writable} onClose={() => setSelectedAsset(null)} onEdit={() => { setForm({ asset: selectedAsset }); setSelectedAsset(null); }} />
-    {form && writable && <AssetFormModal organizationId={organizationId} complexId={complexId} kind={kind} siteCode={complex?.kapt_code || ""} asset={form.asset} locations={locations} onClose={() => setForm(null)} onSave={save} />}
+    <AssetDetailModal open={!!selectedAsset} asset={selectedAsset} locationPath={selectedAsset ? locationPaths.get(String(selectedAsset.locationId)) : ""} organizationId={organizationId} complexId={complexId} role={role} writable={writable} onClose={() => setSelectedAsset(null)} onEdit={() => { openForm(selectedAsset); setSelectedAsset(null); }} />
+    {form && writable && <AssetFormModal open={formOpen} organizationId={organizationId} complexId={complexId} kind={kind} siteCode={complex?.kapt_code || ""} asset={form.asset} locations={locations} onClose={() => setFormOpen(false)} onExited={() => setForm(null)} onSave={save} />}
   </>;
 }

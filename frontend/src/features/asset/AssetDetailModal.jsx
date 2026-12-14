@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Modal, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { orders as workOrderApi } from "../workorder/api/workOrderApi";
@@ -41,6 +41,10 @@ export default function AssetDetailModal({
   const [summaryError, setSummaryError] = useState("");
   const [mobileSummaryExpanded, setMobileSummaryExpanded] = useState(false);
   const allowed = role === "ADMIN" || role === "TECHNICIAN";
+  // 부모가 선택 설비를 비운 뒤에도 공용 Modal의 닫힘 애니메이션 동안 내용을 유지한다.
+  const lastAsset = useRef(asset);
+  if (asset) lastAsset.current = asset;
+  const displayedAsset = asset || lastAsset.current;
 
   useEffect(() => {
     if (!open || !asset || !allowed) {
@@ -97,18 +101,21 @@ export default function AssetDetailModal({
     return () => controller.abort();
   }, [allowed, asset?.id, complexId, open, organizationId, role]);
 
-  if (!open || !asset) return null;
-  const location = locationPath || `위치 #${asset.locationId}`;
+  const location = displayedAsset
+    ? locationPath || `위치 #${displayedAsset.locationId}`
+    : "";
   const amount = (key) =>
     summaryLoading ? "…" : summaryError || !counts ? "—" : counts[key];
 
   // 공용 Modal의 접근성·닫기 동작을 사용하면서 넓은 상세 화면과 내부 스크롤은 유지한다.
   return (
     <Modal
-      open
+      open={!!open && !!asset}
       onClose={onClose}
-      title={asset.name}
-      description={`${asset.assetCode || "설비코드 없음"} · ${location}`}
+      title={displayedAsset?.name || "설비 상세"}
+      description={displayedAsset
+        ? `${displayedAsset.assetCode || "설비코드 없음"} · ${location}`
+        : undefined}
       size="wide"
       dialogClassName="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden"
       footer={
@@ -122,6 +129,7 @@ export default function AssetDetailModal({
         </>
       }
     >
+      {displayedAsset && (
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <div className="flex h-full min-h-0 flex-col gap-4">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -130,11 +138,11 @@ export default function AssetDetailModal({
                   자산 관리 / 상세 조회
                 </p>
                 <div className="mt-2">
-                  <StatusBadge status={asset.status} />
+                  <StatusBadge status={displayedAsset.status} />
                 </div>
               </div>
               <p className="max-w-2xl whitespace-pre-wrap text-sm text-fixops-muted">
-                {asset.description || "상세 위치가 등록되지 않았습니다."}
+                {displayedAsset.description || "상세 위치가 등록되지 않았습니다."}
               </p>
             </div>
             {/* 모바일에서는 작업 건수 요약을 접어 팝업 본문을 짧게 유지한다. */}
@@ -238,10 +246,10 @@ export default function AssetDetailModal({
                     </div>
                     {allowed ? (
                       <AssetWorkHistory
-                        key={`${asset.id}:history`}
+                        key={`${displayedAsset.id}:history`}
                         organizationId={organizationId}
                         complexId={complexId}
-                        assetId={asset.id}
+                        assetId={displayedAsset.id}
                         role={role}
                       />
                     ) : (
@@ -258,14 +266,14 @@ export default function AssetDetailModal({
                       <h3 className="font-bold">기본 정보</h3>
                       <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
                         <dt className="text-fixops-muted">설비명</dt>
-                        <dd>{asset.name}</dd>
+                        <dd>{displayedAsset.name}</dd>
                         <dt className="text-fixops-muted">설비코드</dt>
-                        <dd className="break-all">{asset.assetCode || "—"}</dd>
+                        <dd className="break-all">{displayedAsset.assetCode || "—"}</dd>
                         <dt className="text-fixops-muted">카테고리</dt>
-                        <dd>{asset.categoryName || "미분류"}</dd>
+                        <dd>{displayedAsset.categoryName || "미분류"}</dd>
                         <dt className="text-fixops-muted">상태</dt>
                         <dd>
-                          <StatusBadge status={asset.status} />
+                          <StatusBadge status={displayedAsset.status} />
                         </dd>
                       </dl>
                     </Card>
@@ -276,7 +284,7 @@ export default function AssetDetailModal({
                         <dd>{location}</dd>
                         <dt className="text-fixops-muted">상세 위치</dt>
                         <dd className="whitespace-pre-wrap">
-                          {asset.description ||
+                          {displayedAsset.description ||
                             "상세 위치가 등록되지 않았습니다."}
                         </dd>
                       </dl>
@@ -286,6 +294,7 @@ export default function AssetDetailModal({
               </div>
           </div>
         </div>
+      )}
     </Modal>
   );
 }
