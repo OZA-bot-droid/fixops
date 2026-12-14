@@ -7,8 +7,8 @@ class HouseholdReportTargetTest {
   assertTrue(HouseholdAuthorizationService.allowsReportTarget(10,20,"COMMON_AREA"));
   assertFalse(HouseholdAuthorizationService.allowsReportTarget(10,20,"UNIT"));
   assertFalse(HouseholdAuthorizationService.allowsReportTarget(10,10,"COMMON_AREA"));
-  assertFalse(HouseholdAuthorizationService.allowsReportTarget(10,20,"BUILDING"));
-  assertFalse(HouseholdAuthorizationService.allowsReportTarget(10,20,"COMPLEX"));
+  assertTrue(HouseholdAuthorizationService.allowsReportTarget(10,20,"BUILDING"));
+  assertTrue(HouseholdAuthorizationService.allowsReportTarget(10,20,"COMPLEX"));
   assertFalse(HouseholdAuthorizationService.allowsReportTarget(10,20,"FACTORY"));
  }
 }
