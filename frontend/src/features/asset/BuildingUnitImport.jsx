@@ -178,7 +178,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     <form className="grid gap-3 lg:grid-cols-6 lg:items-end" onSubmit={lookup}>
       {[['sigunguCd','시군구코드',5],['bjdongCd','법정동코드 뒤 5자리',5],['bun','지번 본번',4],['ji','지번 부번',4]].map(([key,label,length])=><Field key={key} label={label} value={parcel[key]} disabled={busy} required inputMode="numeric" maxLength={length} pattern={length===5?'[0-9]{5}':'[0-9]{1,4}'} onChange={event=>changeParcel(key,event.target.value.replace(/[^0-9]/g,''))}/>)}
       <Field label="대지 구분" as="select" value={parcel.platGbCd} disabled={busy} onChange={event=>changeParcel("platGbCd",event.target.value)}><option value="0">대지</option><option value="1">산</option><option value="2">블록</option></Field>
-      <Button type="submit" disabled={busy||locationsLoading||!!locationsError||!roots.length}>공식 전유부 조회</Button>
+      <Button type="submit" className="min-w-[154px]" disabled={busy||locationsLoading||!!locationsError||!roots.length}>공식 전유부 조회</Button>
     </form>
     {busy&&<Alert>{operation==="commit"?"등록 중: 공식 데이터 재조회 및 DB 저장 중입니다.":operation==="hint"?"K-apt 공식 지번을 확인하고 있습니다.":"입력한 지번으로 전유부 자료를 조회하고 있습니다."}</Alert>}
     {error&&<Alert tone="error">{error}</Alert>}

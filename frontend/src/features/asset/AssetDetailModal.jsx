@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import useDialogLifecycle from "../../components/ui/useDialogLifecycle";
-import { Alert, Button, Card, StatusBadge } from "../../components/ui";
+import { Alert, Button, Card, Modal, StatusBadge } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import { orders as workOrderApi } from "../workorder/api/workOrderApi";
 import AssetWorkHistory from "./AssetWorkHistory";
@@ -98,47 +97,31 @@ export default function AssetDetailModal({
     return () => controller.abort();
   }, [allowed, asset?.id, complexId, open, organizationId, role]);
 
-  const dialogRef = useDialogLifecycle(!!open && !!asset, onClose);
-
   if (!open || !asset) return null;
   const location = locationPath || `위치 #${asset.locationId}`;
   const amount = (key) =>
     summaryLoading ? "…" : summaryError || !counts ? "—" : counts[key];
 
-  // 전용 팝업 레이아웃으로 공용 컴포넌트에 영향을 주지 않고 내부 내용만 스크롤한다.
+  // 공용 Modal의 접근성·닫기 동작을 사용하면서 넓은 상세 화면과 내부 스크롤은 유지한다.
   return (
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose?.();
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title={asset.name}
+      description={`${asset.assetCode || "설비코드 없음"} · ${location}`}
+      size="wide"
+      dialogClassName="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden"
+      footer={
+        <>
+          {writable && (
+            <Button variant="secondary" onClick={onEdit}>
+              설비 수정
+            </Button>
+          )}
+          <Button onClick={onClose}>닫기</Button>
+        </>
+      }
     >
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={asset.name}
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col rounded-2xl bg-white p-7 shadow-2xl"
-      >
-        <header className="flex shrink-0 items-start justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold">{asset.name}</h2>
-            <p className="mt-2 text-sm text-fixops-muted">
-              {asset.assetCode || "설비코드 없음"} · {location}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-            className="text-2xl text-fixops-muted"
-          >
-            ×
-          </button>
-        </header>
-        <div className="my-4 shrink-0 border-t border-fixops-border sm:my-5" />
         <div className="min-h-0 flex-1 overflow-hidden pr-1">
           <div className="flex h-full min-h-0 flex-col gap-4">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
@@ -247,71 +230,62 @@ export default function AssetDetailModal({
             >
               {tab === "history" && (
                 <div className="flex h-full min-h-0 flex-col gap-4">
-                  <div className="shrink-0">
-                    <h3 className="font-bold">최근 유지보수 타임라인</h3>
-                    <p className="mt-1 text-sm text-fixops-muted">
-                      작업지시 등록일 기준으로 최신순 표시합니다.
-                    </p>
+                    <div className="shrink-0">
+                      <h3 className="font-bold">최근 유지보수 타임라인</h3>
+                      <p className="mt-1 text-sm text-fixops-muted">
+                        작업지시 등록일 기준으로 최신순 표시합니다.
+                      </p>
+                    </div>
+                    {allowed ? (
+                      <AssetWorkHistory
+                        key={`${asset.id}:history`}
+                        organizationId={organizationId}
+                        complexId={complexId}
+                        assetId={asset.id}
+                        role={role}
+                      />
+                    ) : (
+                      <p className="py-6 text-sm text-fixops-muted">
+                        작업 이력은 관리자 또는 현장 기술자 권한으로 확인할 수
+                        있습니다.
+                      </p>
+                    )}
                   </div>
-                  {allowed ? (
-                    <AssetWorkHistory
-                      key={`${asset.id}:history`}
-                      organizationId={organizationId}
-                      complexId={complexId}
-                      assetId={asset.id}
-                      role={role}
-                    />
-                  ) : (
-                    <p className="py-6 text-sm text-fixops-muted">
-                      작업 이력은 관리자 또는 현장 기술자 권한으로 확인할 수
-                      있습니다.
-                    </p>
-                  )}
-                </div>
-              )}
-              {tab === "basic" && (
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <Card className="grid content-start gap-4 p-5">
-                    <h3 className="font-bold">기본 정보</h3>
-                    <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
-                      <dt className="text-fixops-muted">설비명</dt>
-                      <dd>{asset.name}</dd>
-                      <dt className="text-fixops-muted">설비코드</dt>
-                      <dd className="break-all">{asset.assetCode || "—"}</dd>
-                      <dt className="text-fixops-muted">카테고리</dt>
-                      <dd>{asset.categoryName || "미분류"}</dd>
-                      <dt className="text-fixops-muted">상태</dt>
-                      <dd>
-                        <StatusBadge status={asset.status} />
-                      </dd>
-                    </dl>
-                  </Card>
-                  <Card className="grid content-start gap-4 p-5">
-                    <h3 className="font-bold">설치 정보</h3>
-                    <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
-                      <dt className="text-fixops-muted">설치 위치</dt>
-                      <dd>{location}</dd>
-                      <dt className="text-fixops-muted">상세 위치</dt>
-                      <dd className="whitespace-pre-wrap">
-                        {asset.description ||
-                          "상세 위치가 등록되지 않았습니다."}
-                      </dd>
-                    </dl>
-                  </Card>
-                </div>
-              )}
-            </div>
+                )}
+                {tab === "basic" && (
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Card className="grid content-start gap-4 p-5">
+                      <h3 className="font-bold">기본 정보</h3>
+                      <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
+                        <dt className="text-fixops-muted">설비명</dt>
+                        <dd>{asset.name}</dd>
+                        <dt className="text-fixops-muted">설비코드</dt>
+                        <dd className="break-all">{asset.assetCode || "—"}</dd>
+                        <dt className="text-fixops-muted">카테고리</dt>
+                        <dd>{asset.categoryName || "미분류"}</dd>
+                        <dt className="text-fixops-muted">상태</dt>
+                        <dd>
+                          <StatusBadge status={asset.status} />
+                        </dd>
+                      </dl>
+                    </Card>
+                    <Card className="grid content-start gap-4 p-5">
+                      <h3 className="font-bold">설치 정보</h3>
+                      <dl className="grid grid-cols-[100px_1fr] gap-3 text-sm">
+                        <dt className="text-fixops-muted">설치 위치</dt>
+                        <dd>{location}</dd>
+                        <dt className="text-fixops-muted">상세 위치</dt>
+                        <dd className="whitespace-pre-wrap">
+                          {asset.description ||
+                            "상세 위치가 등록되지 않았습니다."}
+                        </dd>
+                      </dl>
+                    </Card>
+                  </div>
+                )}
+              </div>
           </div>
         </div>
-        <div className="mt-4 flex shrink-0 justify-end gap-2 border-t border-fixops-border pt-4 sm:mt-6 sm:pt-5">
-          {writable && (
-            <Button variant="secondary" onClick={onEdit}>
-              설비 수정
-            </Button>
-          )}
-          <Button onClick={onClose}>닫기</Button>
-        </div>
-      </section>
-    </div>
+    </Modal>
   );
 }
