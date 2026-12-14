@@ -1,3 +1,4 @@
+import "./NotificationBell.css";
 import TabTransition from "../ui/TabTransition";
 import ListPager from "../ui/ListPager";
 import { useEffect, useRef, useState } from "react";
@@ -69,7 +70,7 @@ function UnifiedBell({user, organizationId, complexId, role, workAllowed,
       {count>0&&<span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-fixops-danger px-1 py-0.5 text-center text-[10px] font-bold leading-4 text-white">{countText}</span>}
       {connectionError&&<span aria-hidden="true" className="absolute -left-1 -top-1 rounded-full bg-amber-600 px-1.5 text-xs text-white">!</span>}
     </button>
-    {createPortal(<Modal open={open} onClose={close} title={label}
+    {createPortal(<Modal open={open} onClose={close} title={label} dialogClassName="fixops-notification-dialog"
       description={selected === "work" ? "현재 선택한 조직·단지의 알림 이력입니다." : "현재 개인 계정의 조직 개설 관련 알림 이력입니다."}>
       {workAllowed&&organizationAllowed&&<div role="group" aria-label="알림 유형" className="mb-4 grid grid-cols-2 gap-2">
         <Button type="button" variant={selected==="work"?"primary":"secondary"} aria-pressed={selected==="work"} className="transition-colors duration-200 ease-out motion-reduce:transition-none" disabled={busy} onClick={()=>setTab("work")}>업무 알림 ({work.count??"—"})</Button>
@@ -169,8 +170,10 @@ function useScopedNotifications({enabled,organizationId,complexId,role,toastScop
         {confirmAll&&<div className="grid gap-2 rounded-xl border border-fixops-border p-3"><Alert tone="warning">{personalJoin ? "현재 계정의 모든 미읽음 조직 개설 알림을 처리합니다. 다른 페이지의 알림도 포함됩니다." : "현재 조직·단지의 모든 미읽음 업무 알림을 처리합니다. 다른 페이지의 알림도 포함됩니다."}</Alert><div className="flex flex-wrap justify-end gap-2"><Button size="sm" variant="secondary" onClick={()=>setConfirmAll(false)}>취소</Button><Button size="sm" disabled={disabled} onClick={()=>mark()}>읽음 확인</Button></div></div>}
         {connectionError&&<Alert tone="warning">실시간 알림 갱신을 확인하지 못했습니다. {connectionError}</Alert>}
         {mutationError&&<><Alert tone="error">{mutationError}</Alert><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||count==null} onClick={()=>setMutationError("")}>결과 확인 완료</Button></>}{notice&&<Alert tone="success">{notice}</Alert>}
+        <div key={JSON.stringify([personalJoin,unreadOnly,before])} className="fixops-notification-scroll" role="region" aria-label="알림 목록 스크롤 영역" tabIndex={0}>
         {list.loading&&<p role="status" className="text-sm text-fixops-muted">알림 조회 중…</p>}
         {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}{row.event_type==="MEMBER_JOIN_DECIDED"?(row.decision==="APPROVED"?" (승인)":row.decision==="REJECTED"?" (반려)":""):""}</p><p className="mt-1 text-xs text-fixops-muted">{notificationResourceLabel(row.event_type,row.resource_id)} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{notificationLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(notificationLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
+        </div>
         <ListPager mode="cursor" label="알림 이력 페이지" page={cursors.length-1} count={list.items.length} loading={list.loading} error={list.error} busy={busy} hasNext={!!list.nextCursor} onFirst={()=>changePage([null])} onPrev={()=>changePage(cursors.slice(0,-1))} onNext={()=>changePage([...cursors,list.nextCursor])}/>
       </div>
     );

@@ -22,4 +22,3 @@ frontend/dist/
 
 # OpenTelemetry Java Agent binary
 /infra/observability/opentelemetry-javaagent.jar
-/.fixops-agent-bootstrap-backup/

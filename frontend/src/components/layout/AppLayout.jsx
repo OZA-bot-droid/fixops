@@ -289,17 +289,19 @@ function LayoutContent() {
               <Outlet context={{ visibleNav }} />
             </PageTransition>
             {aiAllowed && (
-              <AIChatDrawer
-                key={JSON.stringify([
-                  user?.id,
-                  activeMembershipId,
-                  activeOrganizationId,
-                  activeComplexId,
-                  activeOrganizationKind,
-                  activeRole,
-                ])}
-                fullPage={aiFullPage}
-              />
+              <PageTransition pathname={loc.pathname} enabled={aiFullPage}>
+                <AIChatDrawer
+                  key={JSON.stringify([
+                    user?.id,
+                    activeMembershipId,
+                    activeOrganizationId,
+                    activeComplexId,
+                    activeOrganizationKind,
+                    activeRole,
+                  ])}
+                  fullPage={aiFullPage}
+                />
+              </PageTransition>
             )}
           </main>
         </div>

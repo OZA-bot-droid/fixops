@@ -12,7 +12,11 @@ TARGETS={
  'inventory':('http','http://inventory:8084/actuator/health'), 'ai':('http','http://ai:8085/health/ready'),
  'mcp':('tcp',('mcp',8090)), 'frontend':('web','http://frontend:8080/'),
  'postgres':('tcp',('postgres',5432)), 'redis':('tcp',('redis',6379)),
- 'rabbitmq':('rabbit','http://rabbitmq:15672/api/queues/fixops')}
+ 'rabbitmq':('rabbit','http://rabbitmq:15672/api/queues/fixops'),
+ # FIXOPS_V23_INFRA
+ 'jaeger':('jaeger',os.getenv('JAEGER_QUERY_URL','http://jaeger:16686').rstrip('/')+'/api/v3/services'),
+ 'otel-collector':('tcp',('otel-collector',4318)),
+ 'monitoring':('tcp',('127.0.0.1',8095))}
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs): return None
 OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -25,6 +29,10 @@ def probe(item):
   if kind=='tcp':
    with socket.create_connection(target,timeout=3): pass
    status,detail='REACHABLE','TCP 연결 가능 · 업무 정상 여부 미검증'
+  elif kind=='jaeger':
+   _,body=request(target); data=json.loads(body)
+   if not isinstance(data,dict) or not isinstance(data.get('services'),list): raise ValueError('invalid Jaeger response')
+   status,detail='UP','Jaeger Query API v3 응답 정상'
   elif kind=='rabbit':
    password=os.getenv('RABBITMQ_PASSWORD','')
    if not password: raise ValueError('missing credentials')
