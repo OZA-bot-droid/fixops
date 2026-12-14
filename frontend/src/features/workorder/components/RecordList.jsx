@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import Icon from "../../../components/ui/Icon";
 import { Alert, Button, Card, Field } from "../../../components/ui";
 import { reports } from "../api/reportApi";
 import { orders } from "../api/workOrderApi";
@@ -104,6 +105,85 @@ function RecordCards({ rows, columns, onOpen, report }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// Tailwind lg(64rem) 이상에서는 기존 검색 폼을 항상 표시한다.
+const DESKTOP_SEARCH_QUERY = "(min-width: 64rem)";
+
+function subscribeSearchViewport(onChange) {
+  const media = window.matchMedia(DESKTOP_SEARCH_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function SearchAccordion({ enabled, activeCount, children }) {
+  const panelId = useId();
+  const desktop = useSyncExternalStore(
+    subscribeSearchViewport,
+    () => window.matchMedia(DESKTOP_SEARCH_QUERY).matches,
+    () => false,
+  );
+  const [opened, setOpened] = useState(false);
+  const [animationDone, setAnimationDone] = useState(false);
+  const expanded = desktop || opened;
+
+  useEffect(() => {
+    if (!enabled || desktop || !opened) return;
+    // 펼침이 끝나면 장소 자동완성의 절대 위치 목록이 잘리지 않도록 한다.
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const timer = window.setTimeout(() => setAnimationDone(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [enabled, desktop, opened]);
+
+  if (!enabled) return children;
+
+  return (
+    <div className="min-w-0 rounded-xl border border-fixops-border bg-white lg:rounded-none lg:border-0 lg:bg-transparent">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => {
+          setAnimationDone(false);
+          setOpened((current) => !current);
+        }}
+        className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fixops-primary lg:hidden"
+      >
+        <Icon name="search" size={16} className="shrink-0 text-fixops-muted" />
+        <span className="min-w-0 flex-1 text-sm font-semibold text-fixops-text">
+          검색 조건
+        </span>
+        {activeCount > 0 && (
+          <span className="text-xs text-fixops-muted">적용 {activeCount}개</span>
+        )}
+        <Icon
+          name="chevron-right"
+          size={16}
+          className={`shrink-0 text-fixops-muted transition-transform duration-250 ease-in-out motion-reduce:transition-none ${opened ? "rotate-90" : ""}`}
+        />
+      </button>
+      <div
+        id={panelId}
+        inert={!expanded}
+        aria-hidden={!expanded}
+        onTransitionEnd={(event) => {
+          if (expanded && event.target === event.currentTarget && event.propertyName === "grid-template-rows") {
+            setAnimationDone(true);
+          }
+        }}
+        className={`grid min-w-0 transition-[grid-template-rows,opacity] duration-250 ease-in-out motion-reduce:transition-none lg:block lg:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+      >
+        <div
+          className={`min-h-0 min-w-0 lg:overflow-visible ${expanded && animationDone ? "overflow-visible" : expanded ? "overflow-hidden motion-reduce:overflow-visible" : "overflow-hidden"}`}
+        >
+          <div className="border-t border-fixops-border p-3 lg:border-0 lg:p-0">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -240,106 +320,111 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
             작업지시를 생성하면 본인에게 자동 배정됩니다.
           </p>
         )}
-        <form
-          className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
-          onSubmit={search}
+        <SearchAccordion
+          enabled={["ADMIN", "TECHNICIAN"].includes(role)}
+          activeCount={Object.keys(filter).length}
         >
-          <Field
-            label="제목"
-            value={draft.title}
-            onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))}
-            placeholder="제목 검색"
-          />
-
-          {technicianReport ? (
+          <form
+            className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            onSubmit={search}
+          >
             <Field
-              label="상태"
-              value="미접수"
-              disabled
-              className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+              label="제목"
+              value={draft.title}
+              onChange={(e) => setDraft((v) => ({ ...v, title: e.target.value }))}
+              placeholder="제목 검색"
             />
-          ) : (
-            <Field
-              label="상태"
-              as="select"
-              value={draft.status}
-              onChange={(e) =>
-                setDraft((v) => ({
-                  ...v,
-                  status: e.target.value,
-                }))
-              }
-            >
-              <option value="">전체 상태</option>
 
-              {WORK_STATES.map((s) => (
-                <option key={s} value={s}>
-                  {labels[s]}
-                </option>
-              ))}
-            </Field>
-          )}
+            {technicianReport ? (
+              <Field
+                label="상태"
+                value="미접수"
+                disabled
+                className="disabled:bg-fixops-background disabled:text-fixops-muted disabled:cursor-not-allowed disabled:opacity-100"
+              />
+            ) : (
+              <Field
+                label="상태"
+                as="select"
+                value={draft.status}
+                onChange={(e) =>
+                  setDraft((v) => ({
+                    ...v,
+                    status: e.target.value,
+                  }))
+                }
+              >
+                <option value="">전체 상태</option>
 
-          {/* 관리자 및 기술자 장소 이름 검색 */}
-          {["ADMIN", "TECHNICIAN"].includes(role) && (
-            <NameSearchField
-              label="장소 이름"
-              placeholder="동 번호, 호수, 장소명 검색"
-              options={locationOptions}
-              keyword={locationKeyword}
-              value={draft.locationId}
-              onKeywordChange={setLocationKeyword}
-              onChange={(value) =>
-                setDraft((v) => ({
-                  ...v,
-                  locationId: value,
-                }))
-              }
-              loading={ctx.locationsLoading}
-              error={ctx.locationsError}
-            />
-          )}
+                {WORK_STATES.map((s) => (
+                  <option key={s} value={s}>
+                    {labels[s]}
+                  </option>
+                ))}
+              </Field>
+            )}
 
-          {!report && (
-            <Field
-              label="우선순위"
-              as="select"
-              value={draft.priority}
-              onChange={(e) =>
-                setDraft((v) => ({ ...v, priority: e.target.value }))
-              }
-            >
-              <option value="">전체</option>
-              {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
-                  {labels[p]}
-                </option>
-              ))}
-            </Field>
-          )}
+            {/* 관리자 및 기술자 장소 이름 검색 */}
+            {["ADMIN", "TECHNICIAN"].includes(role) && (
+              <NameSearchField
+                label="장소 이름"
+                placeholder="동 번호, 호수, 장소명 검색"
+                options={locationOptions}
+                keyword={locationKeyword}
+                value={draft.locationId}
+                onKeywordChange={setLocationKeyword}
+                onChange={(value) =>
+                  setDraft((v) => ({
+                    ...v,
+                    locationId: value,
+                  }))
+                }
+                loading={ctx.locationsLoading}
+                error={ctx.locationsError}
+              />
+            )}
 
-          <div className="flex self-end items-end gap-2">
-            <Button type="submit">검색</Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setDraft({
-                  title: "",
-                  status: "",
-                  priority: "",
-                  locationId: "",
-                });
+            {!report && (
+              <Field
+                label="우선순위"
+                as="select"
+                value={draft.priority}
+                onChange={(e) =>
+                  setDraft((v) => ({ ...v, priority: e.target.value }))
+                }
+              >
+                <option value="">전체</option>
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {labels[p]}
+                  </option>
+                ))}
+              </Field>
+            )}
 
-                setFilter({});
-                setPage(0);
-                setLocationKeyword("");
-                setSearchError("");
-              }}
-            >
-              초기화
-            </Button>
-          </div>
-        </form>
+            <div className="flex self-end items-end gap-2">
+              <Button type="submit">검색</Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setDraft({
+                    title: "",
+                    status: "",
+                    priority: "",
+                    locationId: "",
+                  });
+
+                  setFilter({});
+                  setPage(0);
+                  setLocationKeyword("");
+                  setSearchError("");
+                }}
+              >
+                초기화
+              </Button>
+            </div>
+          </form>
+        </SearchAccordion>
         {searchError && <Alert tone="error">{searchError}</Alert>}
         <QueryState query={query}>
           {(data) => {
