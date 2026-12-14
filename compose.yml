@@ -353,6 +353,7 @@ services:
       WORKORDER_GRPC_TARGET: workorder:9093
       WORKORDER_GRPC_ENABLED: ${WORKORDER_GRPC_ENABLED:-false}
       WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
+      WORKORDER_RESOURCE_LABELS_ENABLED: ${WORKORDER_RESOURCE_LABELS_ENABLED:-false}
     depends_on:
       member: { condition: service_started }
       asset: { condition: service_started }
