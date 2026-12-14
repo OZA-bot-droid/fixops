@@ -76,28 +76,6 @@ function LayoutContent() {
     const probe=()=>joinNotificationCount(null,null,c.signal).then(()=>{if(!c.signal.aborted)setOrganizationNoticeReady(key);}).catch(e=>{if(!c.signal.aborted&&e?.response?.status!==404)timer=setTimeout(probe,10000);});
     probe();return ()=>{c.abort();clearTimeout(timer);};
   },[user?.id,user?.accountType,user?.emailVerified,user?.platformAdmin]);
-  const [joinReady, setJoinReady] = useState(null);
-
-  useEffect(() => {
-    const c = new AbortController();
-    setJoinReady(null);
-
-    if (
-      user?.platformAdmin !== true &&
-      user?.emailVerified === true &&
-      (user.accountType ?? "PERSONAL") === "PERSONAL"
-    ) {
-      joinNotificationCount(null, null, c.signal)
-        .then(() => {
-          if (!c.signal.aborted) {
-            setJoinReady(String(user.id));
-          }
-        })
-        .catch(() => {});
-    }
-
-    return () => c.abort();
-  }, [user?.id, user?.accountType, user?.emailVerified, user?.platformAdmin]);
   const [open, setOpen] = useState(false);
   const title =
     titles[loc.pathname] ||
@@ -272,13 +250,13 @@ function LayoutContent() {
                 </span>{" "}
                 <span className="mx-2">/</span> {title}
               </p>
-              <NotificationBell {...notificationProps} />
-            {organizationNoticeReady===JSON.stringify([String(user?.id),user?.platformAdmin===true])&&<NotificationBell user={user} personalJoin/>}
-
-              {joinReady === String(user?.id) &&
-                !canShowNotifications(notificationProps) && (
-                  <NotificationBell user={user} personalJoin />
-                )}
+              <NotificationBell
+                {...notificationProps}
+                organizationNoticeReady={
+                  organizationNoticeReady ===
+                  JSON.stringify([String(user?.id), user?.platformAdmin === true])
+                }
+              />
             </div>
             <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
               {isHousehold(user) ? (
