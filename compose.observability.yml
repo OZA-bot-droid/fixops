@@ -1,0 +1,105 @@
+services:
+  member:
+    environment:
+      JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: fixops-member
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+      OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+      OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+    volumes:
+    - ./infra/observability/opentelemetry-javaagent.jar:/opt/fixops-otel/opentelemetry-javaagent.jar:ro
+  gateway:
+    environment:
+      JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: fixops-gateway
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+      OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+      OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+    volumes:
+    - ./infra/observability/opentelemetry-javaagent.jar:/opt/fixops-otel/opentelemetry-javaagent.jar:ro
+  asset:
+    environment:
+      JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: fixops-asset
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+      OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+      OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+    volumes:
+    - ./infra/observability/opentelemetry-javaagent.jar:/opt/fixops-otel/opentelemetry-javaagent.jar:ro
+  workorder:
+    environment:
+      JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: fixops-workorder
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+      OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+      OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+    volumes:
+    - ./infra/observability/opentelemetry-javaagent.jar:/opt/fixops-otel/opentelemetry-javaagent.jar:ro
+  inventory:
+    environment:
+      JAVA_TOOL_OPTIONS: ${FIXOPS_OTEL_EXTRA_JAVA_TOOL_OPTIONS:-} -javaagent:/opt/fixops-otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: fixops-inventory
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
+      OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
+      OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+    volumes:
+    - ./infra/observability/opentelemetry-javaagent.jar:/opt/fixops-otel/opentelemetry-javaagent.jar:ro
+  mcp:
+    environment:
+      OTEL_ENABLED: 'true'
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.145.0
+    command:
+    - --config=/etc/otelcol-contrib/config.yaml
+    volumes:
+    - ./infra/observability/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    environment:
+      GOMEMLIMIT: 192MiB
+    mem_limit: 256m

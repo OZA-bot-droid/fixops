@@ -19,3 +19,6 @@ frontend/dist/
 # Keep dependency locks in Git
 !**/package-lock.json
 !**/uv.lock
+
+# OpenTelemetry Java Agent binary
+/infra/observability/opentelemetry-javaagent.jar

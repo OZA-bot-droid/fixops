@@ -1,0 +1,50 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 192
+    spike_limit_mib: 48
+  filter/privacy:
+    error_mode: propagate
+    traces:
+      spanevent:
+        - 'true'
+  transform/privacy:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name"])
+      - context: scope
+        statements:
+          - keep_keys(attributes, [])
+      - context: span
+        statements:
+          - keep_keys(attributes, ["http.response.status_code", "http.status_code", "rpc.grpc.status_code"])
+          - set(name, "operation")
+          - set(status.message, "")
+  batch:
+    timeout: 2s
+    send_batch_size: 256
+exporters:
+  otlphttp/jaeger:
+    endpoint: http://jaeger:4318
+    timeout: 5s
+    sending_queue:
+      queue_size: 128
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 30s
+service:
+  telemetry:
+    logs:
+      level: warn
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/privacy, transform/privacy, batch]
+      exporters: [otlphttp/jaeger]

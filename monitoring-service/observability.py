@@ -65,12 +65,13 @@ def aggregate(traces):
  for t in traces:
   byid={s['id']:s for s in t['spans']}
   for s in t['spans']:
-   if s['kind']=='server':groups[s['service']].append(s)
+   if s['kind']=='server':groups[(s['service'],'server')].append(s)
+   if s['service'] in ('fixops-mcp','mcp','mcp-server','fixops-mcp-server') and s['kind'] in ('client','internal'):groups[(s['service'],s['kind'])].append(s)
    p=byid.get(s['parent']);
    if p and p['service']!=s['service'] and s['kind'] in ('server','consumer'):edges[(p['service'],s['service'])].append(s)
  def stats(rows):
   v=sorted(s['ms'] for s in rows);return dict(count=len(v),avg=round(sum(v)/len(v),2),p95=v[math.ceil(.95*len(v))-1],errors=sum(s['error'] for s in rows))
- return [dict(service=k,**stats(v)) for k,v in sorted(groups.items())],[dict(source=k[0],target=k[1],**stats(v)) for k,v in sorted(edges.items())]
+ return [dict(service=k[0],kind=k[1],**stats(v)) for k,v in sorted(groups.items())],[dict(source=k[0],target=k[1],**stats(v)) for k,v in sorted(edges.items())]
 def query(minutes):
  from datetime import datetime, timezone
  now=int(time.time()*1e6)
