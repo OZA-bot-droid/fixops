@@ -1,4 +1,7 @@
 import base64, concurrent.futures, datetime as dt, json, os, socket, sqlite3, threading, time, urllib.request, urllib.error
+import sys, urllib.parse
+sys.modules.setdefault("monitor", sys.modules[__name__])
+import observability
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DB=os.getenv('MONITOR_DB','/data/monitor.db')
@@ -101,10 +104,16 @@ def authorize(header):
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*args): pass
  def do_GET(self):
-  if self.path!='/api/platform/monitoring': return self.send_json(404,{'error':'NOT_FOUND'})
+  path=urllib.parse.urlsplit(self.path)
+  if path.path not in ('/api/platform/monitoring','/api/platform/monitoring/observability'): return self.send_json(404,{'error':'NOT_FOUND'})
   code=authorize(self.headers.get('Authorization'))
   if code!=200: return self.send_json(code,{'error':'ACCESS_DENIED' if code<500 else 'AUTH_UNAVAILABLE'})
-  try: self.send_json(200,{'data':snapshot()})
+  try:
+   if path.path.endswith('/observability'):
+    minutes=urllib.parse.parse_qs(path.query).get('minutes',['60'])[0]
+    if minutes not in ('15','60','360'):return self.send_json(400,{'error':'INVALID_WINDOW'})
+    return self.send_json(200,{'data':observability.snapshot(int(minutes))})
+   self.send_json(200,{'data':snapshot()})
   except Exception: self.send_json(503,{'error':'MONITOR_UNAVAILABLE'})
  def send_json(self,code,value):
   body=json.dumps(value,ensure_ascii=False).encode(); self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)

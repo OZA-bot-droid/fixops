@@ -309,6 +309,8 @@ services:
       PORT: 8085
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       OPENAI_MODEL: ${OPENAI_MODEL:?required}
+      OTEL_ENABLED: ${OTEL_ENABLED:-true}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://jaeger:4318/v1/traces}
       MCP_SERVER_URL: http://mcp:8090/mcp
       MCP_TOOLS_ENABLED: ${MCP_TOOLS_ENABLED:-false}
       BOOKING_TOOLS_ENABLED: ${BOOKING_TOOLS_ENABLED:-false}
@@ -394,10 +396,16 @@ services:
       redis: { condition: service_healthy }
     restart: on-failure
 
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
   monitoring:
     build: { context: ./monitoring-service }
     restart: unless-stopped
     environment:
+      JAEGER_QUERY_URL: ${JAEGER_QUERY_URL:-http://jaeger:16686}
       RABBITMQ_USER: ${RABBITMQ_USER:-fixops_local}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
     volumes:
