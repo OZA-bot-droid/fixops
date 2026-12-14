@@ -1,3 +1,4 @@
+import { useTabMotion } from "../../components/ui/TabTransition";
 import ListPager from "../../components/ui/ListPager";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
@@ -24,6 +25,10 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   const [selected,setSelected]=useState([]);
   const [reviewChoices,setReviewChoices]=useState({});
   const [tab,setTab]=useState("auto");
+  const reviewMotion = useTabMotion(tab, tab === "review");
+  const summaryMotion = useTabMotion(tab, tab === "summary");
+  const autoFormMotion = useTabMotion(tab, tab === "auto");
+  const autoListMotion = useTabMotion(tab, tab === "auto");
   const reviews=Object.entries(reviewChoices).filter(([,action])=>action).map(([recordId,action])=>({recordId,action}));
   const reviewUnits=reviews.filter(x=>x.action==="UNIT").length;
   const reviewCommon=reviews.filter(x=>x.action==="COMMON_AREA").length;
@@ -187,12 +192,12 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       <p className="text-xs leading-relaxed text-fixops-muted sm:text-sm">원본 {preview.sourceCount}건 · 신규 주거 후보 {preview.units.length}건 · 기존 등록 세대 제외 {preview.existingUnitCount || 0}건 · 비주거 후보 {preview.nonResidentialCount}건 · 검토 필요 {preview.reviewCount}건</p>
       <Alert>공식 전유부 후보입니다. 동 정보가 없는 세대는 '단일동'으로 표시합니다. 실제 주거 세대 및 단지 일치 여부를 반드시 확인하세요.</Alert>
       <div className="grid grid-cols-3 border-b border-fixops-border sm:hidden" role="tablist" aria-label="전유부 등록 단계">
-        {[["auto","자동 등록",preview.units.length],["review","제외·검토",preview.excludedCount],["summary","반영 예정",null]].map(([key,label,count])=><button key={key} type="button" role="tab" aria-selected={tab===key} disabled={busy} onClick={()=>setTab(key)} className={`min-w-0 border-b-2 px-1.5 py-2 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${tab===key?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted hover:text-fixops-text"}`}><span className="block whitespace-nowrap">{label}</span>{count!==null&&<span className="mt-0.5 block text-[11px] font-normal">{count}건</span>}</button>)}
+        {[["auto","자동 등록",preview.units.length],["review","제외·검토",preview.excludedCount],["summary","반영 예정",null]].map(([key,label,count])=><button key={key} type="button" role="tab" aria-selected={tab===key} disabled={busy} onClick={()=>setTab(key)} className={`min-w-0 border-b-2 px-1.5 py-2 text-center text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 ${tab===key?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted hover:text-fixops-text"}`}><span className="block whitespace-nowrap">{label}</span>{count!==null&&<span className="mt-0.5 block text-[11px] font-normal">{count}건</span>}</button>)}
       </div>
       <div className="hidden min-w-0 overflow-x-auto border-b border-fixops-border sm:flex" role="tablist" aria-label="전유부 등록 단계">
-        {[["auto",`자동 등록 (${preview.units.length})`],["review",`제외·검토 (${preview.excludedCount})`],["summary","반영 예정"]].map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key} disabled={busy} onClick={()=>setTab(key)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${tab===key?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted hover:text-fixops-text"}`}>{label}</button>)}
+        {[["auto",`자동 등록 (${preview.units.length})`],["review",`제외·검토 (${preview.excludedCount})`],["summary","반영 예정"]].map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key} disabled={busy} onClick={()=>setTab(key)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 ${tab===key?"border-fixops-primary text-fixops-primary":"border-transparent text-fixops-muted hover:text-fixops-text"}`}>{label}</button>)}
       </div>
-      {tab==="review"&&<div className="grid gap-2 rounded-xl border border-fixops-border p-3">
+      {tab==="review"&&<div ref={reviewMotion} className="relative grid gap-2 rounded-xl border border-fixops-border p-3">
         <Alert>실제 용도를 확인한 항목만 분류하세요. 비주거 후보는 공용 위치 또는 제외로 처리할 수 있습니다. 제외 결정은 이번 등록에만 적용됩니다.</Alert>
         <div className="max-h-[240px] overflow-y-auto rounded-lg border border-fixops-border sm:max-h-[420px]" aria-label="제외 및 검토 필요 항목 목록">
           {!preview.excludedUnits?.length&&<p className="p-4 text-sm text-fixops-muted">검토할 항목이 없습니다.</p>}
@@ -212,7 +217,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
         </div>
         <ListPager mode="offset" page={excludedPage} size={50} total={preview.excludedUnits?.length??0} busy={busy} onPage={setExcludedPage}/>
       </div>}
-      {tab==="summary"&&<section className="grid gap-3 rounded-xl border border-fixops-border p-4 text-sm" aria-label="반영 예정 요약">
+      {tab==="summary"&&<section ref={summaryMotion} className="relative grid gap-3 rounded-xl border border-fixops-border p-4 text-sm" aria-label="반영 예정 요약">
         <div>
           <h3 className="font-bold">이번 조회에서 처리할 항목</h3>
           <p className="mt-1 text-xs text-fixops-muted">검토 보류 항목은 이번 등록에 포함되지 않습니다.</p>
@@ -233,11 +238,11 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       {/* 선택한 단지의 활성 루트가 하나면 이미 결정된 범위이므로 중복 선택 UI를 숨긴다. */}
       {roots.length>1&&<Field label="등록할 단지 루트" as="select" value={effectiveRoot} disabled={busy} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>}
       {tab==="auto"&&<>
-      <form className="grid grid-cols-[1fr_auto] items-end gap-2" onSubmit={e=>{e.preventDefault();setBuildingSearch(buildingSearchDraft.trim());setBuildingFilter("");setPage(0);}}>
+      <form ref={autoFormMotion} className="relative grid grid-cols-[1fr_auto] items-end gap-2" onSubmit={e=>{e.preventDefault();setBuildingSearch(buildingSearchDraft.trim());setBuildingFilter("");setPage(0);}}>
         <Field label="위치 검색" value={buildingSearchDraft} disabled={busy} placeholder="동 이름, 호수 또는 코드" onChange={e=>setBuildingSearchDraft(e.target.value)}/>
         <Button type="submit" disabled={busy}>검색</Button>
       </form>
-      <div className="grid gap-3 rounded-xl border border-fixops-border p-3">
+      <div ref={autoListMotion} className="relative grid gap-3 rounded-xl border border-fixops-border p-3">
         <p className="text-sm font-semibold">위치 선택</p>
         <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-fixops-background px-3 py-2 text-sm font-medium">
           <input type="checkbox" disabled={busy||!preview.units.length} checked={selected.length===preview.units.length&&preview.units.length>0} ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<preview.units.length;}} onChange={e=>{setSelected(e.target.checked?preview.units.map(u=>u.recordId):[]);setConfirmed(false);}}/>

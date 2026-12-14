@@ -1,3 +1,4 @@
+import TabTransition from "../../components/ui/TabTransition";
 import { useToast } from "../../components/ui/ToastProvider";
 import { reportCreatedToastKey } from "../../components/ui/toastCorrelation.mjs";
 import { staffOperation } from "../member/businessPermissionPolicy.mjs";
@@ -117,6 +118,7 @@ function WorkOrderContent({ base }) {
           onReload={resident.reload}
         />
       )}
+      <TabTransition value={kind}>
       {(kind==="report"?canReport:canOrder) && (id ? (
         kind === "report" ? (
           <ReportDetail
@@ -154,6 +156,7 @@ function WorkOrderContent({ base }) {
           />
         )
       ))}
+      </TabTransition>
       {create && (create==="newReport"||staffOperation(ctx,"WORKORDER_WRITE")) && (!needsResidentScope || residentLocationId != null) && (
         <RecordForm
           mode={create}

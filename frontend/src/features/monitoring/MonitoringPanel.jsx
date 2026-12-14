@@ -1,0 +1,24 @@
+import {useEffect,useState} from 'react';
+import {Link} from 'react-router-dom';
+import api,{unwrap} from '../../api/client';
+import {PageHeader} from '../../components/layout/AppLayout';
+const labels={UP:'정상',DOWN:'장애',WARNING:'경고',UNKNOWN:'미확인',REACHABLE:'연결 가능'};
+const colors={UP:'text-emerald-700 bg-emerald-50',DOWN:'text-red-700 bg-red-50',WARNING:'text-amber-700 bg-amber-50',UNKNOWN:'text-slate-600 bg-slate-100',REACHABLE:'text-blue-700 bg-blue-50'};
+const card='rounded-xl border border-fixops-border bg-white p-5';
+const date=v=>v?new Date(v*1000).toLocaleString('ko-KR'):'—';
+const fmt=v=>v==null?'—':v;
+export default function MonitoringPanel({compact=false}){
+ const [state,setState]=useState({}); const [revision,setRevision]=useState(0);
+ useEffect(()=>{const c=new AbortController();let timer; const load=async()=>{try{const data=unwrap(await api.get('/platform/monitoring',{signal:c.signal}));if(!Array.isArray(data?.services))throw Error('invalid');if(!c.signal.aborted)setState({data});}catch(e){if(!c.signal.aborted)setState({error:true});}finally{if(!c.signal.aborted)timer=setTimeout(load,30000);}};load();return()=>{c.abort();clearTimeout(timer);};},[revision]);
+ const d=state.data; const rabbit=d?.services.find(s=>s.name==='rabbitmq');
+ return <section className="mb-7 grid gap-4" aria-label="플랫폼 장애 현황">
+ <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">플랫폼 장애 현황</h2><div className="flex items-center gap-3 text-sm"><button type="button" onClick={()=>setRevision(v=>v+1)} className="rounded-lg border border-fixops-border bg-white px-3 py-2">새로고침</button>{compact&&<Link className="font-semibold text-fixops-primary" to="/platform/monitoring">상세 현황 →</Link>}</div></div>
+ {state.error?<div role="alert" className={card}>모니터링 API 연결 또는 접근 권한을 확인해 주세요. 수치를 표시할 수 없습니다.</div>:!d?<div role="status" className={card}>상태 조회 중…</div>:<>
+ <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['24시간 확인 표본 가용률',d.availability==null?'—':`${d.availability}%`],['활성 장애',`${d.active}건`],['Health 정상',`${d.services.filter(s=>s.status==='UP').length} / ${d.services.length}`],['7일 평균 복구 시간',d.mttr==null?'—':`${d.mttr}분`]].map(([k,v])=><div key={k} className={card}><p className="text-xs text-fixops-muted">{k}</p><p className="mt-2 text-3xl font-bold tabular-nums">{v}</p></div>)}</div>
+ <p className="text-xs text-fixops-muted">30초 수집 · 최근 조회 {date(d.generatedAt)} · 유효 표본 {d.validSamples} / 미확인 {d.unknownSamples} · TCP 연결은 업무 정상 판정에서 제외</p>
+ <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{d.services.map(s=><div key={s.name} className={card}><div className="flex items-center justify-between gap-2"><strong className="capitalize">{s.name}</strong><span className={`rounded-full px-2 py-1 text-xs ${colors[s.status]||colors.UNKNOWN}`}>{labels[s.status]||'미확인'}</span></div><p className="mt-2 text-sm text-fixops-muted">{s.detail}</p><p className="mt-1 text-xs text-fixops-muted">탐침 응답 {fmt(s.ms)} ms</p></div>)}</div>
+ {!compact&&<><div className={card}><h3 className="font-bold">RabbitMQ 메시징</h3><div className="mt-3 grid grid-cols-3 gap-3">{[['대기',rabbit?.extra?.queued],['미확인 ACK',rabbit?.extra?.unacked],['DLQ',rabbit?.extra?.dlq]].map(([k,v])=><div key={k}><p className="text-xs text-fixops-muted">{k}</p><p className="text-xl font-bold">{fmt(v)}</p></div>)}</div></div><div className={card}><h3 className="font-bold">최근 7일 장애 발생 추이 (KST)</h3><div className="mt-4 flex h-36 items-end gap-2">{Array.from({length:7},(_,i)=>{const day=new Date(Date.now()-(6-i)*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});const n=d.trend.find(x=>x.day===day)?.count||0;const max=Math.max(1,...d.trend.map(x=>x.count));return <div key={day} className="flex h-full min-w-0 flex-1 flex-col justify-end text-center text-xs"><span>{n}</span><div className="mx-auto w-3/4 rounded-t bg-fixops-primary" style={{height:`${Math.max(2,75*n/max)}%`}}/><span className="mt-1">{day.slice(5)}</span></div>})}</div></div><div className={card}><h3 className="mb-3 font-bold">장애 및 복구 이력</h3><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-fixops-muted"><tr>{['서비스','상태','발생','복구'].map(x=><th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody>{d.incidents.map(x=><tr key={x.id} className="border-t border-fixops-border"><td className="p-2">{x.name}</td><td className="p-2">{x.ended?'복구':labels[x.status]}</td><td className="p-2 whitespace-nowrap">{date(x.started)}</td><td className="p-2 whitespace-nowrap">{date(x.ended)}</td></tr>)}</tbody></table>{!d.incidents.length&&<p className="p-3 text-sm text-fixops-muted">기록된 장애 없음</p>}</div></div></>}
+ </>}
+ </section>;
+}
+export function MonitoringPage(){return <><PageHeader title="장애 현황" description="플랫폼 서비스 상태 및 장애 복구 이력을 확인합니다."/><MonitoringPanel/></>}

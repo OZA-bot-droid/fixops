@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import MonitoringPanel from '../../monitoring/MonitoringPanel';
 import { Link } from 'react-router-dom';
 import { Card, Button } from '../../../components/ui';
 import Icon from '../../../components/ui/Icon';
@@ -60,6 +61,7 @@ function PlatformWorkspace({ user }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">업무 현황</h2><Button variant="secondary" onClick={() => setRevision(v => v + 1)}><Icon name="refresh" size={16}/> 전체 현황 새로고침</Button></div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{entries.map(entry => <PlatformMetric key={entry.key} entry={entry} revision={revision}/>)}</div>
     </section>
+    <MonitoringPanel compact />
     <section className="mb-7" aria-label="빠른 업무 이동">
       <h2 className="mb-3 text-lg font-bold">빠른 업무 이동</h2>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{actions.map(action => <Link key={action.key} to={action.url} className="flex items-center gap-3 rounded-xl border border-fixops-border bg-white p-4 hover:border-fixops-primary"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-fixops-primary"><Icon name={action.icon}/></span><span className="min-w-0 flex-1"><span className="block font-semibold">{action.key === 'organizations' ? '조직 개설 관리' : action.key === 'complexes' ? '단지 심사' : action.title}</span><span className="mt-1 block text-xs text-fixops-muted">{action.description}</span></span><Icon name="chevron-right" size={16} className="text-fixops-muted"/></Link>)}</div>

@@ -14,8 +14,14 @@ export default function PageTransition({ pathname, children }) {
     // Opacity only: no transform or retained animation fill that could alter
     // fixed positioning or stacking after the transition.
     const animation = element.current.animate(
-      [{ opacity: 0.65 }, { opacity: 1 }],
-      { duration: 200, easing: "ease-out", fill: "none" },
+      [
+        { opacity: 0, transform: "translateY(12px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      {
+        duration: 350,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      },
     );
     const handlePreference = (event) => {
       if (event.matches) animation.cancel();
@@ -27,5 +33,9 @@ export default function PageTransition({ pathname, children }) {
     };
   }, [pathname]);
 
-  return <div ref={element} className="min-w-0">{children}</div>;
+  return (
+    <div ref={element} className="min-w-0">
+      {children}
+    </div>
+  );
 }

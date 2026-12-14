@@ -1,3 +1,4 @@
+import TabTransition from "../../../components/ui/TabTransition";
 import { useState } from "react";
 import { Button, Card, Field, LinkButton } from "../../../components/ui";
 import { bookings } from "../api/bookingApi";
@@ -81,6 +82,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
         value={mode}
         onChange={setMode}
       />
+      <TabTransition value={mode}>
       {mode === "calendar" ? (
         <Calendar ctx={ctx} onOpen={onOpen} />
       ) : (
@@ -172,6 +174,7 @@ export function BookingList({ ctx, onOpen, onCreate }) {
           </QueryState>
         </Card>
       )}
+      </TabTransition>
     </div>
   );
 }

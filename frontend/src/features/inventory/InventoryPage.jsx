@@ -1,3 +1,4 @@
+import TabTransition from "../../components/ui/TabTransition";
 import { inventoryTabKeys } from "./inventoryPermissionPolicy.mjs";
 import { Alert, Card } from "../../components/ui";
 import { useState } from "react";
@@ -71,7 +72,7 @@ function InventoryTabs({tabs,activeRole,initialTab}) {
       {!tabs.length && <Card className="p-7"><Alert tone="error">사용 가능한 재고 업무가 없습니다.</Alert></Card>}
       <Tabs tabs={tabs} value={tab} onChange={(key) => navigate(key)} />
       {/* 다른 탭에서 바뀐 재고가 보이도록, 탭을 바꿀 때마다 새로 그린다 */}
-      {Current && <Current key={tab} onNavigate={navigate} prefill={prefill} />}
+      <TabTransition value={tab}>{Current && <Current key={tab} onNavigate={navigate} prefill={prefill} />}</TabTransition>
     </>
   );
 }
