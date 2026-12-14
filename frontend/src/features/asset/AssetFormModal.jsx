@@ -21,6 +21,7 @@ const normalizeLocationSearch = value => String(value ?? "")
   .replace(/[\s\p{P}\p{S}]/gu, "");
 
 export default function AssetFormModal({
+  open,
   organizationId,
   complexId,
   kind,
@@ -28,6 +29,7 @@ export default function AssetFormModal({
   asset,
   locations,
   onClose,
+  onExited,
   onSave,
 }) {
   const [categories, setCategories] = useState([]);
@@ -148,10 +150,11 @@ export default function AssetFormModal({
 
   return (
     <Modal
-      open
+      open={open}
       title={asset ? "설비 수정" : "설비 등록"}
       description={`${kind === "BUILDING" ? "공동주택" : "공장"} 설비 · ${modalDescription}`}
       onClose={() => { if (!pending.current) onClose(); }}
+      onExited={onExited}
     >
       <form className="grid gap-4" onSubmit={submit}>
         {asset ? (

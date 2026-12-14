@@ -3,7 +3,7 @@ import { Alert, Button, Field, Modal } from "../../components/ui";
 import { allowedTypes, LOCATION_LABELS } from "./locationRules";
 import { explainError } from "../../api/errors";
 
-export default function LocationFormModal({ kind, complex, parent, item, onClose, onSave }) {
+export default function LocationFormModal({ open, kind, complex, parent, item, onClose, onExited, onSave }) {
   const types = allowedTypes(kind, parent);
   const initialType = item?.locationType || types[0] || "";
   const [type, setType] = useState(initialType);
@@ -34,10 +34,11 @@ export default function LocationFormModal({ kind, complex, parent, item, onClose
             businessRegistrationNumber: type === "FACTORY" ? businessRegistrationNumber.trim() : null }
         : { code: code.trim(), name: name.trim(), parentId: parent?.id ?? null, locationType: type,
             businessRegistrationNumber: type === "FACTORY" ? businessRegistrationNumber.trim() : null });
+      onClose();
     } catch (e) { setError(explainError(e)); }
     finally { pending.current = false; setBusy(false); }
   }
-  return <Modal open title={item ? "위치 수정" : "위치 등록"} description={modalDescription} onClose={() => { if (!pending.current) onClose(); }}>
+  return <Modal open={open} title={item ? "위치 수정" : "위치 등록"} description={modalDescription} onClose={() => { if (!pending.current) onClose(); }} onExited={onExited}>
     <form className="grid gap-4" onSubmit={submit}>
       <Field label="위치 유형" as="select" value={type} disabled={busy || !!item} onChange={e => setType(e.target.value)} required>
         {(item ? [item.locationType] : types).map(t => <option key={t} value={t}>{LOCATION_LABELS[t]}</option>)}

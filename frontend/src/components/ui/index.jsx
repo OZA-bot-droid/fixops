@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import useModalPresence from "./useModalPresence";
 import useDialogLifecycle from "./useDialogLifecycle";
 import SelectField from "./SelectField";
@@ -202,9 +202,28 @@ export function ModalCloseButton({ onClose, disabled = false }) {
     </Button>
   );
 }
-export function Modal({ open, onClose, title, description, children, footer }) {
+export function Modal({
+  open,
+  onClose,
+  onExited,
+  title,
+  description,
+  children,
+  footer,
+  size = "default",
+  dialogClassName = "",
+  contentClassName = "",
+}) {
   const { present, state, finish } = useModalPresence(open);
   const dialogRef = useDialogLifecycle(open, onClose);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (!present && wasOpen.current) {
+      wasOpen.current = false;
+      onExited?.();
+    }
+  }, [onExited, open, present]);
   if (!present) return null;
   return (
     <div
@@ -224,7 +243,7 @@ export function Modal({ open, onClose, title, description, children, footer }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="fixops-modal-dialog w-full max-w-[640px] rounded-2xl bg-white p-7 shadow-2xl"
+        className={`fixops-modal-dialog ${size === "wide" ? "fixops-modal-dialog-wide w-full max-w-5xl" : "w-full max-w-[640px]"} rounded-2xl bg-white p-7 shadow-2xl ${dialogClassName}`}
       >
         <header className="fixops-modal-header">
           <div className="fixops-modal-heading">
@@ -236,7 +255,9 @@ export function Modal({ open, onClose, title, description, children, footer }) {
           <ModalCloseButton onClose={onClose} disabled={!open} />
         </header>
         <div className="my-5 border-t border-fixops-border" />
-        {children}
+        {contentClassName ? (
+          <div className={contentClassName}>{children}</div>
+        ) : children}
         {footer && (
           <div className="fixops-modal-footer mt-6 flex justify-end gap-2 border-t border-fixops-border pt-5">
             {footer}
