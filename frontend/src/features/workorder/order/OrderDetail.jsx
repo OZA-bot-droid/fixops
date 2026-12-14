@@ -72,7 +72,7 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
           ? can("WORKORDER_WRITE")
           : can("WORKORDER_WRITE");
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div>
         <Button variant="secondary" onClick={onBack}>
           ← 목록으로
@@ -86,11 +86,11 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
               현재 업무 범위에 속하지 않는 작업지시입니다.
             </Alert>
           ) : (
-            <Card className="grid gap-5 p-6">
+            <Card className="grid min-w-0 grid-cols-1 gap-5 p-4 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-fixops-muted">WO-{w.id}</p>
-                  <h2 className="text-xl font-bold">{w.title}</h2>
+                  <h2 className="text-xl font-bold [overflow-wrap:anywhere]">{w.title}</h2>
                 </div>
                 <State value={w.status} />
               </div>

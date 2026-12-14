@@ -8,6 +8,7 @@ import { formatDate } from "../utils/dateTime";
 import { useQuery } from "../hooks/useQuery";
 import { QueryState } from "./QueryState";
 import { Table } from "./Table";
+import { AnimatedAccordion } from "./AnimatedAccordion";
 import { Pager } from "./Pager";
 import { State } from "./State";
 import { locationName } from "../utils/displayNames";
@@ -52,6 +53,59 @@ const orderColumns = (ctx) => [
   // 3-8-5. 관리자 및 기술자의 작업지시 방문 예약 상태
   ["방문 예약 상태", (r) => <OrderBookingState summary={r.bookingSummary} />],
 ];
+
+// 모바일 목록은 PC 표와 동일한 컬럼을 사용하고 상세 항목만 접어 둔다.
+const SUMMARY_LABELS = new Set(["번호", "신고 제목", "작업지시", "작업 상태"]);
+
+function RecordCards({ rows, columns, onOpen, report }) {
+  const [expandedId, setExpandedId] = useState(null);
+  const detailColumns = columns.filter(([label]) => !SUMMARY_LABELS.has(label));
+
+  return (
+    <ul className="grid min-w-0 gap-3" aria-label={report ? "신고 목록" : "작업지시 목록"}>
+      {rows.map((row) => (
+        <li key={row.id} className="min-w-0">
+          <AnimatedAccordion
+            expanded={expandedId === row.id}
+            onToggle={() => setExpandedId((current) => current === row.id ? null : row.id)}
+            summary={
+              <span className="grid min-w-0 flex-1 gap-2">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-xs text-fixops-muted">#{row.id}</span>
+                  <State value={row.status} />
+                </span>
+                <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                  {titleOf(row)}
+                </span>
+              </span>
+            }
+          >
+            <div className="grid min-w-0 gap-3 border-t border-fixops-border p-3">
+              <dl className="grid min-w-0 gap-3 text-sm">
+                {detailColumns.map(([label, render]) => (
+                  <div
+                    key={label}
+                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-2"
+                  >
+                    <dt className="min-w-0 break-words text-xs font-medium text-fixops-muted">
+                      {label}
+                    </dt>
+                    <dd className="min-w-0 [overflow-wrap:anywhere] [&_span]:whitespace-normal">
+                      {render(row)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <Button variant="secondary" className="w-full" onClick={() => onOpen(row)}>
+                상세 보기 →
+              </Button>
+            </div>
+          </AnimatedAccordion>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function RecordList({ kind, ctx, onOpen, onCreate }) {
   const { role } = ctx;
@@ -146,8 +200,8 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
     );
 
   return (
-    <div className="grid gap-4">
-      <Card className="grid gap-4 p-5 sm:p-6">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
+      <Card className="grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold">
             {report
@@ -187,7 +241,7 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
           </p>
         )}
         <form
-          className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
           onSubmit={search}
         >
           <Field
@@ -288,16 +342,35 @@ export function RecordList({ kind, ctx, onOpen, onCreate }) {
         </form>
         {searchError && <Alert tone="error">{searchError}</Alert>}
         <QueryState query={query}>
-          {(data) => (
-            <>
-              <Table
-                rows={data.content ?? []}
-                columns={report ? reportColumns(ctx) : orderColumns(ctx)}
-                onOpen={(r) => onOpen(r.id)}
-              />
-              <Pager data={data} page={page} setPage={setPage} />
-            </>
-          )}
+          {(data) => {
+            const rows = data.content ?? [];
+            const columns = report ? reportColumns(ctx) : orderColumns(ctx);
+            const openRecord = (r) => onOpen(r.id);
+
+            return (
+              <>
+                {rows.length > 0 ? (
+                  <div className="min-w-0 max-w-full">
+                    <div className="lg:hidden">
+                      <RecordCards
+                        key={JSON.stringify([kind, role, params])}
+                        rows={rows}
+                        columns={columns}
+                        onOpen={openRecord}
+                        report={report}
+                      />
+                    </div>
+                    <div className="hidden lg:block">
+                      <Table rows={rows} columns={columns} onOpen={openRecord} />
+                    </div>
+                  </div>
+                ) : (
+                  <Table rows={rows} columns={columns} onOpen={openRecord} />
+                )}
+                <Pager data={data} page={page} setPage={setPage} />
+              </>
+            );
+          }}
         </QueryState>
       </Card>
     </div>
