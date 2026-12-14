@@ -38,6 +38,9 @@ export default function PartUseTab({ onNavigate }) {
   const [page, setPage] = useState(0);
   const [cart, setCart] = useState([]);               // 장바구니 [{ partId, quantity }] (2026-12-07)
   const [useOpen, setUseOpen] = useState(false);      // 부품 사용 등록 창
+  // 창을 열 때마다 새로 만든다(key). 닫을 때는 바로 지우지 않고 닫힘 애니메이션이 끝날 때까지 둔다 (2026-12-14)
+  const [useSeq, setUseSeq] = useState(0);
+  const openUse = () => { setUseSeq((n) => n + 1); setUseOpen(true); };
   const [selected, setSelected] = useState(null);     // 변동 이력을 볼 부품
   const { notify } = useToast();
   const [revision, setRevision] = useState(0);
@@ -120,7 +123,7 @@ export default function PartUseTab({ onNavigate }) {
       <Card className="mb-5 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] text-fixops-muted">나에게 배정되었거나 진행 중인 작업에만 부품을 사용할 수 있습니다.</p>
-          <Button onClick={() => setUseOpen(true)}>부품 사용 등록{cartItems.length > 0 && ` (${cartItems.length}종)`}</Button>
+          <Button onClick={openUse}>부품 사용 등록{cartItems.length > 0 && ` (${cartItems.length}종)`}</Button>
         </div>
       </Card>
       </>)}
@@ -164,12 +167,12 @@ export default function PartUseTab({ onNavigate }) {
               <p className="truncate text-[12px] text-fixops-muted" title={cartNames}>{cartNames}</p>
             </div>
             <Button variant="secondary" size="sm" onClick={() => setCart([])}>비우기</Button>
-            <Button size="sm" onClick={() => setUseOpen(true)}>사용 등록</Button>
+            <Button size="sm" onClick={openUse}>사용 등록</Button>
           </div>
         </div>
       </>)}
-      {useOpen && (
-        <UsePartModal open onClose={() => setUseOpen(false)} parts={all} items={cartItems} onItemsChange={setCart}
+      {useSeq > 0 && (
+        <UsePartModal key={useSeq} open={useOpen} onClose={() => setUseOpen(false)} parts={all} items={cartItems} onItemsChange={setCart}
           onDone={(r) => { setCart([]); notify(usageDoneMessage(r, all), { tone: "success" }); setRevision(v => v + 1); }} />
       )}
     </>
