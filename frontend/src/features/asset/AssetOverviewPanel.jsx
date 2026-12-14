@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, StatusBadge } from "../../components/ui";
+import ListPager from "../../components/ui/ListPager";
 import { explainError } from "../../api/errors";
 import { listAssets } from "./assetApi";
 import { locationPathMap } from "./locationRules";
@@ -71,7 +72,22 @@ export default function AssetOverviewPanel({ organizationId, complexId, location
         {/* 모바일은 카드 형태를 기본 사용하므로 보기 전환 버튼 없이 가로 스크롤을 피한다. */}
         <div className="grid gap-3 p-3 sm:hidden">{visibleAssets.map(asset => <button key={asset.id} type="button" onClick={() => setSelectedId(asset.id)} className={`grid gap-3 rounded-xl border p-4 text-left ${String(selectedId) === String(asset.id) ? "border-fixops-primary bg-blue-50" : "border-fixops-border"}`}><div className="flex items-start justify-between gap-3"><span className="break-words font-bold">{asset.name}</span><StatusBadge status={asset.status} /></div><dl className="grid grid-cols-[76px_1fr] gap-2 text-sm"><dt className="text-fixops-muted">카테고리</dt><dd className="break-words">{asset.categoryName || "미분류"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd className="break-words">{locationName(asset)}</dd><dt className="text-fixops-muted">설비코드</dt><dd className="break-all">{asset.assetCode || "—"}</dd></dl></button>)}</div>
       </>
-      {filteredAssets.length > pageSize && <div className="flex items-center justify-between border-t border-fixops-border px-4 py-3 text-sm"><span className="text-fixops-muted">{currentPage + 1} / {pageCount}페이지 · 총 {filteredAssets.length}개</span><div className="flex gap-2"><Button variant="secondary" className="min-h-9 px-3" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>이전</Button><Button variant="secondary" className="min-h-9 px-3" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>다음</Button></div></div>}
+      {filteredAssets.length > 0 && (
+        <div className="px-4 pb-4">
+          <ListPager
+            mode="offset"
+            label="자산 관리 설비 목록 페이지"
+            page={currentPage}
+            size={pageSize}
+            count={visibleAssets.length}
+            total={filteredAssets.length}
+            totalPages={pageCount}
+            loading={loading}
+            error={error}
+            onPage={setPage}
+          />
+        </div>
+      )}
     </Card>}
     {selectedAsset && <div className="grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"><Card className="grid content-start gap-4 p-5"><div><p className="text-xs font-semibold text-fixops-muted">선택 설비</p><h3 className="mt-1 text-lg font-bold">{selectedAsset.name}</h3></div><dl className="grid grid-cols-[96px_1fr] gap-3 text-sm"><dt className="text-fixops-muted">설비코드</dt><dd className="break-all font-medium">{selectedAsset.assetCode || "—"}</dd><dt className="text-fixops-muted">카테고리</dt><dd>{selectedAsset.categoryName || "미분류"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd>{locationName(selectedAsset)}</dd><dt className="text-fixops-muted">상태</dt><dd><StatusBadge status={selectedAsset.status} /></dd><dt className="text-fixops-muted">설명</dt><dd className="whitespace-pre-wrap">{selectedAsset.description || "등록된 설명이 없습니다."}</dd></dl></Card>
       <Card className="grid content-start gap-4 p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">최근 작업 이력</h3><p className="mt-1 text-sm text-fixops-muted">최신 작업 이력 최대 3건을 표시합니다.</p></div>{(role === "ADMIN" || role === "TECHNICIAN") && <Button variant="secondary" className="min-h-9 whitespace-nowrap px-3" onClick={() => onOpenAssetHistory?.(selectedAsset.id)}>전체 이력 보기</Button>}</div><AssetWorkHistory key={selectedAsset.id} organizationId={organizationId} complexId={complexId} assetId={selectedAsset.id} role={role} compact /></Card>
