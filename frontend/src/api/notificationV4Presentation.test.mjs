@@ -12,7 +12,10 @@ test("delegated access uses exact domain grants",()=>{
   assert.equal(delegatedNotificationAccess(grant,4),true);
   assert.equal(delegatedNotificationAccess(grant,5),false);
   assert.equal(delegatedNotificationAccess((code,id)=>code==="REPORT_READ"&&id===null,null),true);
-  assert.equal(delegatedNotificationAccess(code=>code==="AI_DOCUMENT_READ",4),false);
+  assert.equal(delegatedNotificationAccess((code,id)=>code==="AI_DOCUMENT_READ"&&id===4,4),true);
+  assert.equal(delegatedNotificationAccess((code,id)=>code==="AI_DOCUMENT_READ"&&id===4,5),false);
+  assert.equal(assetNotificationLink("AI_DOCUMENT_INDEXED","ADMIN"),"/ai");
+  assert.equal(assetNotificationLink("AI_DOCUMENT_INDEXED","USER"),null);
   assert.equal(delegatedNotificationAccess(undefined,4),false);
 });
 test("asset route is staff-only and does not guess unsupported routes",()=>{

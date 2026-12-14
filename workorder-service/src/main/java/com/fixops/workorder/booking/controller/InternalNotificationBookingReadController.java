@@ -43,13 +43,18 @@ public class InternalNotificationBookingReadController {
         List<Item> verified=new ArrayList<>();
         for(var item:r.items()) {
             var ids=db.queryForList("""
-                SELECT e.work_order_id FROM booking_notification_outbox e
+                SELECT e.work_order_id FROM booking_notification_event_proofs e
                 JOIN maintenance_schedule s ON s.id=e.schedule_id AND s.work_order_id=e.work_order_id AND s.requested_by=e.requester_member_id
                 JOIN work_order w ON w.id=e.work_order_id AND w.organization_id=e.organization_id
                     AND w.complex_id IS NOT DISTINCT FROM e.complex_id AND w.location_id=e.location_id
                 WHERE e.event_id=? AND e.schedule_id=? AND e.organization_id=?
                   AND e.complex_id IS NOT DISTINCT FROM CAST(? AS bigint) AND e.requester_member_id=?
-                  AND NOT EXISTS(SELECT 1 FROM report r WHERE r.work_order_id=w.id AND r.reported_by=s.requested_by AND r.reporter_occupancy_version IS NOT NULL)
+                  AND ((e.requester_occupancy_version IS NULL AND NOT EXISTS(SELECT 1 FROM report r WHERE r.work_order_id=w.id AND r.reported_by=s.requested_by AND r.reporter_occupancy_version IS NOT NULL))
+                    OR (e.requester_occupancy_version IS NOT NULL AND w.booking_owner_role='USER' AND EXISTS(
+                     SELECT 1 FROM report r WHERE r.work_order_id=w.id AND r.reported_by=s.requested_by
+                     AND r.organization_id=w.organization_id AND r.complex_id=w.complex_id AND r.location_id=w.location_id
+                     AND r.reporter_occupancy_version=e.requester_occupancy_version AND r.reporter_home_location_id=e.requester_home_location_id
+                     AND w.location_id=e.requester_home_location_id)))
                 """,Long.class,item.eventId(),item.resourceId(),r.organizationId(),r.complexId(),r.memberId());
             if(ids.size()!=1)continue;
             var schedule=schedules.findById(item.resourceId()).orElse(null);

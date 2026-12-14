@@ -24,6 +24,7 @@ from app.api.routes.notification_verification import (
     router as notification_verification_router,
 )
 from app.api.upload_protection import UploadProtectionMiddleware
+from app.api.routes.notification_relay import router as notification_relay_router
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.core.safe_logging import configure_safe_logging
 from app.db.connection import close_database_pool, get_database_pool, open_database_pool
@@ -101,6 +102,7 @@ app.include_router(conversations_router)
 
 # 알림 관련 검증 API
 app.include_router(notification_verification_router)
+app.include_router(notification_relay_router)
 
 # add_exception_handler : 특정 오류가 발생했을 때 사용할 처리 함수를 등록하는 메서드
 app.add_exception_handler(AIProviderUnavailableError, ai_provider_exception_handler)
