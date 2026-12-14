@@ -176,9 +176,12 @@ export function RequestForm({ ctx, target, onOpen }) {
             "최소 준비시간은 기존 예약 정책을 따릅니다."
           }
           idempotent
-          onClose={() => {
+          onClose={({ refresh = false } = {}) => {
             setConfirm(false);
-            reload();
+
+            if (refresh) {
+              reload();
+            }
           }}
           onSuccess={(r) => {
             setConfirm(false);
