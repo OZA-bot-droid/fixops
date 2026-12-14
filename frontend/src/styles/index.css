@@ -253,3 +253,51 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .fixops-toast-item, .fixops-toast-item[data-exiting="true"] { animation: none; }
 }
+
+/* FixOps shared modal motion; transforms end at none; existing body portals remain independent. */
+@keyframes fixops-modal-enter { from {opacity:0;} to {opacity:1;} }
+@keyframes fixops-modal-exit { from {opacity:1;} to {opacity:0;} }
+@keyframes fixops-dialog-enter { from {opacity:0;translate:0 8px;scale:.985;} to {opacity:1;translate:none;scale:none;} }
+@keyframes fixops-dialog-exit { from {opacity:1;translate:none;scale:none;} to {opacity:0;translate:0 6px;scale:.985;} }
+[data-modal-motion="open"] {animation:fixops-modal-enter 180ms ease-out;}
+[data-modal-motion="open"] > :is(.fixops-modal-dialog,.fixops-motion-dialog) {animation:fixops-dialog-enter 220ms cubic-bezier(.2,.8,.2,1);}
+[data-modal-motion="closing"] {animation:fixops-modal-exit 160ms ease-in both;pointer-events:none;}
+[data-modal-motion="closing"] > :is(.fixops-modal-dialog,.fixops-motion-dialog) {animation:fixops-dialog-exit 160ms ease-in both;}
+@media(prefers-reduced-motion:reduce){[data-modal-motion],[data-modal-motion] > :is(.fixops-modal-dialog,.fixops-motion-dialog){animation:none!important;}}
+
+/* FixOps shared modal header and close control */
+.fixops-modal-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  column-gap: 12px;
+  min-width: 0;
+}
+.fixops-modal-header > .fixops-modal-heading {
+  min-width: 0;
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.fixops-modal-heading > h2 { line-height: 28px; }
+.fixops-modal-header > .fixops-modal-close {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-self: end;
+  align-self: start;
+  flex: none;
+}
+.fixops-modal-close:not(:disabled):active {
+  background-color: var(--color-fixops-border, #e4eaf3);
+  color: var(--color-fixops-primary, #3069f6);
+}
+.fixops-modal-close:focus-visible {
+  outline: 2px solid var(--color-fixops-primary, #3069f6);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixops-modal-close { transition: none; }
+}

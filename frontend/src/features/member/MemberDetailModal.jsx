@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useEffect, useState } from "react";
 import { loadMemberDetail } from "./adminQueryApi";
 import { explainError } from "../../api/errors";
@@ -130,25 +131,7 @@ export default function MemberDetailModal({ orgId, memberId, onClose }) {
                 </div>
               ))}
             </section>}
-            <div className="flex items-center justify-between gap-2">
-              <Button
-                variant="secondary"
-                disabled={page === 0}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                이전
-              </Button>
-              <span className="text-sm">{page + 1} 페이지</span>
-              <Button
-                variant="secondary"
-                disabled={
-                  !data.complexes.hasNext && !data.residentUnits.hasNext
-                }
-                onClick={() => setPage((p) => p + 1)}
-              >
-                다음
-              </Button>
-            </div>
+            <ListPager mode="array" page={page} hasNext={data.complexes.hasNext || data.residentUnits.hasNext} onPage={setPage}/>
           </>
         )}
       </div>

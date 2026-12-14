@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import HouseholdBatchPanel from "./HouseholdBatchPanel";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useOrganization } from "./OrganizationProvider";
@@ -98,7 +99,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
         }catch(e){setError("세대 정보가 변경되었습니다. 목록을 다시 조회해 주세요.");setRevision(x=>x+1);}
       }}>{row.occupancy_status==="PENDING_ACTIVATION"?"활성화 코드 재발급":"활성화 코드 발급"}</Button><Button variant="danger" disabled={busy||loading||!!uncertain||!has("HOUSEHOLD_RESET")||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
-    <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/50))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*50>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
+    <ListPager mode="offset" page={page} size={50} count={rows.length} total={total} loading={loading} busy={busy} onPage={next=>{setCredential(null);setPage(next);}}/>
     {has("HOUSEHOLD_ISSUE")&&rosterTarget&&<HouseholdRosterCandidateModal key={`${base}:${rosterTarget.member_id}`} base={base} target={rosterTarget} onClose={()=>{if(!lock.current){setRosterTarget(null);setRevision(x=>x+1);}}} busy={busy} issueError={error} onIssue={body=>run(`/${householdId(rosterTarget.member_id)}/activation-code`,true,body)}/> }
     {has("HOUSEHOLD_PROFILE_READ")&&profileTarget&&<HouseholdProfileReadModal key={`${base}:${profileTarget.member_id}`} base={base} target={profileTarget} onClose={()=>setProfileTarget(null)}/>}
     {has("HOUSEHOLD_PROFILE_WRITE")&&has("ROSTER_READ")&&linkTarget&&<HouseholdProfileLinkModal key={`${base}:${linkTarget.member_id}`} base={base} target={linkTarget} busy={busy} issueError={error} onClose={()=>{if(!lock.current){setLinkTarget(null);setRevision(x=>x+1);}}} onLink={body=>run(`/${householdId(linkTarget.member_id)}/profile/roster`,false,body)}/>}

@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { eligibleComplexOrganizations } from "./businessPermissionPolicy.mjs";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useState } from "react";
@@ -70,23 +71,7 @@ function ManagementHistory({ org }) {
           )}
         </div>
       ))}
-      <div className="flex items-center justify-between">
-        <Button
-          variant="secondary"
-          disabled={result.loading || page === 0}
-          onClick={() => setPage((p) => p - 1)}
-        >
-          이전
-        </Button>
-        <span>{page + 1} 페이지</span>
-        <Button
-          variant="secondary"
-          disabled={result.loading || result.items.length < SIZE}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          다음
-        </Button>
-      </div>
+      <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} onPage={setPage}/>
     </Card>
   );
 }

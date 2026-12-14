@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useEffect, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
 import { loadAuditLogs } from "./adminQueryApi";
@@ -252,23 +253,7 @@ export default function AuditLogPage() {
             </table>
           </div>
         )}
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="secondary"
-            disabled={result.loading || query.page === 0}
-            onClick={() => setQuery((q) => ({ ...q, page: q.page - 1 }))}
-          >
-            이전
-          </Button>
-          <span className="text-sm">{query.page + 1} 페이지</span>
-          <Button
-            variant="secondary"
-            disabled={result.loading || !result.hasNext}
-            onClick={() => setQuery((q) => ({ ...q, page: q.page + 1 }))}
-          >
-            다음
-          </Button>
-        </div>
+        <ListPager mode="array" page={query.page} size={query.size} count={result.items.length} hasNext={result.hasNext} loading={result.loading} error={result.error} onPage={page=>setQuery(q=>({...q,page}))}/>
       </Card>
     </>
   );

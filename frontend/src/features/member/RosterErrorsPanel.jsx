@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useEffect, useRef, useState } from "react";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
@@ -174,30 +175,7 @@ export default function RosterErrorsPanel({ complexId, jobId }) {
           </table>
         </div>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          variant="secondary"
-          disabled={result.loading || exporting || page === 0}
-          onClick={() => setPage((p) => p - 1)}
-        >
-          이전
-        </Button>
-        <span className="text-sm">
-          {page + 1} / {Math.max(1, Math.ceil(result.total / SIZE))} 페이지
-        </span>
-        <Button
-          variant="secondary"
-          disabled={
-            result.loading ||
-            exporting ||
-            !!result.error ||
-            (page + 1) * SIZE >= result.total
-          }
-          onClick={() => setPage((p) => p + 1)}
-        >
-          다음
-        </Button>
-      </div>
+      <ListPager mode="offset" page={page} size={SIZE} count={result.rows.length} total={result.total} loading={result.loading} error={result.error} busy={exporting} onPage={setPage}/>
     </section>
   );
 }

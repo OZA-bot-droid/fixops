@@ -17,3 +17,12 @@ test('empty later page recovery',()=>assert.equal(recoverEmptyPage(3,[]),2));
 test('no recovery on first',()=>assert.equal(recoverEmptyPage(0,[]),null));
 test('no recovery for nonempty',()=>assert.equal(recoverEmptyPage(3,[1]),null));
 test('recovery budget',()=>assert.equal(recoverEmptyPage(3,[],0),null));
+
+import {pagerState,pageNumbers} from './pagination.mjs';
+test('offset partial last page',()=>{const s=pagerState({mode:'offset',page:5,size:20,total:115});assert.equal(s.pages,6);assert.equal(s.canNext,false);assert.equal(s.canPrev,true);});
+test('offset known total supports last',()=>assert.equal(pagerState({mode:'offset',page:0,size:20,total:115}).canLast,true));
+test('cursor uses next token not count',()=>{const s=pagerState({mode:'cursor',page:1,count:2,hasNext:true});assert.equal(s.canNext,true);assert.equal(s.last,null);});
+test('explicit false overrides full array',()=>assert.equal(pagerState({page:0,size:20,count:20,hasNext:false}).canNext,false));
+test('array cap preserved',()=>assert.equal(pagerState({page:3,size:20,count:20,maxPage:3}).canNext,false));
+test('blocked on busy',()=>assert.equal(pagerState({mode:'offset',page:2,totalPages:8,busy:true}).canFirst,false));
+test('page window at edges',()=>{assert.deepEqual(pageNumbers(0,12),[0,1,2,3,4]);assert.deepEqual(pageNumbers(11,12),[7,8,9,10,11]);});

@@ -1,9 +1,9 @@
+import useModalPresence from "../../../components/ui/useModalPresence.js";
 import { useId } from "react";
 import { createPortal } from "react-dom";
 import useDialogLifecycle from "../../../components/ui/useDialogLifecycle.js";
 import RagDocumentPanel from "./RagDocumentPanel.jsx";
-import { Button } from "../../../components/ui/index.jsx";
-import Icon from "../../../components/ui/Icon.jsx";
+import { Button, ModalCloseButton } from "../../../components/ui/index.jsx";
 
 export default function DocumentManagementModal({
   open,
@@ -16,30 +16,34 @@ export default function DocumentManagementModal({
   canWrite = false,
 }) {
   const titleId = useId();
+  const {present,state,finish}=useModalPresence(open && canRead);
   const dialogRef = useDialogLifecycle(open && canRead, onClose);
 
-  if (!open || !canRead) return null;
+  if (!present || !canRead) return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-2 sm:p-4"
+      data-modal-motion={state}
+      onAnimationEnd={finish}
+      className="fixops-motion-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-2 sm:p-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
+        if (open && event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
       <section
         ref={dialogRef}
+        inert={!open}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="flex h-[calc(100dvh-16px)] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:h-[85dvh] sm:max-h-[800px]"
+        className="fixops-motion-dialog flex h-[calc(100dvh-16px)] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:h-[85dvh] sm:max-h-[800px]"
       >
         {/* Header */}
-        <header className="flex shrink-0 items-start justify-between gap-2 px-4 pb-3 pt-4 sm:gap-4 sm:px-7 sm:pb-5 sm:pt-7">
-          <div>
+        <header className="fixops-modal-header shrink-0 px-4 pb-3 pt-4 sm:px-7 sm:pb-5 sm:pt-7">
+          <div className="fixops-modal-heading">
             <h2
               id={titleId}
               className="text-xl font-bold text-fixops-text"
@@ -52,13 +56,7 @@ export default function DocumentManagementModal({
             </p>
           </div>
 
-          <Button variant="icon" size="icon"
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-          >
-            <Icon name="close" size={20} />
-          </Button>
+          <ModalCloseButton onClose={onClose} disabled={!open} />
         </header>
 
         {/* Content */}

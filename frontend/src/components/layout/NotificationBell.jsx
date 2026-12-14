@@ -1,3 +1,4 @@
+import ListPager from "../ui/ListPager";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -67,7 +68,7 @@ function UnifiedBell({user, organizationId, complexId, role, workAllowed,
       {count>0&&<span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-fixops-danger px-1 py-0.5 text-center text-[10px] font-bold leading-4 text-white">{countText}</span>}
       {connectionError&&<span aria-hidden="true" className="absolute -left-1 -top-1 rounded-full bg-amber-600 px-1.5 text-xs text-white">!</span>}
     </button>
-    {open&&createPortal(<Modal open onClose={close} title={label}
+    {createPortal(<Modal open={open} onClose={close} title={label}
       description={selected === "work" ? "현재 선택한 조직·단지의 알림 이력입니다." : "현재 개인 계정의 조직 개설 관련 알림 이력입니다."}>
       {workAllowed&&organizationAllowed&&<div role="group" aria-label="알림 유형" className="mb-4 grid grid-cols-2 gap-2">
         <Button type="button" variant={selected==="work"?"primary":"secondary"} aria-pressed={selected==="work"} disabled={busy} onClick={()=>setTab("work")}>업무 알림 ({work.count??"—"})</Button>
@@ -169,7 +170,7 @@ function useScopedNotifications({enabled,organizationId,complexId,role,toastScop
         {mutationError&&<><Alert tone="error">{mutationError}</Alert><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||count==null} onClick={()=>setMutationError("")}>결과 확인 완료</Button></>}{notice&&<Alert tone="success">{notice}</Alert>}
         {list.loading&&<p role="status" className="text-sm text-fixops-muted">알림 조회 중…</p>}
         {list.error?<Alert tone="error">{list.error}</Alert>:!list.items.length&&!list.loading?<EmptyState title={unreadOnly?"미읽음 알림이 없습니다.":"알림이 없습니다."}/>:<ul className="grid gap-2" aria-label="알림 이력">{list.items.map(row=><li key={row.id} className={`grid gap-2 rounded-xl border border-fixops-border p-3 ${row.read_at==null?"bg-blue-50":"bg-white"}`}><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{eventTitle(row.event_type)}{row.event_type==="MEMBER_JOIN_DECIDED"?(row.decision==="APPROVED"?" (승인)":row.decision==="REJECTED"?" (반려)":""):""}</p><p className="mt-1 text-xs text-fixops-muted">{notificationResourceLabel(row.event_type,row.resource_id)} · {displayDate(row.created_at)}</p></div><span className="shrink-0 text-xs text-fixops-muted">{row.read_at==null?"미읽음":"읽음"}</span></div><div className="flex flex-wrap gap-2 justify-end">{row.read_at==null&&<Button size="sm" variant="secondary" disabled={disabled} onClick={()=>mark(row.id)}>읽음 처리</Button>}{notificationLink(row.event_type,role)&&<Button size="sm" variant="ghost" disabled={busy||list.loading} onClick={()=>{close();navigate(notificationLink(row.event_type,role));}}>관련 업무 목록</Button>}</div></li>)}</ul>}
-        <nav aria-label="알림 이력 페이지" className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-fixops-muted">{cursors.length} 페이지 · 현재 {list.items.length}건</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage([null])}>처음</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||cursors.length===1} onClick={()=>changePage(cursors.slice(0,-1))}>이전</Button><Button size="sm" variant="secondary" disabled={busy||list.loading||!!list.error||!list.nextCursor} onClick={()=>changePage([...cursors,list.nextCursor])}>다음</Button></div></nav>
+        <ListPager mode="cursor" label="알림 이력 페이지" page={cursors.length-1} count={list.items.length} loading={list.loading} error={list.error} busy={busy} hasNext={!!list.nextCursor} onFirst={()=>changePage([null])} onPrev={()=>changePage(cursors.slice(0,-1))} onNext={()=>changePage([...cursors,list.nextCursor])}/>
       </div>
     );
   return {count,connectionError,busy,panel,resetForOpen};

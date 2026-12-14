@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { memberCapabilities, canEditStaff } from "./memberManagementPolicy.mjs";
 
@@ -44,26 +45,8 @@ function usePage(load, orgId, revision, enabled = true) {
   }, [load, orgId, page, revision, enabled]);
   return { ...(enabled?result:{items:[],loading:false,error:""}), page, setPage };
 }
-function Pager({ data, busy }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <Button
-        variant="secondary"
-        disabled={busy || data.loading || data.page === 0}
-        onClick={() => data.setPage((p) => p - 1)}
-      >
-        이전
-      </Button>
-      <span className="text-sm">{data.page + 1} 페이지</span>
-      <Button
-        variant="secondary"
-        disabled={busy || data.loading || data.items.length < SIZE}
-        onClick={() => data.setPage((p) => p + 1)}
-      >
-        다음
-      </Button>
-    </div>
-  );
+function Pager({data,busy}) {
+  return <ListPager mode="array" page={data.page} size={SIZE} count={data.items.length} loading={data.loading} error={data.error} busy={busy} onPage={data.setPage}/>;
 }
 export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();

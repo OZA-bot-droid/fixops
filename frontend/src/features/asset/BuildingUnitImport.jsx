@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
@@ -209,7 +210,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
             </div>
           </div>)}
         </div>
-        <div className="flex items-center gap-3"><Button type="button" variant="secondary" disabled={busy||excludedPage===0} onClick={()=>setExcludedPage(v=>v-1)}>이전</Button><span>{excludedPage+1} 페이지</span><Button type="button" variant="secondary" disabled={busy||(excludedPage+1)*50>=(preview.excludedUnits?.length??0)} onClick={()=>setExcludedPage(v=>v+1)}>다음</Button></div>
+        <ListPager mode="offset" page={excludedPage} size={50} total={preview.excludedUnits?.length??0} busy={busy} onPage={setExcludedPage}/>
       </div>}
       {tab==="summary"&&<section className="grid gap-3 rounded-xl border border-fixops-border p-4 text-sm" aria-label="반영 예정 요약">
         <div>
@@ -265,7 +266,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
           </div>)}
           {!visibleUnits.length&&<p className="p-4 text-sm text-fixops-muted">{visibleGroups.length?emptyCandidateMessage:"검색 조건에 맞는 위치가 없습니다."}</p>}
         </div>
-        <div className="flex items-center gap-3"><Button variant="secondary" disabled={busy||page===0} onClick={()=>setPage(v=>v-1)}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(visibleUnits.length/50))} 페이지</span><Button variant="secondary" disabled={busy||(page+1)*50>=visibleUnits.length} onClick={()=>setPage(v=>v+1)}>다음</Button></div>
+        <ListPager mode="offset" page={page} size={50} total={visibleUnits.length} busy={busy} onPage={setPage}/>
       </div>
       </>}
       {/* 반영 확인 영역은 화면을 따라다니지 않고 가져오기 카드 안의 문서 흐름에 둔다. */}

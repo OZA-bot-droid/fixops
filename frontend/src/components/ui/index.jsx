@@ -1,6 +1,8 @@
 import { useId } from "react";
+import useModalPresence from "./useModalPresence";
 import useDialogLifecycle from "./useDialogLifecycle";
 import SelectField from "./SelectField";
+import Icon from "./Icon";
 export { default as CustomSelect } from "./CustomSelect";
 import { buttonBase, buttonVariants, buttonSizes } from "./buttonStyles";
 export { default as LinkButton } from "./LinkButton";
@@ -191,40 +193,47 @@ export function EmptyState({ title = "표시할 데이터가 없습니다.", mes
     </div>
   );
 }
+export function ModalCloseButton({ onClose, disabled = false }) {
+  return (
+    <Button variant="icon" size="icon" type="button"
+      className="fixops-modal-close" onClick={onClose}
+      disabled={disabled} aria-label="닫기">
+      <Icon name="close" size={20} />
+    </Button>
+  );
+}
 export function Modal({ open, onClose, title, description, children, footer }) {
+  const { present, state, finish } = useModalPresence(open);
   const dialogRef = useDialogLifecycle(open, onClose);
-  if (!open) return null;
+  if (!present) return null;
   return (
     <div
       role="presentation"
+      data-modal-motion={state}
+      onAnimationEnd={finish}
       className="fixops-modal-overlay fixed inset-0 z-50 grid place-items-center bg-slate-900/55 p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+        if (open && e.target === e.currentTarget) onClose?.();
       }}
     >
       <section
         ref={dialogRef}
+        inert={!open}
+        aria-hidden={!open ? true : undefined}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className="fixops-modal-dialog w-full max-w-[640px] rounded-2xl bg-white p-7 shadow-2xl"
       >
-        <header className="flex items-start justify-between gap-3">
-          <div>
+        <header className="fixops-modal-header">
+          <div className="fixops-modal-heading">
             <h2 className="text-xl font-bold">{title}</h2>
             {description && (
               <p className="mt-2 text-sm text-fixops-muted">{description}</p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="닫기"
-            className="text-2xl text-fixops-muted"
-          >
-            ×
-          </button>
+          <ModalCloseButton onClose={onClose} disabled={!open} />
         </header>
         <div className="my-5 border-t border-fixops-border" />
         {children}

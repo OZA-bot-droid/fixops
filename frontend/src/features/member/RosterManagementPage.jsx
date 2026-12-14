@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
 import ManualResidentEntry from "./ManualResidentEntry";
 import ResidentExitPanel from "./ResidentExitPanel";
@@ -292,25 +293,7 @@ function ImportJob({ complexId, initial }) {
               )}
             </div>
           )}
-          <div className="flex justify-between gap-2">
-            <Button
-              variant="secondary"
-              disabled={loading || busy || page === 0}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              이전
-            </Button>
-            <span>
-              {page + 1} / {pages} 페이지
-            </span>
-            <Button
-              variant="secondary"
-              disabled={loading || busy || page + 1 >= pages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              다음
-            </Button>
-          </div>
+          <ListPager mode="offset" page={page} totalPages={pages} loading={loading} busy={busy} onPage={setPage}/>
           {job.status === "PREVIEW" && moveOut > 0 && (
             <label className="flex items-start gap-2 text-sm">
               <input

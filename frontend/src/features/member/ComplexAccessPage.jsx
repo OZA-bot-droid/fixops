@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { memberCapabilities, canEditComplex } from "./memberManagementPolicy.mjs";
 import { useEffect, useRef, useState } from "react";
@@ -134,23 +135,7 @@ function AccessList({ orgId, complexId }) {
           </div>
         );
       })}
-      <div className="flex items-center justify-between">
-        <Button
-          variant="secondary"
-          disabled={busy || result.loading || page === 0}
-          onClick={() => setPage((p) => p - 1)}
-        >
-          이전
-        </Button>
-        <span>{page + 1} 페이지</span>
-        <Button
-          variant="secondary"
-          disabled={busy || result.loading || result.items.length < SIZE}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          다음
-        </Button>
-      </div>
+      <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} busy={busy} onPage={setPage}/>
       <Modal
         open={!!selected && canEditComplex(caps,selected.item)}
         title={selected?.grant ? "단지 권한 부여" : "단지 권한 회수"}

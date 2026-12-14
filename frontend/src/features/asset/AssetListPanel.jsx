@@ -1,3 +1,4 @@
+import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
@@ -106,7 +107,7 @@ export default function AssetListPanel({ organizationId, complexId, kind, comple
           {asset.description && <p className="line-clamp-2 text-xs text-fixops-muted">{asset.description}</p>}
           <dl className="grid grid-cols-[76px_1fr] gap-2 text-sm"><dt className="text-fixops-muted">설비코드</dt><dd className="break-all">{asset.assetCode || "—"}</dd><dt className="text-fixops-muted">카테고리</dt><dd className="break-words">{asset.categoryName || "—"}</dd><dt className="text-fixops-muted">설치 위치</dt><dd className="break-words">{locationPaths.get(String(asset.locationId)) || `위치 #${asset.locationId}`}</dd></dl>
         </button>)}</div>
-        {filteredAssets.length > pageSize && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border pt-3 text-sm"><span className="text-fixops-muted">{currentPage + 1} / {pageCount}페이지 · 총 {filteredAssets.length}개</span><div className="flex gap-2"><Button type="button" variant="secondary" className="min-h-9 px-3" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>이전</Button><Button type="button" variant="secondary" className="min-h-9 px-3" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>다음</Button></div></div>}
+        {filteredAssets.length > pageSize && <ListPager mode="offset" page={currentPage} size={pageSize} count={visibleAssets.length} total={filteredAssets.length} totalPages={pageCount} loading={loading} error={error} onPage={setPage}/> }
       </>}
     </Card>
     <AssetDetailModal open={!!selectedAsset} asset={selectedAsset} locationPath={selectedAsset ? locationPaths.get(String(selectedAsset.locationId)) : ""} organizationId={organizationId} complexId={complexId} role={role} writable={writable} onClose={() => setSelectedAsset(null)} onEdit={() => { setForm({ asset: selectedAsset }); setSelectedAsset(null); }} />
