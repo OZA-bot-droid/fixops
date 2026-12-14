@@ -11,8 +11,7 @@ import {
   OnboardingAccessProvider,
   useOnboardingAccess,
 } from "../../features/member/OnboardingAccessProvider";
-import { useEffect, useState } from "react";
-import { joinNotificationCount } from "../../api/notificationApi";
+import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
 import { useOrganization } from "../../features/member/OrganizationProvider";
@@ -57,14 +56,6 @@ function LayoutContent() {
   const { applications, eligible } = useOnboardingAccess();
   const { user, signOut, signingOut } = useAuth();
   const loc = useLocation();
-  const [joinReady,setJoinReady]=useState(null);
-  useEffect(()=>{
-    const c=new AbortController();setJoinReady(null);
-    if(user?.platformAdmin!==true&&user?.emailVerified===true&&(user.accountType??"PERSONAL")==="PERSONAL"){
-      joinNotificationCount(null,null,c.signal).then(()=>{if(!c.signal.aborted)setJoinReady(String(user.id));}).catch(()=>{});
-    }
-    return ()=>c.abort();
-  },[user?.id,user?.accountType,user?.emailVerified,user?.platformAdmin]);
   const [open, setOpen] = useState(false);
   const title =
     titles[loc.pathname] ||
@@ -146,7 +137,6 @@ function LayoutContent() {
               <span className="font-medium text-fixops-text">{breadcrumbOrganization}</span> <span className="mx-2">/</span> {title}
             </p>
             <NotificationBell {...notificationProps} />
-            {joinReady===String(user?.id)&&(!canShowNotifications(notificationProps)||loc.pathname==="/member/applications")&&<NotificationBell user={user} personalJoin/>}
           </div>
           <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
             {isHousehold(user) ? <div className="flex flex-wrap gap-2 text-sm" aria-label="고정 세대 소속"><span className="rounded-lg border border-fixops-border px-3 py-2">{complexes[0]?.name || "소속 단지"}</span></div> : user?.platformAdmin !== true && (

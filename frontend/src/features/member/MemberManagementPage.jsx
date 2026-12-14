@@ -74,7 +74,6 @@ export default function MemberManagementPage() {
   const inviteRoles = [...(!building&&caps.owner?["USER"]:[]), ...(caps.invite?["TECHNICIAN"]:[])];
   const personalRoles = building ? ["TECHNICIAN"] : ["TECHNICIAN", "USER"];
   const [revision, setRevision] = useState(0);
-  const [showLegacy, setShowLegacy] = useState(false);
   const [draftQuery, setDraftQuery] = useState("");
   const [filters, setFilters] = useState({ q: "", role: "", status: "ACTIVE" });
   const loadMembers = useCallback(
@@ -83,7 +82,6 @@ export default function MemberManagementPage() {
     [filters],
   );
   const members = usePage(loadMembers, orgId, revision, caps.read);
-  const requests = usePage(api.pendingJoinRequests, orgId, revision, caps.owner && showLegacy);
   const [action, setAction] = useState(null);
   const [detailMember, setDetailMember] = useState(null);
   const [role, setRole] = useState("USER");
@@ -102,7 +100,6 @@ export default function MemberManagementPage() {
   }, []);
   function allowedAction(a){
     if(a.type==="invite")return inviteRoles.length>0;
-    if(a.type==="decision")return caps.owner&&!a.approve;
     return canEditStaff(caps,a.item,a.type);
   }
   function open(next, initialRole = "USER") {
@@ -142,8 +139,6 @@ export default function MemberManagementPage() {
         if (mounted.current) setInvitation(data);
         return;
       }
-      if (current.type === "decision")
-        await api.rejectLegacyJoinRequest(orgId, current.item.id);
       if (current.type === "role")
         await api.changeMemberRole(orgId, current.item.member_id, role);
       if (current.type === "remove")
@@ -172,14 +167,7 @@ export default function MemberManagementPage() {
       if (mounted.current) setBusy(false);
     }
   }
-  const title =
-    action?.type === "invite"
-      ? "구성원 초대"
-      : action?.type === "role"
-        ? "역할 변경"
-        : action?.type === "remove"
-          ? "구성원 비활성화"
-          : "과거 가입 신청 거절";
+  const title = action?.type === "invite" ? "구성원 초대" : action?.type === "role" ? "역할 변경" : "구성원 비활성화";
   return (
     <>
       <PageHeader
@@ -195,53 +183,6 @@ export default function MemberManagementPage() {
       {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
 
-        {caps.owner && <Card className="grid gap-4 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-fixops-muted">직접 가입은 종료되었습니다. 기존 신청은 거절 처리만 가능합니다.</p><Button type="button" variant="secondary" aria-expanded={showLegacy} onClick={() => setShowLegacy(v => !v)}>{showLegacy ? "이력 접기" : "과거 신청 보기"}</Button></div>
-          {showLegacy && <>
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold">과거 가입 신청 관리</h2>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => setRevision((v) => v + 1)}
-            >
-              새로고침
-            </Button>
-          </div>
-          {requests.loading && <p role="status">조회 중…</p>}
-          {requests.error && <Alert tone="error">{requests.error}</Alert>}
-          {!requests.loading && !requests.error && !requests.items.length && (
-            <EmptyState title="정리할 과거 가입 신청이 없습니다." />
-          )}
-          {requests.items.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"
-            >
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  {item.display_name || `회원 #${item.member_id}`}
-                </p>
-                <p className="break-all text-xs text-fixops-muted">
-                  {item.email || ""} · 신청 #{item.id}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    open({ type: "decision", item, approve: false })
-                  }
-                >
-                  거절
-                </Button>
-              </div>
-            </div>
-          ))}
-          <Pager data={requests} busy={busy} />
-          </>}
-        </Card>}
         {caps.read && <Card className="grid gap-4 p-6">
           <h2 className="font-bold">구성원 조회</h2>
           <form
@@ -442,11 +383,6 @@ export default function MemberManagementPage() {
             {action.type === "remove" && (
               <Alert>
                 해당 구성원의 조직 소속 및 관련 접근 권한을 회수합니다.
-              </Alert>
-            )}
-            {action.type === "decision" && (
-              <Alert>
-                과거 가입 신청을 거절합니다. 신규 구성원은 초대 기능을 이용해 주세요.
               </Alert>
             )}
             {error && <Alert tone="error">{error}</Alert>}
