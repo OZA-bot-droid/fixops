@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from langchain.agents import create_agent
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 
-from app.agent.freshness import required_tool_groups, successful_tools
+from app.agent.freshness import build_freshness_middleware, required_tool_groups, successful_tools
 from app.agent.token_budget import build_budget_middleware
 from app.agent.privacy import ModelPrivacyMiddleware
 from app.agent.execution_limits import build_execution_middleware
@@ -303,7 +305,8 @@ async def run_agent(
             }:
                 messages[0]["content"] += (
                     " 예약 준비 요청이면 먼저 확인된 작업지시와 방문 날짜를 사용하세요. "
-                    "본인 작업지시 목록 조회 결과가 한 건이고 날짜가 확인되면 get_available_slots가 제공되는 경우 해당 ID로 조회하세요. "
+                    "본인 작업지시 목록 조회 결과가 한 건이고 날짜가 확인되면 get_available_slots가 제공되는 경우 해당 ID로 반드시 조회하세요. "
+                    "방문 가능 시간을 묻는 요청에 목록 조회만 수행한 뒤 조회하겠다고 답변하지 마세요. "
                     "여러 건이면 임의로 선택하지 말고 실제 조회된 작업지시 목록을 표시하여 선택을 요청하세요. "
                     "오전 등 희망 시간대는 KST 기준으로 실제 반환된 후보만 필터링하세요. "
                     "날짜 또는 작업지시가 불명확하면 필요한 정보만 질문하세요. "
@@ -355,7 +358,8 @@ async def run_agent(
                 messages[0]["content"] += (
                     " 지금은 업무 조회 단계입니다. 필요한 Tool 호출을 모두 마친 뒤 "
                     "사용자에게 보여줄 답변을 작성하지 말고 READY만 출력하세요. "
-                    "Tool이 필요하지 않으면 바로 READY를 출력하세요."
+                    "조회에 필요한 정보가 부족하면 임의의 인자를 만들거나 무리하게 Tool을 호출하지 마세요. "
+                    "추가 조회가 불가능하거나 필요하지 않은 경우 READY를 출력하세요."
                 )
 
             # Model 및 Tool 호출 횟수를 제한하는 Middleware 생성
@@ -364,11 +368,11 @@ async def run_agent(
                 tool_limit=getattr(settings, 'agent_tool_call_limit', 10) - int(summary_data is not None),
             )
 
-            # 개인정보 보호, Token Budget 및 실행 제한이 적용된 Agent 생성
+            # 조회 근거 Middleware를 바깥에 두어 재판단에도 개인정보 보호와 실행 제한을 적용한다.
             agent = create_agent(
                 model=model,
                 tools=agent_tools,
-                middleware=[ModelPrivacyMiddleware(), build_budget_middleware(
+                middleware=[build_freshness_middleware(required, execution), ModelPrivacyMiddleware(), build_budget_middleware(
                     model_name=settings.openai_model,
                     input_budget=input_budget,
                 ), execution],
@@ -438,6 +442,13 @@ async def run_agent(
             # 조회가 거부된 경우 성공 근거로 처리하거나 과거 데이터로 우회하지 않는다.
             # 이미 수집된 출처와 접근 의존성은 상위 서비스의 재검증을 위해 유지한다.
             except LookupUnavailable as exc:
+                # 예약 조회 거부는 기존 작업지시 조회의 성공 여부와 구분한다.
+                if exc.tool_name == "get_available_slots" and exc.status_code == 403:
+                    return (
+                        "해당 작업지시의 방문 가능 시간은 현재 계정의 예약 권한으로 확인할 수 없어요. "
+                        "작업지시의 예약 주체와 접근 권한을 업무 화면에서 확인해 주세요. "
+                        "실제 예약은 변경되지 않았습니다."
+                    )
                 # 복합 조회는 특정 업무만 실패했다고 단정하지 않는다.
                 if (
                     len(decision.required_evidence) == 1
@@ -801,6 +812,7 @@ def build_system_message(
         instructions.append("확인된 작업지시 ID의 상세 조회에는 get_work_order를 사용하세요. 목록 결과가 충분하면 상세 조회를 반복하지 마세요.")
     if "get_available_slots" in available_tool_names:
         instructions.append(
+            f"현재 한국 날짜는 {datetime.now(ZoneInfo('Asia/Seoul')).date().isoformat()}입니다. "
             "get_available_slots에는 확인된 작업지시 ID와 YYYY-MM-DD 날짜만 전달하세요. "
             "대상이나 날짜를 임의로 결정하지 말고 필요한 경우 확인을 요청하세요. "
             "반환된 slots만 방문 가능 후보로 안내하고 timeZone을 기준으로 시간대를 명시하세요. "

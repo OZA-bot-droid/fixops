@@ -1,6 +1,8 @@
 """사용자 요청이 FixOps AI의 업무 범위에 해당하는지 판별한다."""
 
 import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Literal
 from pydantic import (
     BaseModel,
@@ -247,13 +249,17 @@ SCOPE_SYSTEM_MESSAGE = (
     "대상과 날짜가 후속 대화에서 확인되면 BOOKING_AVAILABILITY 조회로 분류하세요. "
     "예약 확인 기능이 활성화된 경우 예약 생성 희망, 날짜 또는 시간 선택 요청은 실제 변경이 아닌 예약 준비 조회로 처리하세요. "
     "방문 날짜와 작업지시 ID가 확인되면 LOOKUP 및 BOOKING_AVAILABILITY로 분류하세요. "
-    "본인 작업지시 예약 요청에서 ID가 없고 get_my_work_orders가 제공되면 먼저 WORKORDER_MY_SEARCH만 요구하세요. "
-    "관리 범위 작업지시를 찾아야 하면 제공된 WORKORDER_SEARCH를 사용하세요. "
-    "대상이 여러 건이면 사용자가 선택할 수 있도록 하고, 한 건이면 해당 ID의 방문 가능 시간을 추가 조회할 수 있습니다. "
+    "예약 가능 시간 또는 예약 준비 요청에서 대상이 이전 대화로 확인되면 BOOKING_AVAILABILITY를 필수 근거로 지정하세요. "
+    "본인 작업지시를 새로 찾아야 하고 날짜도 확인되면 WORKORDER_MY_SEARCH와 BOOKING_AVAILABILITY를 함께 지정하세요. "
+    "관리 범위의 작업지시를 새로 찾아야 하면 WORKORDER_SEARCH와 BOOKING_AVAILABILITY를 함께 지정하세요. "
+    "작업지시가 여러 건이면 임의로 선택하지 말고 사용자에게 선택을 요청하세요. "
+    "날짜가 확인된 예약 가능 시간 또는 예약 준비 요청에는 목록 조회로만 대체하지 말고 BOOKING_AVAILABILITY를 지정하세요. "
+    "날짜는 today_kst를 기준으로 해석하세요. 실제 대상이 불명확하거나 여러 건이면 임의로 선택하지 마세요. "
+    "대상이 한 건으로 확인되면 실제 ID로 방문 가능 시간을 조회해야 합니다. "
     "날짜가 없으면 날짜를, 대상이 확인되지 않고 검색 Tool도 없으면 작업지시 ID를 질문하세요. "
     "오전에 가능한 날짜를 알려줘, 오전 10시로 해줘 등의 후속 질문은 직전 예약 대화의 대상과 날짜를 이어받으세요. "
     "이전 예약 날짜가 명확하면 해당 날짜의 시간 후보를 조회하고, 여러 날짜를 원하는 경우 조회할 날짜 범위를 질문하세요. "
-    "예: 내 작업지시 예약 날짜를 12월 15일 오전으로 잡고 싶어는 기술자 본인 작업지시 목록 조회부터 시작합니다. "
+    "예: 내 작업지시 예약 날짜를 12월 15일 오전으로 잡고 싶어는 기술자 본인 작업지시 검색과 예약 가능 시간 조회 요청입니다. "
     "예약 취소만 요청하면 BOOKING_CONFIRMATION으로 분류합니다. "
     "예약 변경(시간 변경), 다른 업무 데이터 변경 및 복합 변경 요청은 MUTATION_ONLY입니다. "
     "예약 확인 기능이 비활성화된 경우 단독 예약 생성 또는 취소는 기존 MUTATION_ONLY를 사용하세요. "
@@ -306,6 +312,7 @@ async def classify_request_scope(
     """사용자 질문과 대화 문맥을 기반으로 업무 범위를 판별"""
 
     context = {
+        "today_kst": datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat(),
         "history": [
             {
                 "role": turn.role,
@@ -348,6 +355,8 @@ async def classify_request_scope(
             "예: 지금은?, 해당 작업지시의 담당자는?, 담당자가 변경됐는지 확인해 줘, "
             "2026-12-15, 아까 조회한 문서를 다시 설명해 줘, 오전에 가능한 날짜를 알려줘, 오전 10시로 해줘. "
             "대상 또는 날짜가 이전 예약 대화에 의존하는 질문은 반드시 UNCLEAR로 분류하세요. "
+            "예: 12월 15일 예약 가능 시간이 뭐가 남았어?는 작업지시가 명시되지 않았으므로 이전 대화가 필요합니다. "
+            "이 경우 본인 작업지시 목록 조회로 대체하여 독립 요청으로 분류하지 마세요. "
             "독립적인 요청에는 기존 분류 규칙을 그대로 적용하세요. "
         )
 

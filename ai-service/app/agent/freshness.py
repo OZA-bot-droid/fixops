@@ -1,11 +1,15 @@
 """최신 업무 데이터 조회가 필요한 질문을 판별하고 필수 Tool의 실행 여부를 검증"""
 import json
+import logging
+
+from langchain.agents.middleware import AgentMiddleware, ModelResponse
+from langchain_core.messages import SystemMessage
 
 from app.agent.request_scope import RequestDecision
-from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
-from app.integrations.booking_response import ALLOWED_BOOKING_TOOLS
 from app.integrations.inventory_response import ALLOWED_INVENTORY_TOOLS
+from app.integrations.asset_response import ALLOWED_ASSET_TOOLS
 from app.integrations.workorder_response import ALLOWED_WORKORDER_TOOLS
+from app.integrations.booking_response import ALLOWED_BOOKING_TOOLS
 
 # | : 두 집합의 합집합을 만드는 연산자
 MCP_TOOLS = (
@@ -107,3 +111,92 @@ def successful_tools(messages) -> set[str]:
                     names.add(name)
 
     return names
+
+
+logger = logging.getLogger(__name__)
+
+
+def missing_tool_groups(required, messages):
+    """현재 요청에서 성공한 근거만 필수 그룹 충족으로 인정한다."""
+    completed = successful_tools(messages)
+    return [group for group in required if not group & completed]
+
+
+def _with_evidence_instruction(request, missing, *, retry=False):
+    """현재 모델 호출에만 누락된 근거를 전달한다."""
+    groups = "; ".join(", ".join(sorted(group)) for group in missing)
+    instruction = (
+        "\n[서버 조회 근거 검증] 아직 성공하지 않은 필수 조회 그룹: " + groups + ". "
+        "현재 요청과 이번 Tool 결과를 검토하여 필요한 조회를 계속하세요. "
+        "이미 성공한 조회를 불필요하게 반복하지 마세요. "
+        "필수 인자나 대상이 불명확하거나 조회 권한이 없으면 추측하거나 우회하지 마세요."
+    )
+    if retry:
+        instruction += " 이전 모델 응답이 필수 조회를 완료하기 전에 종료되었습니다. 필요한 다음 행동을 다시 판단하세요."
+    original = request.system_message
+    content = original.content if original is not None else ""
+    if isinstance(content, str):
+        content += instruction
+    else:
+        content = [*content, {"type": "text", "text": instruction}]
+    system = (
+        original.model_copy(update={"content": content})
+        if original is not None else SystemMessage(content=content)
+    )
+    return request.override(system_message=system)
+
+
+def build_freshness_middleware(required, execution):
+    """기존 Agent 루프에서 누락된 조회 근거를 알려주고 최대 한 번 재판단한다."""
+    required = tuple(required)
+
+    class FreshnessMiddleware(AgentMiddleware):
+        def __init__(self):
+            super().__init__()
+            self.retried = False
+
+        async def awrap_model_call(self, request, handler):
+            missing = missing_tool_groups(required, request.messages)
+            if not missing or not request.tools:
+                return await handler(request)
+
+            # 오류를 받은 Tool을 재시도하거나 다른 경로로 우회하지 않는다.
+            if any(
+                getattr(item, "type", None) == "tool"
+                and getattr(item, "status", None) == "error"
+                for item in request.messages
+            ):
+                return await handler(request)
+
+            response = await handler(_with_evidence_instruction(request, missing))
+            if (
+                self.retried
+                or not isinstance(response, ModelResponse)
+                or not response.result
+                or any(
+                    getattr(item, "tool_calls", None)
+                    or getattr(item, "invalid_tool_calls", None)
+                    for item in response.result
+                )
+                or not execution.can_retry_with_tool()
+            ):
+                return response
+
+            # 조회가 시작된 복합 요청은 필요한 근거 그룹의 Tool만 재판단 후보로 제공한다.
+            # 단일 그룹 또는 첫 조회에서는 선행 검색이 필요할 수 있으므로 기존 목록을 유지한다.
+            candidates = request.tools
+            if 0 < len(missing) < len(required):
+                names = set().union(*required)
+                shortlist = [tool for tool in candidates if getattr(tool, "name", None) in names]
+                if shortlist and all(
+                    group & {tool.name for tool in shortlist} for group in missing
+                ):
+                    candidates = shortlist
+
+            self.retried = True
+            logger.info("[AI AGENT] Reconsider incomplete evidence: %s", [sorted(group) for group in missing])
+            retry_request = _with_evidence_instruction(request, missing, retry=True)
+            # auto를 유지하여 추가 질문이 필요한 상황에서 잘못된 Tool 인자를 강제하지 않는다.
+            return await handler(retry_request.override(tools=candidates, tool_choice="auto"))
+
+    return FreshnessMiddleware()
