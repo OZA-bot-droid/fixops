@@ -769,6 +769,7 @@ def test_asset_prompt_prefers_visible_identifiers():
         user=make_user(),
         available_tool_names={"search_assets", "get_asset_info"},
     )["content"]
+
     assert "화면에서 확인 가능한 설비명이나 설비 코드를 우선 질문" in content
     assert "숫자로만 구성되어 있어도 내부 ID로 추정하지 마세요" in content
     assert "답변 저장 시각을 조회 시각으로 대체하지 마세요" in content
