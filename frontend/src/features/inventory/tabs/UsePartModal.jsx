@@ -1,6 +1,8 @@
 import { usageCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
-import { Alert, Button, Field } from "../../../components/ui";
+import { Alert, Button, Field, ModalCloseButton } from "../../../components/ui";
+import useModalPresence from "../../../components/ui/useModalPresence";
+import useDialogLifecycle from "../../../components/ui/useDialogLifecycle";
 import { useOrganization } from "../../member/OrganizationProvider";
 import { inventoryErrorMessage, listUsableWorkOrders, newOperationKey, recordUsageBatch } from "../inventoryApi";
 import { PartImage } from "../inventoryImages";
@@ -32,6 +34,8 @@ import { labels as WORK_ORDER_STATUS } from "../../workorder/utils/constants";  
  *                   [취소]·[사용 등록] 은 맨 아래에 고정하고 반반 크게 (엄지로 누르기 쉽게)
  *   PC·태블릿     : 가운데 창
  *   공용 Modal(components/ui)은 다른 화면도 쓰므로 바꾸지 않고, 이 창만 따로 그린다.
+ *   열기·닫기 동작과 닫기 버튼은 공용 Modal 과 같은 것을 쓴다 (2026-12-14, 팀 공용 modal UI 반영):
+ *     useModalPresence(열고 닫힐 때 애니메이션) · useDialogLifecycle(Esc·포커스·뒤 화면 스크롤 막기) · ModalCloseButton
  *
  * 장바구니와 함께 쓰기 (2026-12-07, C안 + 창 안 줄 추가)
  *   items        : 처음 줄들 [{ partId, quantity }]. 부품 사용 화면의 장바구니(카드 [담기])에서 넘어온다.
@@ -87,15 +91,13 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     updateRow(row.rowId, { quantity: Math.min(Math.max(1, (Number(row.quantity) || 0) + d), Math.max(1, max)) });
   };
 
-  // 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게 막고, Esc 로 닫는다
-  useEffect(() => {
-    if (!open) return;
-    const before = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
-    window.addEventListener("keydown", onKey);
-    return () => { document.body.style.overflow = before; window.removeEventListener("keydown", onKey); };
-  }, [open, onClose]);
+  // 공용 Modal 과 같은 열기·닫기 동작 (2026-12-14)
+  //   useModalPresence  : 닫을 때 사라지는 애니메이션이 끝날 때까지 창을 잠깐 남겨 둔다
+  //   useDialogLifecycle: 뒤 화면 스크롤 막기, Esc 로 닫기(펼친 선택칸이 있으면 그것부터 닫힘),
+  //                       Tab 이 창 밖으로 나가지 않게, 닫으면 창을 연 버튼으로 포커스를 돌려줌
+  const shown = open && caps.write;
+  const { present, state, finish } = useModalPresence(shown);
+  const dialogRef = useDialogLifecycle(shown, onClose);
 
   // form 의 noValidate: 브라우저 기본 검사(영어 말풍선) 대신 아래에서 한국어로 알려 준다
   async function submit(e) {
@@ -130,21 +132,23 @@ export default function UsePartModal({ open, onClose, parts, onDone, defaultPart
     }
   }
 
-  if (!open || !caps.write) return null;
+  if (!present || !caps.write) return null;
   return (
-    <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 sm:items-center sm:p-4">
-      <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="부품 사용 등록"
-        className="flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-w-[560px] sm:rounded-2xl">
+    <div role="presentation" data-modal-motion={state} onAnimationEnd={finish}
+      onMouseDown={(e) => { if (open && e.target === e.currentTarget) onClose?.(); }}
+      className="fixops-motion-overlay fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 sm:items-center sm:p-4">
+      <form ref={dialogRef} tabIndex={-1} inert={!open} aria-hidden={!open ? true : undefined}
+        onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="부품 사용 등록"
+        className="fixops-motion-dialog flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-w-[560px] sm:rounded-2xl">
         {/* 머리: 휴대폰에서는 위쪽 손잡이 모양 */}
         <header className="shrink-0 px-5 pt-3 sm:px-7 sm:pt-7">
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" aria-hidden="true" />
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="fixops-modal-header">
+            <div className="fixops-modal-heading">
               <h2 className="text-lg font-bold sm:text-xl">부품 사용 등록</h2>
               <p className="mt-1 text-[12px] text-fixops-muted sm:text-sm">배정되었거나 진행 중인 작업에만 사용할 수 있습니다. 여러 부품은 전부 함께 차감되며, 하나라도 안 되면 아무것도 차감되지 않습니다.</p>
             </div>
-            <button type="button" onClick={onClose} aria-label="닫기" className="-mr-1 grid h-9 w-9 shrink-0 place-items-center text-2xl text-fixops-muted">×</button>
+            <ModalCloseButton onClose={onClose} disabled={!open} />
           </div>
         </header>
 

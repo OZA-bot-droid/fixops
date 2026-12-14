@@ -21,15 +21,18 @@ import useLoad from "./useLoad";
 export default function UsageByWorkOrderTab() {
   const caps=usageCapabilities(useOrganization());
   const [open, setOpen] = useState(false);
+  // 창을 열 때마다 새로 만든다(key). 닫힘 애니메이션 동안 부품 목록이 비지 않게, 목록은 연 횟수(seq) 기준으로 불러 둔다 (2026-12-14)
+  const [seq, setSeq] = useState(0);
+  const openUse = () => { setSeq((n) => n + 1); setOpen(true); };
   const [notice, setNotice] = useState("");
-  const parts = useLoad((signal) => open && caps.write ? listParts({ status: "ACTIVE", size: 100 }, signal) : Promise.resolve(null), [open,caps.write]);
+  const parts = useLoad((signal) => seq > 0 && caps.write ? listParts({ status: "ACTIVE", size: 100 }, signal) : Promise.resolve(null), [seq,caps.write]);
 
   return (
     <>
       {notice && <p className="mb-3 text-[13px] text-emerald-700">{notice}</p>}
-      {caps.read ? <WorkOrderUsageBoard admin reloadKey={notice} actions={caps.write && <Button onClick={() => setOpen(true)}>+ 부품 사용 등록</Button>} /> : caps.write && <Button onClick={() => setOpen(true)}>+ 부품 사용 등록</Button>}
-      {open && caps.write && (
-        <UsePartModal open onClose={() => setOpen(false)} parts={parts.data?.content || []}
+      {caps.read ? <WorkOrderUsageBoard admin reloadKey={notice} actions={caps.write && <Button onClick={openUse}>+ 부품 사용 등록</Button>} /> : caps.write && <Button onClick={openUse}>+ 부품 사용 등록</Button>}
+      {seq > 0 && caps.write && (
+        <UsePartModal key={seq} open={open} onClose={() => setOpen(false)} parts={parts.data?.content || []}
           onDone={(r) => setNotice(`부품 ${r.usages?.length ?? 0}종 사용을 등록했습니다 (WO-${r.workOrderId}, ${new Date().toLocaleTimeString("ko-KR")}).`)} />
       )}
     </>
