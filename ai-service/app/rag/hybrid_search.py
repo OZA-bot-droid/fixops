@@ -59,7 +59,7 @@ def reciprocal_rank_fusion(
     # 점수가 동일하면 Chunk 식별자를 기준으로 정렬
     ranked_keys = sorted(
         scores,
-        key=lambda key: (-scores[key], key),
+        key=lambda keys: (-scores[key], key),
     )
 
     # 최종 상위 top_k개의 검색 결과 반환
