@@ -49,7 +49,7 @@ def db_connection(embedding_model):
 
 def test_real_openai_embedding(embedding_model):
     vector = embedding_model.embed_query(
-        "급수 펌프의 압력 저하 원인은 무엇인가요?"
+        "급수펌프의 압력 저하 원인은 무엇인가요?"
     )
 
     assert len(vector) == 1536

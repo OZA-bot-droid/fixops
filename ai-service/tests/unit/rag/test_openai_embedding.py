@@ -37,7 +37,7 @@ def make_model(dimensions=1536):
 def test_embed_query_returns_1536_dimensions():
     model = make_model()
 
-    result = model.embed_query("급수 펌프 점검")
+    result = model.embed_query("급수펌프 점검")
 
     assert len(result) == 1536
     assert result[0] == 1.0
@@ -48,7 +48,7 @@ def test_embed_documents_returns_correct_count():
 
     results = model.embed_documents(
         [
-            "급수 펌프 매뉴얼",
+            "급수펌프 매뉴얼",
             "모터 점검 절차",
         ]
     )
