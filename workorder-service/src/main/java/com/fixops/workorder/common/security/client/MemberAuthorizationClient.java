@@ -41,7 +41,9 @@ public class MemberAuthorizationClient {
         // 예약 상세
         BOOKING,
 
-        WORKORDER
+        WORKORDER,
+        STATISTICS,
+        STATISTICS_AUDIT
     }
 
     // 회원 이름 조회 요청

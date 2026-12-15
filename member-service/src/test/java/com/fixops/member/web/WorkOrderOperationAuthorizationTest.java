@@ -125,6 +125,26 @@ class WorkOrderOperationAuthorizationTest {
         assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("ai",key,scope("STATISTICS_AUDIT_READ"),actor));
         verify(db,times(3)).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
     }
+    @Test void nameContextsAreServiceSpecific(){
+        var isolated=new InternalAuthorizationController(db,"a".repeat(48),key,"i".repeat(48),"z".repeat(48));
+        for(String context:List.of("STATISTICS","STATISTICS_AUDIT","WORKORDER","BOOKING","REPORT_OWNER","REPORT_STAFF")){
+            var names=new InternalAuthorizationController.MemberNamesScope(20L,30L,null,context,List.of(5L));
+            assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.getMemberNames("inventory","i".repeat(48),names,actor)).getStatusCode().value());
+        }
+        var inventory=new InternalAuthorizationController.MemberNamesScope(20L,30L,null,"INVENTORY",List.of(5L));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.getMemberNames("workorder",key,inventory,actor)).getStatusCode().value());
+        var invalidLocation=new InternalAuthorizationController.MemberNamesScope(20L,30L,40L,"STATISTICS",List.of(5L));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.getMemberNames("workorder",key,invalidLocation,actor)).getStatusCode().value());
+        verifyNoInteractions(db);
+    }
+    @Test void statisticsNamesCannotBypassOwnerGate(){
+        when(db.queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",false)));
+        var names=new InternalAuthorizationController.MemberNamesScope(20L,30L,null,"STATISTICS_AUDIT",List.of(5L));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->controller.getMemberNames("workorder",key,names,actor)).getStatusCode().value());
+        verify(db).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
+        verifyNoMoreInteractions(db);
+    }
     @Test void auditServiceCredentialsFailClosedBeforeDatabase(){
         String asset="a".repeat(48),inventory="i".repeat(48),ai="z".repeat(48);
         var isolated=new InternalAuthorizationController(db,asset,key,inventory,ai);

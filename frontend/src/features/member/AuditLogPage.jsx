@@ -237,13 +237,13 @@ export default function AuditLogPage() {
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      {row.actor_name || `회원 #${row.actor_id}`}
+                      {row.actor_name || "이름 확인 불가"}
                     </td>
                     <td className="px-4 py-3">
                       {row.operation === "HOUSEHOLD_GENERATE"
                         ? "단지"
                         : types[row.target_type] || row.target_type}{" "}
-                      #{row.target_id}
+                      {typeof row.target_name === "string" && row.target_name.trim() ? row.target_name : "대상 확인 불가"}
                     </td>
                     <td className="px-4 py-3">{state(row.before_state)}</td>
                     <td className="px-4 py-3">{state(row.after_state)}</td>

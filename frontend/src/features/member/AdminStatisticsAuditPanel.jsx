@@ -23,8 +23,8 @@ export default function AdminStatisticsAuditPanel({organizationId,complexId}){
   <p className="text-sm text-fixops-muted">현재 조직과 선택 단지의 통계 조회 성공·실패 기록입니다. 미확인 요청자의 ID는 표시하지 않습니다.</p>
   {open&&<><div className="flex flex-wrap gap-2"><Button onClick={()=>move(null)}>최신 기록</Button><Button onClick={()=>move(cursor)}>새로고침</Button><Button disabled={!result?.nextBeforeId} onClick={()=>move(result.nextBeforeId)}>다음 페이지</Button></div>
    {error?<Alert tone="error">{error}</Alert>:!result?<p role="status">감사 기록 조회 중…</p>:<>
-   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["시각","요청자 ID","소속 ID","조회 기간","결과","실패 유형"].map(v=><th key={v} className="p-2">{v}</th>)}</tr></thead>
-   <tbody>{result.items.map(x=><tr key={x.id} className="border-t"><td className="p-2 whitespace-nowrap">{new Date(x.occurredAt).toLocaleString("ko-KR")}</td><td>{x.actorId??"미확인"}</td><td>{x.membershipId??"미확인"}</td><td>{x.requestedDays}일</td><td>{x.outcome==="SUCCESS"?"성공":"실패"}</td><td>{x.failureType??"—"}</td></tr>)}</tbody></table></div>
+   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["시각","요청자 이름","소속 ID","조회 기간","결과","실패 유형"].map(v=><th key={v} className="p-2">{v}</th>)}</tr></thead>
+   <tbody>{result.items.map(x=><tr key={x.id} className="border-t"><td className="p-2 whitespace-nowrap">{new Date(x.occurredAt).toLocaleString("ko-KR")}</td><td>{x.actorId==null?"미확인":typeof x.actorName==="string"&&x.actorName.trim()?x.actorName:"이름 확인 불가"}</td><td>{x.membershipId??"미확인"}</td><td>{x.requestedDays}일</td><td>{x.outcome==="SUCCESS"?"성공":"실패"}</td><td>{x.failureType??"—"}</td></tr>)}</tbody></table></div>
    {!result.items.length&&<p>감사 기록이 없습니다.</p>}</>}
   </>}
  </Card>;
