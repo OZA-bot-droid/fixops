@@ -217,6 +217,23 @@ export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
                 <WorkCompletionReport
                   report={w.completionReport}
                   status={w.status}
+                  workOrderId={w.id}
+                  scope={{
+                    organizationId: w.organizationId,
+                    complexId: w.complexId ?? null,
+                  }}
+                  actor={ctx.actor}
+                  revision={w.updatedAt}
+                  canReadParts={
+                    inventoryCaps.read === true &&
+                    ["ADMIN", "TECHNICIAN"].includes(ctx.role) &&
+                    inventoryScope.activeRole === ctx.role &&
+                    sameId(w.organizationId, inventoryScope.activeOrganizationId) &&
+                    (inventoryScope.activeOrganizationKind === "FACTORY"
+                      ? w.complexId == null
+                      : inventoryScope.activeComplexId != null &&
+                        sameId(w.complexId, inventoryScope.activeComplexId))
+                  }
                 />
               ) : (
                 <OrderHistory

@@ -55,6 +55,62 @@ export function RequestForm({ ctx, target, onOpen }) {
     setSelected(null);
     q.reload();
   }
+
+  function buildDisplaySlots(data) {
+    const { date, durationMinutes, slotIntervalMinutes, slots = [] } = data;
+
+    // 업무 시작 및 종료 시각
+    const businessStart = Date.parse(`${date}T09:00:00+09:00`);
+
+    const businessEnd = Date.parse(`${date}T18:00:00+09:00`);
+
+    const durationMs = durationMinutes * 60000;
+    const intervalMs = slotIntervalMinutes * 60000;
+
+    if (
+      !Number.isFinite(businessStart) ||
+      !Number.isFinite(businessEnd) ||
+      !Number.isFinite(durationMs) ||
+      !Number.isFinite(intervalMs) ||
+      durationMs <= 0 ||
+      intervalMs <= 0
+    ) {
+      return [];
+    }
+
+    // 서버가 반환한 실제 예약 가능 시간
+    const availableSlots = new Map(
+      slots.map((slot) => [
+        `${Date.parse(slot.startAt)}:${Date.parse(slot.endAt)}`,
+        slot,
+      ]),
+    );
+
+    const result = [];
+
+    // 전체 업무 시간 후보 생성
+    for (
+      let start = businessStart;
+      start + durationMs <= businessEnd;
+      start += intervalMs
+    ) {
+      const end = start + durationMs;
+
+      const key = `${start}:${end}`;
+      const availableSlot = availableSlots.get(key);
+
+      result.push({
+        key,
+        slotId: availableSlot?.slotId ?? null,
+        startAt: new Date(start).toISOString(),
+        endAt: new Date(end).toISOString(),
+        available: Boolean(availableSlot),
+      });
+    }
+
+    return result;
+  }
+
   return (
     <Card className="grid gap-5 p-6">
       <div>
@@ -117,32 +173,46 @@ export function RequestForm({ ctx, target, onOpen }) {
         </Button>
       </div>
       <QueryState query={q}>
-        {(data) => (
-          <>
-            {data.slots.length ? (
+        {(data) => {
+          const displaySlots = buildDisplaySlots(data);
+
+          return (
+            <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {data.slots.map((slot) => (
-                  <Button
-                    key={slot.slotId}
-                    variant={selected === slot.slotId ? "primary" : "secondary"}
-                    aria-pressed={selected === slot.slotId}
-                    onClick={() => setSelected(slot.slotId)}
-                  >
-                    {formatTime(slot.startAt)} ~ {formatTime(slot.endAt)}
-                  </Button>
-                ))}
+                {displaySlots.map((slot) => {
+                  const isSelected = slot.available && selected === slot.slotId;
+
+                  return (
+                    <Button
+                      key={slot.key}
+                      variant={isSelected ? "primary" : "secondary"}
+                      disabled={!slot.available}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelected(slot.slotId)}
+                    >
+                      {formatTime(slot.startAt)}
+                      {" ~ "}
+                      {formatTime(slot.endAt)}
+                    </Button>
+                  );
+                })}
               </div>
-            ) : (
-              <EmptyState
-                title={data.unavailableReason || "예약 가능한 시간이 없습니다."}
-              />
-            )}
-            <p className="text-xs text-fixops-muted">
-              {data.slots.length}개 후보 · 조회 시각{" "}
-              {formatDate(data.checkedAt)}
-            </p>
-          </>
-        )}
+
+              {data.slots.length === 0 && (
+                <EmptyState
+                  title={
+                    data.unavailableReason || "예약 가능한 시간이 없습니다."
+                  }
+                />
+              )}
+
+              <p className="text-xs text-fixops-muted">
+                {data.slots.length}개 후보 · 조회 시각{" "}
+                {formatDate(data.checkedAt)}
+              </p>
+            </>
+          );
+        }}
       </QueryState>
       <Field
         label="요청 사항 (선택)"
