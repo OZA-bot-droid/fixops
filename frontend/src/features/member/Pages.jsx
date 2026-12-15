@@ -1193,6 +1193,7 @@ export function PlatformOrganizations() {
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState("");
   const requestVersion = useRef(0);
+  const [decisionOpen, setDecisionOpen] = useState(false);
   const reload = async () => {
     const version = ++requestVersion.current;
     setLoading(true);
@@ -1223,12 +1224,15 @@ export function PlatformOrganizations() {
   const decisionLock = useRef(false);
   function closeDecision() {
     if (decisionLock.current || busy) return;
+    setDecisionOpen(false);
+  }
+  function clearDecision() {
     setSelected(null);
     setError("");
     setReason("");
   }
   async function confirm() {
-    if (!selected || decisionLock.current || busy) return;
+    if (!decisionOpen || !selected || decisionLock.current || busy) return;
     if (!selected.approve && !reason.trim()) {
       setError("반려 사유를 입력해 주세요.");
       return;
@@ -1238,8 +1242,7 @@ export function PlatformOrganizations() {
     setError("");
     try {
       await api.decideOrg(selected.id, selected.approve, reason);
-      setSelected(null);
-      setReason("");
+      setDecisionOpen(false);
       reload();
     } catch (e) {
       setError(explain(e));
@@ -1325,6 +1328,7 @@ export function PlatformOrganizations() {
                             kind: x.kind,
                             approve: true,
                           });
+                          setDecisionOpen(true);
                         }}
                       >
                         승인
@@ -1341,6 +1345,7 @@ export function PlatformOrganizations() {
                             kind: x.kind,
                             approve: false,
                           });
+                          setDecisionOpen(true);
                         }}
                       >
                         반려
@@ -1367,10 +1372,11 @@ export function PlatformOrganizations() {
         </Card>
       </PlatformReviewSection>
       <Modal
-        open={!!selected}
+        open={decisionOpen}
         title={selected?.approve ? "조직 개설 승인" : "조직 개설 반려"}
         description={`${selected?.name || ""} 조직에 대한 결정을 확인하세요.`}
         onClose={closeDecision}
+        onExited={clearDecision}
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={closeDecision}>
