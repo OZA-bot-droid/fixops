@@ -19,6 +19,7 @@ from app.agent.final_answer import (
     validate_answer_completion,
     validate_answer_content,
 )
+from app.agent.service_guide import SERVICE_GUIDE_SYSTEM_MESSAGE
 from app.core.config import get_settings
 from app.core.exceptions import LookupUnavailable
 from app.integrations.llm import get_llm
@@ -324,13 +325,25 @@ async def run_agent(
 
             if decision.route == "DIRECT_ANSWER":
                 messages[0]["content"] += (
-                    " 이번 요청에는 업무 조회 Tool이 "
-                    "제공되지 않습니다. "
-                    "현재 재고, 설비 상태, 예약 상태 등 "
+                    " 이번 요청에는 업무 조회 Tool이 제공되지 않습니다. "
+                    "현재 재고, 설비 상태, 작업지시 상태 및 예약 가능 시간 등 "
                     "실시간 업무 데이터를 확인했다고 말하지 마세요. "
-                    "일반적인 업무 지식과 이전 대화의 "
-                    "설명만 제공하세요. "
+
+                    "일반적인 시설관리 지식과 이전 업무 대화에 관한 "
+                    "질문에는 해당 내용만 답변하세요. "
+
+                    "FixOps의 서비스 이용 방법, 메뉴 및 업무 정책에 "
+                    "관한 질문에만 아래 내장 매뉴얼을 참고하세요. "
+
+                    "현재 인증된 사용자 역할과 계정 유형을 기준으로 "
+                    "이용 가능한 업무 범위를 설명하세요. "
+
+                    "실제 사용자 권한이나 기능 활성화 여부를 "
+                    "확인하지 않았다면 이용 가능하다고 단정하지 마세요. "
+
                     "과거 데이터를 현재 정보로 표현하지 마세요."
+                    "\n\n"
+                    + SERVICE_GUIDE_SYSTEM_MESSAGE
                 )
 
             if summary_data is not None:
@@ -721,6 +734,13 @@ def build_system_message(
         "정체성이나 지원 기능을 물으면 FixOps AI Assistant라고 소개하세요.",
         "FixOps의 시설 관리, 설비, 점검 매뉴얼, 등록 문서, "
         "작업 이력, 예약 및 부품 재고와 관련된 업무를 지원하세요.",
+
+        "FixOps 서비스의 이용 방법, 메뉴 안내 및 "
+        "업무 처리 절차에 관한 질문도 지원하세요.",
+
+        "서비스 이용 방법을 설명하는 것과 "
+        "실제 업무를 조회하거나 실행하는 것을 구분하세요.",
+
         "현재 사용자에게 제공된 기능과 접근 가능한 데이터의 범위에서만 답변하세요.",
         "업무 조회는 현재 인증된 조직·단지 범위로 고정됩니다. "
         "다른 조직·단지의 조회나 범위 변경을 요청하면 조직명·단지명·ID를 묻거나 "
@@ -730,6 +750,12 @@ def build_system_message(
         "Tool과 구현된 기능만 설명하세요. "
         "향후 구현 예정인 기능을 현재 사용할 수 있는 "
         "기능처럼 소개하지 마세요. "
+        
+        f"현재 인증된 사용자의 역할은 {user.role}입니다.",
+        f"현재 인증된 사용자의 계정 유형은 {user.account_type}입니다.",
+
+        "다른 역할의 이용 방법을 설명할 수 있지만 "
+        "현재 사용자가 해당 역할의 권한을 보유한다고 단정하지 마세요.",
 
         # 답변 스타일
         "사용자의 질문에 명확하고 정확하게 답변하세요.",
