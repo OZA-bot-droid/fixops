@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Map;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -71,8 +72,26 @@ public class StockQueryController {
             throw new OrgAccessDeniedException();   // 기술자는 부품별 이력만
         }
 
-        return ApiResponse.ok(queryService.movements(member.organizationId(), partId, type, q,
-                parseInstant(from, "from"), parseInstant(to, "to"), page, size));   // 200
+        PageResult<MovementResult> result = queryService.movements(member.organizationId(), partId, type, q,
+                parseInstant(from, "from"), parseInstant(to, "to"), page, size);
+        return ApiResponse.ok(withActorNames(result, bearerToken, member.organizationId(), complexId));   // 200
+    }
+
+    /** 재고 변동 이력의 처리자 이름 채우기 (2026-12-15). 방법은 아래 withUsedByNames 와 같다 */
+    private PageResult<MovementResult> withActorNames(PageResult<MovementResult> result, String bearer,
+                                                      Long organizationId, Long complexId) {
+        if (result == null || result.content().isEmpty()) {
+            return result;
+        }
+        Map<Long, String> names = authorization.memberNames(bearer, organizationId, complexId,
+                result.content().stream().map(MovementResult::actorId).toList());
+        if (names == null || names.isEmpty()) {
+            return result;
+        }
+        var content = result.content().stream()
+                .map(m -> m.actorId() == null ? m : m.withActorName(names.get(m.actorId())))
+                .toList();
+        return new PageResult<>(content, result.page(), result.size(), result.totalElements());
     }
 
     /**
@@ -92,7 +111,29 @@ public class StockQueryController {
 
         CurrentMember member = authorization.requireOperation(bearerToken, organizationId, complexId, Operation.STOCK_READ);
 
-        return ApiResponse.ok(queryService.usages(member.organizationId(), workOrderId, partId, page, size));   // 200
+        PageResult<UsageHistoryResult> result = queryService.usages(member.organizationId(), workOrderId, partId, page, size);
+        return ApiResponse.ok(withUsedByNames(result, bearerToken, member.organizationId(), complexId));   // 200
+    }
+
+    /**
+     * 처리자 이름 채우기 (2026-12-15).
+     *   이 쪽에 나온 회원 번호들을 모아 Member 에 한 번(50명씩) 묻고, 각 줄에 이름을 넣는다.
+     *   못 받은 번호는 이름 null → 화면이 "회원 #번호" 로 보여 준다 (목록 조회는 실패하지 않는다)
+     */
+    private PageResult<UsageHistoryResult> withUsedByNames(PageResult<UsageHistoryResult> result, String bearer,
+                                                           Long organizationId, Long complexId) {
+        if (result == null || result.content().isEmpty()) {
+            return result;
+        }
+        Map<Long, String> names = authorization.memberNames(bearer, organizationId, complexId,
+                result.content().stream().map(UsageHistoryResult::usedBy).toList());
+        if (names == null || names.isEmpty()) {
+            return result;
+        }
+        var content = result.content().stream()
+                .map(u -> u.usedBy() == null ? u : u.withUsedByName(names.get(u.usedBy())))
+                .toList();
+        return new PageResult<>(content, result.page(), result.size(), result.totalElements());
     }
 
     /** 기간 파라미터 읽기. 비었으면 null, 형식이 틀리면 400 (INVALID_INPUT) */

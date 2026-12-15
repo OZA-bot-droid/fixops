@@ -5,6 +5,12 @@ import com.fixops.inventory.common.exception.auth.OrgAccessDeniedException;
 import com.fixops.inventory.common.exception.auth.UnauthenticatedException;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -105,6 +111,47 @@ public class InventoryAuthorization {
                     || "FACTORY".equals(d.organizationKind()) && complex == null);
         if (!admin && !technician) throw new OrgAccessDeniedException();
         return new CurrentMember(d.memberId(), d.role(), d.organizationId(), d.complexId());
+    }
+
+    // ================= 회원 이름 (2026-12-15) =================
+    //   재고 기록에는 회원 번호만 있다 (이름은 Member 소유). 기술자는 조직 회원 목록 API 권한이 없어서
+    //   서버가 대신 Member 내부 API 에 묻는다: POST /internal/authorization/member-names (context = INVENTORY)
+    //   Member 가 "요청한 사용자가 재고 조회(STOCK_READ) 권한이 있는지" 확인한 뒤 같은 조직·단지 회원 이름만 준다.
+    //   한 번에 50명까지라 나눠서 묻는다. 실패해도 목록 조회는 막지 않는다 (빈 표 → 화면은 "회원 #번호")
+
+    private static final int MAX_NAME_IDS = 50;   // Member MemberNamesScope.memberIds 최대 개수
+
+    record NamesScope(Long organizationId, Long complexId, Long locationId, String context, List<Long> memberIds) {}
+    record NameData(Long memberId, String displayName) {}
+    record NamesEnvelope(Boolean success, List<NameData> data) {}
+
+    /** { 회원 번호 → 이름 }. 못 찾은 번호는 표에 없다. 실패하면 그때까지 받은 것만 돌려준다 */
+    public Map<Long, String> memberNames(String bearer, Long organizationId, Long complexId, Collection<Long> memberIds) {
+        Map<Long, String> names = new HashMap<>();
+        List<Long> ids = memberIds.stream().filter(Objects::nonNull).filter(id -> id > 0).distinct().toList();
+        if (ids.isEmpty() || bearer == null || organizationId == null || serviceKey.length() < 43) {
+            return names;
+        }
+        for (int from = 0; from < ids.size(); from += MAX_NAME_IDS) {
+            List<Long> chunk = new ArrayList<>(ids.subList(from, Math.min(from + MAX_NAME_IDS, ids.size())));
+            try {
+                NamesEnvelope response = member.post().uri("/internal/authorization/member-names")
+                        .header("Authorization", bearer)
+                        .header("X-FixOps-Service", "inventory")
+                        .header("X-FixOps-Service-Key", serviceKey)
+                        .body(new NamesScope(organizationId, complexId, null, "INVENTORY", chunk))
+                        .retrieve().body(NamesEnvelope.class);
+                if (response != null && Boolean.TRUE.equals(response.success()) && response.data() != null) {
+                    response.data().forEach(n -> {
+                        if (n.memberId() != null && n.displayName() != null) names.put(n.memberId(), n.displayName());
+                    });
+                }
+            } catch (RestClientException e) {
+                log.warn("회원 이름을 받지 못했습니다 (번호로 보여 줍니다): {}", e.getMessage());
+                return names;
+            }
+        }
+        return names;
     }
 
 }

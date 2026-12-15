@@ -108,7 +108,7 @@ public class StockQueryService {
                         rs.getLong("id"), rs.getLong("part_id"), rs.getString("sku"), rs.getString("name"),
                         rs.getString("movement_type"), rs.getInt("quantity_delta"), rs.getLong("balance_after"),
                         nullableLong(rs, "work_order_id"), nullableLong(rs, "created_by"), rs.getString("note"),
-                        toInstant(rs.getObject("created_at", OffsetDateTime.class))),
+                        toInstant(rs.getObject("created_at", OffsetDateTime.class)), null),   // 이름은 컨트롤러가 채운다 (2026-12-15)
                 pageArgs.toArray());
 
         return new PageResult<>(content, page, size, total == null ? 0 : total);
@@ -152,7 +152,7 @@ public class StockQueryService {
                         rs.getLong("id"), rs.getLong("work_order_id"), rs.getLong("part_id"), rs.getString("sku"),
                         rs.getString("name"), rs.getInt("quantity"), rs.getString("status"),
                         nullableLong(rs, "created_by"), toInstant(rs.getObject("created_at", OffsetDateTime.class)),
-                        rs.getInt("returned")),
+                        rs.getInt("returned"), null),   // 이름은 컨트롤러가 Member 에 물어 채운다 (2026-12-15)
                 pageArgs.toArray());
 
         return new PageResult<>(content, page, size, total == null ? 0 : total);
