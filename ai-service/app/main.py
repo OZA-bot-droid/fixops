@@ -21,6 +21,7 @@ from app.api.exception_handlers import (
 from app.api.dependencies.authorization import member_authorization_lifespan
 from app.api.upload_protection import UploadProtectionMiddleware
 from app.api.routes.conversations import router as conversations_router
+from app.conversations.stream_sessions import detached_stream_tasks
 from app.api.routes.booking_confirmations import router as booking_confirmations_router
 from app.api.routes.documents import router as document_router
 from app.core.safe_logging import configure_safe_logging
@@ -49,7 +50,11 @@ async def lifespan(app: FastAPI):
             # 함수가 완전히 종료되지 않고 실행 위치와 지역변수 등의 상태를 유지한다는 특징
 
             # 애플리케이션 실행
-            yield
+            try:
+                yield
+            finally:
+                # DB Pool 및 Member Client가 닫히기 전에 분리된 요청을 정리한다.
+                await detached_stream_tasks.shutdown()
     finally:
         try:
             # PostgreSQL Connection Pool 종료
