@@ -44,7 +44,9 @@ export function bookingCandidate(question, assistant) {
 
   if (requested.length === 2 && !/\d:\d{2}\s*[~～–—-]\s*\d{1,2}:\d{2}/u.test(normalizedQuestion)) return null;
 
-  const answer = assistant.content.replace(/\*/g, "");
+  const answer = assistant.content
+    .replace(/\*/g, "")
+    .replace(/\\([~～–—-])/gu, "$1");
   const datePattern = /(?<!\d)(\d{4})(?:년\s*|-)(\d{1,2})(?:월\s*|-)(\d{1,2})(?:일)?(?!\d)/gu;
   const dates = [...new Set([...answer.matchAll(datePattern)].map((m) =>
     m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0")))];
