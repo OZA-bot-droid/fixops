@@ -10,7 +10,6 @@ import CopyAnswerButton from "./component/CopyAnswerButton.jsx";
 import SuggestedQuestions from "./component/SuggestedQuestions.jsx";
 import AIActionModal from "./component/AIActionModal.jsx";
 import BookingConfirmationCard from "./component/BookingConfirmationCard.jsx";
-import BookingConfirmationModal from "./component/BookingConfirmationModal.jsx";
 import { bookingConfirmationApi } from "./api/bookingConfirmationApi.js";
 
 export default function AIChatContent({ compact = false, visible = true }) {
