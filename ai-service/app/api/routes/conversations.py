@@ -6,7 +6,6 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from app.api.dependencies.authentication import (
     get_verified_access_token,
