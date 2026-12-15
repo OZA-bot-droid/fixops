@@ -52,12 +52,10 @@ export default function AIChatContent({ compact = false, visible = true }) {
   } = useAIChat();
 
   const [bookingScope, setBookingScope] = useState(null);
-  const [bookingModal, setBookingModal] = useState(null);
   const bookingScopeKey = String(organizationId) + ":" + String(complexId) + ":" + activeRole;
   const bookingEnabled = capabilities.bookingHint && bookingScope === bookingScopeKey;
   useEffect(() => {
     setBookingScope(null);
-    setBookingModal(null);
     if (!visible || !organizationId || !capabilities.bookingHint) return;
     const controller = new AbortController();
     bookingConfirmationApi.status(organizationId, controller.signal)
@@ -622,11 +620,6 @@ export default function AIChatContent({ compact = false, visible = true }) {
               <span>FixOps AI Assistant</span>
             </h2>
 
-            {bookingEnabled && (
-              <Button variant="secondary" disabled={sending} onClick={() => setBookingModal({})}>
-                방문 예약
-              </Button>
-            )}
             {capabilities.documentRead && (
               <Button
                 variant="secondary"
@@ -868,15 +861,6 @@ export default function AIChatContent({ compact = false, visible = true }) {
           </form>
         </div>
 
-        {visible && bookingEnabled && bookingModal && (
-          <BookingConfirmationModal
-            key={bookingScopeKey}
-            organizationId={organizationId}
-            complexId={complexId}
-            initial={bookingModal}
-            onClose={() => setBookingModal(null)}
-          />
-        )}
         <DocumentManagementModal
           open={visible && documentModalOpen && capabilities.documentRead}
           onClose={closeDocumentModal}
