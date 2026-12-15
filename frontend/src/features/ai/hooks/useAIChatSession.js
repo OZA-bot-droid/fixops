@@ -887,7 +887,7 @@ export default function useAIChatSession(enabled = true) {
             assistant = { ...assistant, bookingCard: card };
           }
         } catch {
-          assistant = { ...assistant, bookingCard: { error: "예약 취소 기능을 확인하지 못했습니다. 상단 방문 예약 버튼을 이용해 주세요." } };
+          assistant = { ...assistant, bookingCard: { error: "예약 취소 기능을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요." } };
         }
       } else if (candidate && !streamController.signal.aborted) {
         try {
@@ -912,7 +912,7 @@ export default function useAIChatSession(enabled = true) {
             }
           }
         } catch {
-          assistant = { ...assistant, bookingCard: { error: "예약 내용을 확인하지 못했습니다. 다시 조회하거나 상단 방문 예약 버튼을 이용해 주세요." } };
+          assistant = { ...assistant, bookingCard: { error: "예약 내용을 확인하지 못했습니다. 방문 가능 시간을 다시 조회해 주세요." } };
         }
       }
       streamController.signal.throwIfAborted();
