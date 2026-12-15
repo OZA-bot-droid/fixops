@@ -94,7 +94,12 @@ export default function AccountEditFields({ kind, user }) {
             onChange={(e) => setNext(e.target.value)}
             required
             disabled={busy}
-            hint="12자 이상, UTF-8 72바이트 이하"
+            hint="12자 이상의 비밀번호를 입력해 주세요."
+            error={next && (next.length < 12
+              ? "12자 이상 입력해 주세요."
+              : new TextEncoder().encode(next).length > 72
+                ? "비밀번호가 너무 깁니다. 길이를 줄여 주세요."
+                : next === current ? "현재 비밀번호와 다른 비밀번호를 입력해 주세요." : undefined)}
           />
           <Field
             label="새 비밀번호 확인"
@@ -104,9 +109,10 @@ export default function AccountEditFields({ kind, user }) {
             onChange={(e) => setConfirm(e.target.value)}
             required
             disabled={busy}
+            hint="새 비밀번호를 한 번 더 입력해 주세요."
             error={
               confirm && next !== confirm
-                ? "비밀번호가 일치하지 않습니다."
+                ? "새 비밀번호가 일치하지 않습니다."
                 : undefined
             }
           />

@@ -1,4 +1,5 @@
 import DataTable from "../../components/ui/DataTable";
+import { PlatformReviewSection } from "./PlatformReviewHistory";
 import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
@@ -232,6 +233,7 @@ export default function PlatformComplexReviewPage() {
         title="플랫폼 단지 관리권 심사"
         description="단지 정보, 관리권 및 동일 주소 후보를 검토합니다."
       />
+      <PlatformReviewSection type="complex" blocked={!!selected} onPending={()=>{setPage(0);setRevision(v=>v+1);}}>
       <Card className="grid gap-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="font-bold">심사 대기 단지</h2>
@@ -255,6 +257,7 @@ export default function PlatformComplexReviewPage() {
         ]}/>}
         <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} busy={!!selected} onPage={setPage}/>
       </Card>
+      </PlatformReviewSection>
       {selected && (
         <ReviewForm
           key={selected.management_id}

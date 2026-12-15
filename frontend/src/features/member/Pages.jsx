@@ -1,4 +1,5 @@
 import DataTable from "../../components/ui/DataTable";
+import { PlatformReviewSection } from "./PlatformReviewHistory";
 import ListPager from "../../components/ui/ListPager";
 import {
   useProfileTabs,
@@ -1152,6 +1153,7 @@ export function PlatformOrganizations() {
           <Alert tone="error">{error}</Alert>
         </div>
       )}
+      <PlatformReviewSection type="organization" blocked={busy || !!selected} onPending={reload}>
       <PlatformOnboardingInvitations />
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-fixops-border p-6">
@@ -1248,6 +1250,7 @@ export function PlatformOrganizations() {
           />
         </div>
       </Card>
+      </PlatformReviewSection>
       <Modal
         open={!!selected}
         title={selected?.approve ? "조직 개설 승인" : "조직 개설 반려"}
