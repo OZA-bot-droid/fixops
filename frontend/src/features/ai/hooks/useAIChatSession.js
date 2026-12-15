@@ -7,6 +7,7 @@ import {
   fetchConversations,
   fetchConversationDetail,
   sendConversationMessageStream,
+  resumeConversationMessageStream,
   deleteConversation,
   renameConversation,
 } from "../api/conversationApi.js";
@@ -17,6 +18,9 @@ import {
   matchesCancellationProposal, matchesCancellationReceipt,
 } from "../util/bookingCard.mjs";
 import { getAIErrorMessage } from "../util/errors.js";
+import { createStreamDisplayBuffer } from "../util/streamDisplayBuffer.mjs";
+import { getSnapshot, getGeneration, subscribe } from "../../../api/authSession.js";
+import { readPendingStream, savePendingStream, clearPendingStream, streamScope } from "../util/pendingStream.mjs";
 
 // 채팅 화면과 독립적으로 현재 업무 범위의 대화 및 SSE 연결을 관리한다.
 export default function useAIChatSession(enabled = true) {
@@ -42,6 +46,7 @@ export default function useAIChatSession(enabled = true) {
     adminPermissionsError,
   });
 
+  const resumeScope = streamScope(getSnapshot(), organizationId, complexId, activeRole);
   const [conversations, setConversations] = useState([]);
   const [conversationQuery, setConversationQuery] = useState("");
   const [activeId, setActiveId] = useState(null);
@@ -60,6 +65,7 @@ export default function useAIChatSession(enabled = true) {
   const hasFailedMessage = failedMessageId !== null;
 
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -134,6 +140,16 @@ export default function useAIChatSession(enabled = true) {
     setActiveId(id);
   }
 
+  useEffect(() => {
+    const generation = getGeneration();
+    return subscribe(() => {
+      if (getGeneration() !== generation || getSnapshot().status !== "authenticated") {
+        clearPendingStream(resumeScope);
+        streamControllerRef.current?.abort(new Error("AUTH_STATE_CHANGED"));
+      }
+    });
+  }, [resumeScope]);
+
   useEffect(
     () => () => {
       streamControllerRef.current?.abort(new Error("CHAT_SCOPE_CHANGED"));
@@ -148,6 +164,7 @@ export default function useAIChatSession(enabled = true) {
 
     async function loadHistory() {
       setLoadingHistory(true);
+      setHistoryLoaded(false);
       setConversations([]);
       selectConversation(null);
       setMessages([]);
@@ -162,6 +179,7 @@ export default function useAIChatSession(enabled = true) {
         if (controller.signal.aborted) return;
 
         setConversations(data);
+        setHistoryLoaded(true);
       } catch (err) {
         if (!controller.signal.aborted) {
           setError(getAIErrorMessage(err));
@@ -182,6 +200,20 @@ export default function useAIChatSession(enabled = true) {
 
     return () => controller.abort();
   }, [enabled, organizationId, complexId]);
+
+  const restoredScopeRef = useRef(null);
+  useEffect(() => {
+    if (!enabled || loadingHistory || !historyLoaded || !capabilities.chat || !resumeScope ||
+        restoredScopeRef.current === resumeScope || sendingRef.current) return;
+    restoredScopeRef.current = resumeScope;
+    const pending = readPendingStream(resumeScope);
+    if (!pending) return;
+    if (conversations.some((item) => String(item.id) === pending.conversationId)) {
+      void resumePending(pending);
+    } else {
+      clearPendingStream(resumeScope, pending.requestKey);
+    }
+  }, [enabled, loadingHistory, historyLoaded, capabilities.chat, resumeScope, conversations]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -281,6 +313,125 @@ export default function useAIChatSession(enabled = true) {
 
     return () => controller.abort();
   }, [enabled, activeId, organizationId, failedMessageId]);
+
+  async function resumePending(pending) {
+    const key = pending.conversationId;
+    const controller = new AbortController();
+    streamControllerRef.current = controller;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+    updateRequest(key, () => ({
+      messages: [], sending: true, streamContent: "", error: "",
+      statusText: "이전 AI 응답에 다시 연결하고 있습니다...",
+    }));
+    selectConversation(key);
+    const buffer = createStreamDisplayBuffer((chunk) => {
+      if (!controller.signal.aborted && requestsRef.current[key]?.sending) {
+        updateRequest(key, (previous) => ({
+          ...previous, streamContent: previous.streamContent + chunk,
+        }));
+      }
+    });
+    const stop = () => buffer.stop();
+    controller.signal.addEventListener("abort", stop, { once: true });
+
+    try {
+      // 기존 이력을 먼저 표시한다. 현재 ACL이 적용된 서버 응답만 사용한다.
+      const detail = await fetchConversationDetail({
+        organizationId: Number(organizationId), conversationId: key,
+        signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      updateRequest(key, (previous) => ({ ...previous, messages: detail.messages ?? [] }));
+      // 저장 전 질문은 인증된 재접속 SSE에서만 받는다.
+      const pendingId = `pending-${pending.requestKey}`;
+      const result = await resumeConversationMessageStream({
+        organizationId: Number(organizationId), conversationId: key,
+        requestKey: pending.requestKey, signal: controller.signal,
+        onPendingUser: (content) => {
+          if (controller.signal.aborted) return;
+          updateRequest(key, (previous) => ({
+            ...previous,
+            messages: [...previous.messages.filter((item) => item.id !== pendingId), {
+              id: pendingId, role: "user", content, sources: [], pending: true,
+            }],
+          }));
+        },
+        onDelta: (chunk) => buffer.push(chunk),
+        onStatus: ({ stage }) => {
+          if (!controller.signal.aborted) updateRequest(key, (previous) => ({
+            ...previous,
+            statusText: stage === "tool_running"
+              ? "업무 정보를 확인하고 있습니다..."
+              : "AI 응답을 이어서 받고 있습니다...",
+          }));
+        },
+      });
+      controller.signal.throwIfAborted();
+      buffer.stop();
+      // 완료 후 현재 ACL이 적용된 이력을 다시 읽는다. 메시지 쌍을 중복 추가하지 않는다.
+      const latest = await fetchConversationDetail({
+        organizationId: Number(organizationId), conversationId: key,
+        signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      updateRequest(key, (previous) => ({
+        ...previous, messages: latest.messages ?? [],
+        streamContent: "",
+      }));
+      clearPendingStream(resumeScope, pending.requestKey);
+      setConversations((previous) => previous.map((item) =>
+        String(item.id) === key
+          ? { ...item, updated_at: result.assistant_message.created_at }
+          : item,
+      ).sort((x, y) => new Date(y.updated_at) - new Date(x.updated_at)));
+    } catch (err) {
+      buffer.stop();
+      if (!controller.signal.aborted) {
+        updateRequest(key, (previous) => ({ ...previous, messages: [], streamContent: "" }));
+        const status = err.response?.status;
+        // 권한 거부/없는 요청은 자동 재실행하지 않는다.
+        if (err.retryable === false || [401, 403, 404].includes(status) ||
+            ["ACCESS_DENIED", "UNAUTHENTICATED", "RESOURCE_NOT_FOUND"].includes(err.code)) {
+          clearPendingStream(resumeScope, pending.requestKey);
+        }
+        if (activeIdRef.current === key) {
+          setError(status === 404
+            ? "이전 응답을 연결할 수 없습니다. 대화 이력을 확인해 주세요."
+            : getAIErrorMessage(err));
+        }
+        // 이전에 읽은 이력도 권한 변경 가능성이 있으므로 폐기하고 재조회한다.
+        try {
+          const latest = await fetchConversationDetail({
+            organizationId: Number(organizationId), conversationId: key,
+            signal: controller.signal,
+          });
+          if (!controller.signal.aborted) updateRequest(key, (previous) => ({
+            ...previous, messages: latest.messages ?? [], streamContent: "",
+          }));
+        } catch {
+          if (!controller.signal.aborted) updateRequest(key, (previous) => ({
+            ...previous, messages: [], streamContent: "",
+          }));
+        }
+      }
+    } finally {
+      buffer.stop();
+      controller.signal.removeEventListener("abort", stop);
+      if (streamControllerRef.current === controller) {
+        streamControllerRef.current = null;
+        sendingRef.current = false;
+        if (!controller.signal.aborted) {
+          setSending(false);
+          setLoadingMessages(false);
+          updateRequest(key, (previous) => ({
+            ...previous, sending: false, streamContent: "",
+          }));
+        }
+      }
+    }
+  }
 
   function startNewChat() {
     if (loadingHistory || managingConversation || managingRef.current)
@@ -620,11 +771,19 @@ export default function useAIChatSession(enabled = true) {
         ...previous,
         messages: update(previous.messages),
       }));
-    const onDelta = (chunk) =>
+    // 요청별 출력 Buffer: SSE 수신 및 서버 저장과 독립적으로 화면만 갱신한다.
+    const displayBuffer = createStreamDisplayBuffer((chunk) => {
+      if (streamController.signal.aborted || !requestsRef.current[key]?.sending) return;
       updateRequest(key, (previous) => ({
         ...previous,
         streamContent: previous.streamContent + chunk,
       }));
+    });
+    const stopDisplay = () => displayBuffer.stop();
+    streamController.signal.addEventListener("abort", stopDisplay, { once: true });
+    const onDelta = (chunk) => {
+      if (!streamController.signal.aborted) displayBuffer.push(chunk);
+    };
 
     const onStatus = ({ stage, tool }) => {
       const labels = {
@@ -686,6 +845,9 @@ export default function useAIChatSession(enabled = true) {
         }
       }
 
+      // 새로고침 시 복원할 식별자만 저장한다. 질문이나 답변 본문은 저장하지 않는다.
+      savePendingStream(resumeScope, { conversationId: String(conversationId), requestKey });
+
       // 2. 생성된 대화방 또는 기존 대화방에 메시지 전송
       const result = await sendConversationMessageStream({
         onDelta,
@@ -697,6 +859,10 @@ export default function useAIChatSession(enabled = true) {
         requestKey,
       });
 
+      // 완료된 서버 메시지가 정본이므로 남은 출력 Buffer는 폐기한다.
+      // 추가 대기 없이 전체 답변을 표시하고 중복 출력도 방지한다.
+      displayBuffer.stop();
+      clearPendingStream(resumeScope, requestKey);
       let assistant = result.assistant_message;
       const cancel = capabilities.bookingHint ? cancellationCandidate(text) : null;
       const candidate = capabilities.bookingHint && !cancel ? bookingCandidate(text, assistant) : null;
@@ -796,7 +962,11 @@ export default function useAIChatSession(enabled = true) {
         );
       });
     } catch (requestError) {
+      displayBuffer.stop();
       if (streamController.signal.aborted) return;
+      if (requestError.retryable === false || [401, 403, 404].includes(requestError.response?.status)) {
+        clearPendingStream(resumeScope, requestKey);
+      }
 
       // SSE 연결 실패만으로 DB 저장 여부를 판단하지 않는다.
       // 재시도할 때 동일한 Idempotency Key를 사용한다.
@@ -820,6 +990,8 @@ export default function useAIChatSession(enabled = true) {
         error: getAIErrorMessage(requestError),
       }));
     } finally {
+      displayBuffer.stop();
+      streamController.signal.removeEventListener("abort", stopDisplay);
       if (streamControllerRef.current === streamController)
         streamControllerRef.current = null;
       if (streamController.signal.aborted) {
