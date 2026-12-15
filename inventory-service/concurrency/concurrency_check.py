@@ -264,7 +264,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     ap = argparse.ArgumentParser(description="D10 원장 동시성 확인")
-    ap.add_argument("--base-url", default="http://localhost:8084")
+    ap.add_argument("--base-url", default="http://localhost:8088/api")
     ap.add_argument("--token", required=True, help="ADMIN 계정의 로그인 JWT (브라우저 개발자 도구에서 복사)")
     ap.add_argument("--org-id", type=int, required=True, help="상단에서 고른 조직 번호")
     ap.add_argument("--complex-id", type=int, default=None, help="BUILDING 조직이면 단지 번호 (FACTORY 면 생략)")
