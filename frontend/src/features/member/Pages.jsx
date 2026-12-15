@@ -1143,7 +1143,7 @@ export function PlatformOrganizations() {
                       ? "공장"
                       : x.kind,
               ],
-              ["신청자 ID", (x) => x.applicantId],
+              ["신청자 이름", (x) => x.applicantName?.trim() || "이름 확인 불가"],
               ["상태", (x) => <StatusBadge status={x.status || "PENDING"} />],
               [
                 "검토",

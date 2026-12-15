@@ -25,7 +25,11 @@ public class InternalNotificationAssetReadController {
     }
     public record Item(Long resourceId, Long locationId) {}
     public record Check(Long memberId, Long membershipId, Long organizationId, Long complexId, List<Item> items) {}
-    public record Result(Long memberId, Long membershipId, Long organizationId, Long complexId, List<Item> verified) {}
+    public record Result(Long memberId, Long membershipId, Long organizationId, Long complexId, List<Item> verified, Map<String,String> resourceNames) {
+        public Result(Long memberId,Long membershipId,Long organizationId,Long complexId,List<Item> verified){
+            this(memberId,membershipId,organizationId,complexId,verified,Map.of());
+        }
+    }
     @PostMapping("/read-check-batch")
     public ResponseEntity<Result> check(
         @RequestHeader(value="Authorization",required=false) String bearer,
@@ -48,13 +52,19 @@ public class InternalNotificationAssetReadController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         var ids=request.items().stream().map(Item::resourceId).distinct().toList();
         var found=new HashSet<Item>();
+        var requested=new HashSet<>(request.items());
+        var names=new LinkedHashMap<String,String>();
         for(var a:assets.findAllById(ids)) {
-            if(Objects.equals(request.organizationId(),a.getOrganizationId())&&Objects.equals(request.complexId(),a.getComplexId()))
-                found.add(new Item(a.getId(),a.getLocationId()));
+            if(Objects.equals(request.organizationId(),a.getOrganizationId())&&Objects.equals(request.complexId(),a.getComplexId())) {
+                var item=new Item(a.getId(),a.getLocationId());
+                found.add(item);
+                if(requested.contains(item)&&a.getName()!=null&&!a.getName().isBlank()&&a.getName().length()<=500)
+                    names.put(Long.toString(a.getId()),a.getName());
+            }
         }
         var verified=request.items().stream().filter(found::contains).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Result(
-            decision.memberId(),decision.membershipId(),request.organizationId(),request.complexId(),verified));
+            decision.memberId(),decision.membershipId(),request.organizationId(),request.complexId(),verified,Map.copyOf(names)));
     }
     private static boolean positive(Long id){return id!=null&&id>0;}
 }

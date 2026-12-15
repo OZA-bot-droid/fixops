@@ -12,6 +12,13 @@ test("factory scope",()=>{assert.equal(canShowNotifications({...scope,kind:"FACT
 test("platform and unverified users excluded",()=>{assert.equal(canShowNotifications({...scope,user:{...scope.user,platformAdmin:true}}),false);assert.equal(canShowNotifications({...scope,user:{id:1,emailVerified:false}}),false);});
 test("count must be a safe nonnegative integer",()=>{assert.equal(parseCount({count:0}),0);assert.equal(parseCount({count:140}),140);for(const x of [null,undefined,-1,"2",1.5,Infinity])assert.throws(()=>parseCount({count:x}),/INVALID_RESPONSE/);});
 test("list preserves exact ids and null cursor",()=>assert.deepEqual(parsePage({items:[row],nextCursor:null}),{items:[row],nextCursor:null}));
+test("optional names are normalized without weakening BIGINT validation",()=>{
+ const page={items:[{...row,resource_name:"  펌프  "}],nextCursor:null};
+ assert.equal(parsePage(page).items[0].resource_name,"펌프");
+ assert.equal(parsePage({...page,items:[{...row,resource_name:123}]}).items[0].resource_name,null);
+ assert.equal(parsePage(page).items[0].resource_id,"501");
+ assert.throws(()=>parsePage({...page,items:[{...row,resource_id:9007199254740992,resource_name:"펌프"}]}));
+});
 test("invalid and duplicate list rows rejected",()=>{assert.throws(()=>parsePage({items:[row,row],nextCursor:null}));assert.throws(()=>parsePage({items:[{...row,id:1}],nextCursor:null}));assert.throws(()=>parsePage({items:[],nextCursor:"0"}));});
 test("event labels and unknown code",()=>{assert.equal(eventTitle("WORK_ORDER_ASSIGNED"),"작업지시 배정");assert.equal(eventTitle("toString"),"업무 알림");});
 test("backoff caps and rate limit",()=>{assert.equal(retryDelay({},1),2000);assert.equal(retryDelay({},2),4000);assert.equal(retryDelay({},100),60000);assert.equal(retryDelay({response:{status:429}},1),60000);assert.equal(retryDelay({response:{status:429,headers:{"retry-after":"90"}}},1),90000);});

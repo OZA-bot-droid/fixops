@@ -52,6 +52,14 @@ class NotificationV4PublicInboxTest {
         var page=inbox.list(auth,1L,3L,4L,null,1,true);
         assertEquals("10",page.items().getFirst().get("id"));assertEquals("10",page.nextCursor());
     }
+    @Test void nameIsReturnedOnlyAfterLocalIdentityRecheck(){
+        active();verified();
+        when(source.verify("Bearer token",scope,List.of(item))).thenReturn(NotificationVerifiedItems.of(Set.of(item),Map.of("5","소방펌프"),NotificationV4AssetBatchClient.Item::resourceId));
+        when(legacy.list(1L,3L,4L,null,1,true)).thenReturn(new NotificationService.Page(List.of(),null));
+        assertEquals("소방펌프",inbox.list(auth,1L,3L,4L,null,1,true).items().getFirst().get("resource_name"));
+        when(candidates.findAsset(scope,10L)).thenReturn(null);
+        assertTrue(inbox.list(auth,1L,3L,4L,null,1,true).items().isEmpty());
+    }
     @Test void unverifiedAssetCannotBeMarkedRead(){
         active();when(candidates.findAsset(scope,10L)).thenReturn(row);
         doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND)).when(legacy).markRead(1L,3L,4L,10L);

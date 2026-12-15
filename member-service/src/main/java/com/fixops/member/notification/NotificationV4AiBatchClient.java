@@ -15,7 +15,9 @@ import org.springframework.web.server.ResponseStatusException;
 class NotificationV4AiBatchClient {
     record Item(Long resourceId,UUID operationId) {}
     record Check(Long memberId,Long organizationId,Long complexId,List<Item> items) {}
-    record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified) {}
+    record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified,Map<String,String> resourceNames) {
+        Result(Long memberId,Long organizationId,Long complexId,List<Item> verified){this(memberId,organizationId,complexId,verified,Map.of());}
+    }
     private final RestClient client;
     private final String key;
     NotificationV4AiBatchClient(@Value("${AI_SERVICE_URL:http://127.0.0.1:8085}") String url,
@@ -31,8 +33,8 @@ class NotificationV4AiBatchClient {
             var result=client.post().uri("/internal/notifications/documents/read-check-batch").headers(h->h.setBearerAuth(key))
                 .body(new Check(member,org,complex,items)).retrieve().body(Result.class);
             if(result==null||!Objects.equals(result.memberId(),member)||!Objects.equals(result.organizationId(),org)||!Objects.equals(result.complexId(),complex)
-                ||result.verified()==null||new HashSet<>(result.verified()).size()!=result.verified().size()||!items.containsAll(result.verified()))throw unavailable();
-            return Set.copyOf(result.verified());
+                ||result.verified()==null||result.verified().stream().anyMatch(Objects::isNull)||new HashSet<>(result.verified()).size()!=result.verified().size()||!items.containsAll(result.verified()))throw unavailable();
+            return NotificationVerifiedItems.of(Set.copyOf(result.verified()),result.resourceNames(),Item::resourceId);
         }catch(RestClientException ex){throw unavailable();}
     }
     static ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}

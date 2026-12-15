@@ -36,7 +36,7 @@ public class OrganizationController {
 
     @GetMapping("/platform/organizations/pending")
     public Map<String, Object> pending(JwtAuthenticationToken token) {
-        return Api.ok(svc.pending(Long.valueOf(token.getName())));
+        return Api.ok(svc.pendingWithNames(Long.valueOf(token.getName())));
     }
 
     @PatchMapping("/platform/organizations/{id}/decision")

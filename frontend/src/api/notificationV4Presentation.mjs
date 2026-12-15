@@ -11,7 +11,11 @@ const labels=Object.freeze({
   AI_DOCUMENT_INDEXED:["AI 문서 색인 완료","문서"],
 });
 export function v4EventTitle(type){return Object.hasOwn(labels,type)?labels[type][0]:null;}
-export function notificationResourceLabel(type,id){return `${Object.hasOwn(labels,type)?labels[type][1]:"업무"} #${id}`;}
+// Only backend-authorized display metadata is rendered. IDs remain internal.
+export function notificationResourceLabel(type,id,resourceName){
+  if(typeof resourceName!=="string"||resourceName.length>500||/[\u0000-\u001f\u007f]/u.test(resourceName))return "";
+  return resourceName.trim();
+}
 // Exact domain grants; backend still decides current inbox visibility.
 export function delegatedNotificationAccess(hasPermission,complexId){
   return typeof hasPermission==="function"&&(["REPORT_READ","ASSET_READ","BOOKING_READ","AI_DOCUMENT_READ"].some(code=>hasPermission(code,complexId??null)===true)||hasPermission("PART_REQUEST_READ",null)===true);

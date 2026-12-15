@@ -7,6 +7,6 @@ test('all candidate event labels are explicit',()=>{
 });
 test('unknown event types and prototype names never select arbitrary labels',()=>{
   for(const type of ['toString','__proto__','UNKNOWN','WORK_ORDER_REPORTED'])assert.equal(v4EventTitle(type),null);
-  assert.equal(notificationResourceLabel('WORK_ORDER_REPORTED','9007199254740993'),'업무 #9007199254740993');
-  assert.equal(notificationResourceLabel('AI_DOCUMENT_INDEXED','9007199254740993'),'문서 #9007199254740993');
+  assert.equal(notificationResourceLabel('WORK_ORDER_REPORTED','9007199254740993'),'');
+  assert.equal(notificationResourceLabel('AI_DOCUMENT_INDEXED','9007199254740993','안내.pdf'),'안내.pdf');
 });

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {v4EventTitle,notificationResourceLabel,delegatedNotificationAccess,assetNotificationLink} from "./notificationV4Presentation.mjs";
 test("known event labels and BIGINT strings",()=>{
   assert.equal(v4EventTitle("ASSET_REGISTERED"),"새로운 설비 등록");
-  assert.equal(notificationResourceLabel("AI_DOCUMENT_INDEXED","9007199254740993"),"문서 #9007199254740993");
+  assert.equal(notificationResourceLabel("AI_DOCUMENT_INDEXED","9007199254740993"),"");
+  assert.equal(notificationResourceLabel("AI_DOCUMENT_INDEXED","9007199254740993"," 매뉴얼.pdf "),"매뉴얼.pdf");
+  for(const bad of [null,99,{}," ","x".repeat(501),"line\nfeed"])assert.equal(notificationResourceLabel("ASSET_REGISTERED","9",bad),"");
   assert.equal(v4EventTitle("toString"),null);
-  assert.equal(notificationResourceLabel("toString","9"),"업무 #9");
+  assert.equal(notificationResourceLabel("toString","9"),"");
 });
 test("delegated access uses exact domain grants",()=>{
   const grant=(code,id)=>code==="ASSET_READ"&&id===4;

@@ -30,7 +30,11 @@ public class InternalNotificationBookingReadController {
     }
     public record Item(UUID eventId,Long resourceId,String eventType) {}
     public record Check(Long memberId,Long organizationId,Long complexId,List<Item> items) {}
-    public record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified) {}
+    public record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified,Map<String,String> resourceNames) {
+        public Result(Long memberId,Long organizationId,Long complexId,List<Item> verified){
+            this(memberId,organizationId,complexId,verified,Map.of());
+        }
+    }
     @PostMapping("/read-check-batch")
     public Result check(@RequestHeader(value="Authorization",required=false) String bearer,
         @RequestHeader(value="X-FixOps-Notification-Key",required=false) String supplied,@RequestBody Check r) {
@@ -41,6 +45,7 @@ public class InternalNotificationBookingReadController {
             ||r.items()==null||r.items().size()>100||new HashSet<>(r.items()).size()!=r.items().size())throw invalid();
         for(var item:r.items())if(item==null||item.eventId()==null||!positive(item.resourceId())||!"BOOKING_CONFIRMED".equals(item.eventType()))throw invalid();
         List<Item> verified=new ArrayList<>();
+        var names=new LinkedHashMap<String,String>();
         for(var item:r.items()) {
             var ids=db.queryForList("""
                 SELECT e.work_order_id FROM booking_notification_event_proofs e
@@ -63,12 +68,16 @@ public class InternalNotificationBookingReadController {
                 ||!Objects.equals(schedule.getRequestedBy(),r.memberId())||!Objects.equals(order.getOrganizationId(),r.organizationId())
                 ||!Objects.equals(order.getComplexId(),r.complexId()))continue;
             try {
-                if(Objects.equals(policy.requireViewSchedule(bearer,order,schedule),r.memberId()))verified.add(item);
+                if(Objects.equals(policy.requireViewSchedule(bearer,order,schedule),r.memberId())){
+                    verified.add(item);
+                    String name=order.getTitle();
+                    if(name!=null&&!name.isBlank()&&name.length()<=500)names.put(Long.toString(item.resourceId()),name);
+                }
             } catch(BusinessException ex) {
                 if(ex.getErrorCode()!=ErrorCode.ORG_ACCESS_DENIED&&ex.getErrorCode()!=ErrorCode.RESOURCE_NOT_FOUND)throw ex;
             }
         }
-        return new Result(r.memberId(),r.organizationId(),r.complexId(),List.copyOf(verified));
+        return new Result(r.memberId(),r.organizationId(),r.complexId(),List.copyOf(verified),Map.copyOf(names));
     }
     private static boolean positive(Long id){return id!=null&&id>0;}
     private static ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_NOTIFICATION_SCOPE");}

@@ -78,7 +78,16 @@ public class ComplexService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> pending(long actor,int page,int size){
         platform(actor);
-        return db.queryForList("select m.id as management_id,m.organization_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,c.verification_status,m.review_reason,m.reviewed_at from complex_managements m join apartment_complexes c on c.id=m.complex_id where m.status='PENDING_APPROVAL' order by m.id limit ? offset ?",size,(long)page*size);
+        return db.queryForList("""
+            select m.id as management_id,m.organization_id,o.name as organization_name,
+                   m.requested_by as applicant_id,u.display_name as applicant_name,
+                   c.id as complex_id,c.kapt_code,c.display_name,c.road_address,
+                   c.verification_status,m.review_reason,m.reviewed_at
+            from complex_managements m join apartment_complexes c on c.id=m.complex_id
+            join organizations o on o.id=m.organization_id
+            left join members u on u.id=m.requested_by
+            where m.status='PENDING_APPROVAL' order by m.id limit ? offset ?
+            """,size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> decide(long actor,long management,boolean approve,String reason,boolean confirmDistinctAddress){
