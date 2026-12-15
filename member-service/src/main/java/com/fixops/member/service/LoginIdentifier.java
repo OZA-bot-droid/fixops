@@ -12,12 +12,18 @@ public record LoginIdentifier(String value, boolean household) {
         if((email==null)==(loginId==null))throw invalid();
         if(loginId!=null){
             String normalized=loginId.strip().toLowerCase(Locale.ROOT);
-            if(!HOUSEHOLD.matcher(normalized).matches())throw invalid();
-            return new LoginIdentifier(normalized,true);
+            if(HOUSEHOLD.matcher(normalized).matches())return new LoginIdentifier(normalized,true);
+            return new LoginIdentifier(personalId(normalized),false);
         }
         String normalized=email.strip().toLowerCase(Locale.ROOT);
         if(normalized.isEmpty()||normalized.length()>255||!normalized.contains("@"))throw invalid();
         return new LoginIdentifier(normalized,false);
+    }
+    public static String personalId(String raw){
+        if(raw==null)throw invalid();
+        String normalized=raw.strip().toLowerCase(Locale.ROOT);
+        if(normalized.startsWith("hh-")||!normalized.matches("[a-z0-9][a-z0-9_-]{3,29}"))throw invalid();
+        return normalized;
     }
     private static ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
 }

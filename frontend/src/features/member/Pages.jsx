@@ -28,6 +28,7 @@ import { authHttp } from "../../api/authSession";
 import MyOrganizationsCard from "./MyOrganizationsCard";
 import PasswordResetForm from "./PasswordResetForm";
 import AccountEditFields from "./AccountEditFields";
+import PersonalLoginIdPanel from "./PersonalLoginIdPanel";
 import { explainError as explain } from "../../api/errors";
 import {
   Alert,
@@ -129,6 +130,10 @@ export function LoginPage() {
             return;
           }
 
+          if((mode==="household"&&!/^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(loginId.trim().toLowerCase()))||
+             (mode==="personal"&&!email.includes("@")&&!/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(email.trim().toLowerCase()))){
+            setError("선택한 계정 유형의 로그인 정보를 입력하세요.");return;
+          }
           setSubmitting(true);
           setError("");
 
@@ -136,7 +141,9 @@ export function LoginPage() {
             await signIn(
               mode === "household"
                 ? { loginId: loginId.trim().toLowerCase() }
-                : email,
+                : email.trim().includes("@")
+                  ? email.trim()
+                  : { loginId: email.trim().toLowerCase() },
               password,
             );
           } catch (e) {
@@ -181,11 +188,12 @@ export function LoginPage() {
           />
         ) : (
           <Field
-            label="이메일 주소"
-            type="email"
-            autoComplete="email"
-            placeholder="name@example.com"
+            label="아이디 또는 이메일"
+            type="text"
+            autoComplete="username"
+            placeholder="아이디 또는 이메일을 입력하세요"
             required
+            maxLength={255}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -250,6 +258,7 @@ export function LoginPage() {
           ) : (
             <p className="rounded-xl bg-fixops-background p-4 text-center text-xs leading-5 text-fixops-muted">
               세대 ID 또는 비밀번호를 잊으셨다면 관리사무소에 문의해 주세요.
+              <Link to="/household/reset-password" className="mt-2 block font-semibold text-fixops-primary! hover:underline">재설정 코드로 비밀번호 변경</Link>
             </p>
           )}
 
@@ -294,6 +303,7 @@ export function SignupPage() {
   const intent = onboardingIntent(search);
   const setIntent = (value) =>
     navigate("/signup" + onboardingQuery(value), { replace: true });
+  const [personalLoginId,setPersonalLoginId]=useState("");
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
@@ -323,6 +333,9 @@ export function SignupPage() {
           )
             return;
 
+          if(!/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(personalLoginId.trim().toLowerCase())){
+            setError("아이디는 영문 소문자·숫자·_·- 4~30자이며 hh-로 시작할 수 없습니다.");return;
+          }
           submitLock.current = true;
 
           setError("");
@@ -336,6 +349,7 @@ export function SignupPage() {
             // 기존 회원가입 API 호출
             await api.signup({
               email: signupEmail,
+              loginId: personalLoginId.trim().toLowerCase(),
               name,
               password: signupPassword,
             });
@@ -437,6 +451,10 @@ export function SignupPage() {
             </Link>
           </div>
         </aside>
+        <Field label="아이디" required autoComplete="username" value={personalLoginId}
+          onChange={e=>setPersonalLoginId(e.target.value.toLowerCase())} minLength={4} maxLength={30}
+          hint="영문 소문자·숫자·_·- 4~30자 (hh- 제외)"
+          disabled={pending || Boolean(msg)}/>
         <Field
           label="이메일 주소"
           type="email"
@@ -521,6 +539,38 @@ export function SignupPage() {
     </AuthShell>
   );
 }
+export function HouseholdPasswordResetPage(){
+  const {loggedIn,user}=useAuth();
+  const [loginId,setLoginId]=useState("");
+  const [code,setCode]=useState("");
+  const [password,setPassword]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [done,setDone]=useState(false);
+  const [error,setError]=useState("");
+  const lock=useRef(false);
+  if(loggedIn&&user)return <Navigate to="/member" replace/>;
+  const valid=/^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(loginId.trim().toLowerCase())&&/^[A-Za-z0-9_-]{43}$/.test(code.trim())&&password.length>=12&&new TextEncoder().encode(password).length<=72&&password===confirm;
+  async function submit(e){
+    e.preventDefault();if(lock.current||!valid||done)return;
+    lock.current=true;setBusy(true);setError("");
+    try{await authHttp.post("/members/household/password/reset",{loginId:loginId.trim().toLowerCase(),resetCode:code.trim(),newPassword:password});setDone(true);setCode("");setPassword("");setConfirm("");}
+    catch(e){setError(explain(e));}
+    finally{lock.current=false;setBusy(false);}
+  }
+  return <AuthShell title="세대 비밀번호 재설정" description="관리사무소에서 발급받은 재설정 코드를 입력하세요." backTo="/login?account=household">
+    {done?<div className="grid gap-4"><Alert tone="success">비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.</Alert><LinkButton to="/login?account=household" variant="primary" fullWidth>로그인</LinkButton></div>:
+    <form className="grid gap-4" onSubmit={submit}>
+      <Field label="세대 로그인 ID" required autoComplete="username" maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} disabled={busy}/>
+      <Field label="재설정 코드" required type="password" autoComplete="off" maxLength={43} value={code} onChange={e=>setCode(e.target.value)} disabled={busy}/>
+      <Field label="새 비밀번호" required type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} disabled={busy} hint="12자 이상, UTF-8 72바이트 이하"/>
+      <Field label="비밀번호 확인" required type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} disabled={busy}/>
+      {error&&<Alert tone="error">{error}</Alert>}
+      <Button type="submit" disabled={busy||!valid}>{busy?"처리 중…":"비밀번호 재설정"}</Button>
+    </form>}
+  </AuthShell>;
+}
+
 export function HouseholdActivationPage() {
   const { user, loggedIn, signIn, loading, signingIn, status } = useAuth();
 
@@ -1291,6 +1341,7 @@ export function ProfilePage() {
             "
               >
                 <AccountEditFields key={user?.id} kind="profile" user={user} />
+                <PersonalLoginIdPanel key={user?.id} user={user} />
 
                 <Field
                   label="이메일"

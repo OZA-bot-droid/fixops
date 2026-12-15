@@ -88,6 +88,7 @@ public class HouseholdLifecycleService {
         long version=number(row,"occupancy_version");
         // Revoke all authentication sessions even if already vacant; retries are safe.
         auth.revokeMemberSessions(member);
+        db.update("delete from household_password_reset_codes where member_id=?",member);
         db.update("delete from household_activation_codes where member_id=?",member);
         db.update("delete from password_reset_tokens where member_id=?",member);
         db.update("delete from member_phone_contacts where member_id=?",member);

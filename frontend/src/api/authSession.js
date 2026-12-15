@@ -430,6 +430,12 @@ export function signOut(all = false) {
 }
 
 // Update only the name; never overwrite memberships or tokens with a stale response.
+export function acceptPersonalLoginId(loginId,expectedGeneration,expectedMemberId){
+  assertGeneration(expectedGeneration);
+  if(state.status!=="authenticated"||state.user?.accountType==="HOUSEHOLD"||String(state.user?.id)!==String(expectedMemberId)||typeof loginId!=="string"||!/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(loginId))throw Error("AUTH_SESSION_CHANGED");
+  publish({user:{...state.user,loginId}});
+}
+
 export function acceptProfileName(
   member,
   expectedGeneration,

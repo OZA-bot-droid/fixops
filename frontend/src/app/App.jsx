@@ -27,6 +27,7 @@ import {
   LoginPage,
   SignupPage,
   HouseholdActivationPage,
+  HouseholdPasswordResetPage,
   PasswordResetPage,
   EmailFindPage,
   MemberHome,
@@ -148,6 +149,7 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/household/activate" element={<HouseholdActivationPage />} />
+            <Route path="/household/reset-password" element={<HouseholdPasswordResetPage />} />
             <Route path="/forgot-password" element={<PasswordResetPage />} />
             <Route path="/forgot-email" element={<EmailFindPage />} />
             <Route

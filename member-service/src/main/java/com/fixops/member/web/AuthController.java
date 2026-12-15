@@ -28,7 +28,9 @@ public class AuthController {
     }
 
     public record Signup(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 100) String password,
-                         @NotBlank @Size(max = 100) String name) {}
+                         @NotBlank @Size(max = 100) String name, @Size(max=30) String loginId) {
+        public Signup(String email,String password,String name){this(email,password,name,null);}
+    }
     public record Login(@Email @Size(max=255) String email, @Size(max=100) String loginId, @NotBlank @Size(max=100) String password) {
         public Login(String email,String password){this(email,null,password);}
     }
@@ -40,7 +42,8 @@ public class AuthController {
     public Map<String, Object> signup(@Valid @RequestBody Signup req) {
         limiter.check("signup-global", "all", 120, 60);
         limiter.check("signup-email", req.email().trim().toLowerCase(Locale.ROOT), 3, 3600);
-        var m = auth.signup(req.email(), req.password(), req.name());
+        // Keep legacy email-only clients compatible; new UI requires an ID.
+        var m = req.loginId()==null?auth.signup(req.email(), req.password(), req.name()):auth.signup(req.email(),req.password(),req.name(),req.loginId());
         return Api.ok(Map.of("id", m.id, "email", m.email, "emailVerified", m.emailVerified));
     }
 
@@ -85,6 +88,15 @@ public class AuthController {
     @GetMapping("/me")
     public Map<String, Object> me(JwtAuthenticationToken user) {
         return Api.ok(isHousehold(user)?auth.currentHousehold(Long.parseLong(user.getName()),sid(user),occupancy(user)):auth.currentMember(Long.parseLong(user.getName())));
+    }
+
+    public record LoginIdRegistration(@NotBlank @Size(max=30) String loginId,@NotBlank @Size(max=100) String currentPassword) {}
+    @PostMapping("/me/login-id")
+    public Map<String,Object> registerLoginId(@Valid @RequestBody LoginIdRegistration req,JwtAuthenticationToken user){
+        if(isHousehold(user))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        long id=Long.parseLong(user.getName());
+        limiter.check("personal-login-id-register",Long.toString(id),5,300);
+        return Api.ok(auth.registerPersonalLoginId(id,req.loginId(),req.currentPassword()));
     }
 
     public record ProfileUpdate(@NotBlank @Size(max = 100) String name) {}

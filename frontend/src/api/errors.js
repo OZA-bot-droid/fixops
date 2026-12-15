@@ -1,7 +1,10 @@
 import { fallbackErrorMessage } from "./errorFeedback.mjs";
 const messages = {
   EMAIL_VERIFICATION_REQUIRED: "이메일 인증을 먼저 완료해 주세요.",
-  INVALID_CREDENTIALS: "이메일 또는 세대 로그인 ID와 비밀번호를 확인해 주세요.",
+  INVALID_CREDENTIALS: "아이디 또는 이메일과 비밀번호를 확인해 주세요.",
+  LOGIN_ID_ALREADY_EXISTS: "이미 등록된 아이디입니다.",
+  LOGIN_ID_ALREADY_REGISTERED: "이미 아이디가 등록되어 있습니다.",
+  ACCOUNT_IDENTIFIER_CONFLICT: "이메일 또는 아이디가 이미 등록되어 있습니다.",
   EMAIL_ALREADY_EXISTS: "이미 등록된 이메일입니다.",
   INVALID_INPUT: "입력값을 확인해 주세요.",
   RATE_LIMITED: "요청 횟수 제한에 도달했습니다. 잠시 후 다시 시도해 주세요.",

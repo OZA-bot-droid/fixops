@@ -26,7 +26,9 @@ const operations = {
   HOUSEHOLD_GENERATE: "세대 계정 생성",
   HOUSEHOLD_ACTIVATION_ISSUE: "세대 활성화 코드 발급",
   HOUSEHOLD_ACTIVATE: "세대 계정 활성화",
-  HOUSEHOLD_RESET: "세대 계정 초기화",
+  HOUSEHOLD_RESET: "세대 계정 초기화 (퇴거)",
+  HOUSEHOLD_PASSWORD_RESET_ISSUE: "세대 비밀번호 재설정 코드 발급",
+  HOUSEHOLD_PASSWORD_RESET_COMPLETE: "세대 비밀번호 재설정 완료",
 };
 const states = {
   ACTIVE: "활성",

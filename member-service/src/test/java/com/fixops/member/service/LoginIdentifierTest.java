@@ -14,6 +14,13 @@ class LoginIdentifierTest {
         assertEquals("hh-3-12-1501",id.value());
         assertTrue(id.household());
     }
+    @Test void personalLoginIdNamespace(){
+        var id=LoginIdentifier.parse(null,"Manager_01");
+        assertEquals("manager_01",id.value());assertFalse(id.household());
+        assertThrows(ResponseStatusException.class,()->LoginIdentifier.personalId("hh-1-2-3"));
+        assertThrows(ResponseStatusException.class,()->LoginIdentifier.personalId("abc"));
+        assertThrows(ResponseStatusException.class,()->LoginIdentifier.personalId("a@b.com"));
+    }
     @Test void ambiguousOrMalformedIdentifiersAreDenied(){
         assertThrows(ResponseStatusException.class,()->LoginIdentifier.parse("a@b.com","hh-3-12-1501"));
         assertThrows(ResponseStatusException.class,()->LoginIdentifier.parse(null,null));
