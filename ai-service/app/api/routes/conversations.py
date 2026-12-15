@@ -1,6 +1,7 @@
 from copy import deepcopy
+from app.conversations.streaming import stream_agent_response, event, classify_stream_error
+from app.conversations.stream_sessions import detached_stream_tasks
 from uuid import UUID
-
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -36,13 +37,8 @@ from app.conversations.service import (
     send_conversation_message,
     start_conversation_message,
 )
-from app.conversations.streaming import stream_agent_response
 from app.db.connection import connect_database
 from app.db.repositories import conversation_repository as repo
-from app.db.repositories.idempotency_repository import (
-    IdempotencyConflict,
-    IdempotencyKeyReuse,
-)
 from app.schemas.auth import VerifiedUserContext
 from app.schemas.conversation import (
     ConversationCreate,
@@ -54,6 +50,13 @@ from app.schemas.conversation import (
     MessageCreate,
     SendMessageResponse,
 )
+from app.db.repositories.idempotency_repository import (
+    IdempotencyKeyReuse,
+    IdempotencyConflict,
+    request_hash,
+    load_completed_message_request,
+)
+
 from app.schemas.success import SuccessResponse, build_success_response
 
 router = APIRouter(
@@ -710,6 +713,11 @@ async def start_conversation_stream(
             execute,
             before_delivery=before_delivery,
             buffer_events=True,
+            detached_tasks=(
+                detached_stream_tasks
+                if user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN")
+                else None
+            ),
             allow_verified_deltas=(
                 user.account_type == "PERSONAL"
                 and user.role in ("ADMIN", "TECHNICIAN")
@@ -721,6 +729,122 @@ async def start_conversation_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+def _message_stream_key(user, conversation_id, request_key):
+    return (user.member_id, user.organization_id, user.occupancy_version,
+            conversation_id, request_key)
+
+
+def _can_resume_stream(user):
+    return user.account_type == "PERSONAL" and user.role in ("ADMIN", "TECHNICIAN")
+
+
+async def _check_message_stream_delivery(user, access_token, conversation_id, complex_id, sources):
+    current = await run_in_threadpool(
+        load_owned_conversation,
+        conversation_id=conversation_id,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        **user.occupancy_scope(),
+    )
+    if current is None or current["complex_id"] != complex_id:
+        raise HTTPException(404, "Conversation not found")
+    await require_chat_scope(user=user, complex_id=complex_id, access_token=access_token)
+    await require_stream_document_access(user, complex_id, access_token, sources)
+
+
+def _message_stream_response(stream):
+    return StreamingResponse(
+        stream, media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/{conversation_id}/messages/stream/{request_key}")
+async def resume_message_stream(
+    conversation_id: UUID,
+    request_key: UUID,
+    user: VerifiedUserContext = Depends(require_verified_user),
+    access_token: str = Depends(get_verified_access_token),
+):
+    """Reconnect to an existing request without starting another Agent."""
+    if not _can_resume_stream(user):
+        raise HTTPException(403, "Chat stream resume denied")
+
+    conversation = await run_in_threadpool(
+        load_owned_conversation,
+        conversation_id=conversation_id,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        **user.occupancy_scope(),
+    )
+    if conversation is None:
+        raise HTTPException(404, "Conversation not found")
+    complex_id = conversation["complex_id"]
+    await require_chat_scope(user=user, complex_id=complex_id, access_token=access_token)
+
+    session = detached_stream_tasks.get_session(
+        _message_stream_key(user, conversation_id, request_key),
+    )
+    if session is not None and session.role != user.role:
+        raise HTTPException(403, "Chat stream role changed")
+
+    # The frontend reads authorized history before reconnecting. If the pair
+    # was committed already, use the saved response instead of replaying deltas
+    # or displaying a second copy of the pending question.
+    result = await run_in_threadpool(
+        load_completed_message_request,
+        member_id=user.member_id,
+        organization_id=user.organization_id,
+        **user.occupancy_scope(),
+        conversation_id=conversation_id,
+        request_key=request_key,
+    )
+    if session is not None and result is None:
+        async def before_delivery():
+            await _check_message_stream_delivery(
+                user, access_token, conversation_id, complex_id, session.sources,
+            )
+        return _message_stream_response(
+            session.subscribe(before_delivery, include_question=True),
+        )
+
+    # No active producer: only a completed DB request can be resumed.
+    if not isinstance(result, dict) or not all(
+        isinstance(result.get(name), dict) for name in ("user_message", "assistant_message")
+    ):
+        raise HTTPException(404, "AI stream not found")
+    sources = result["assistant_message"].get("sources", [])
+    if not isinstance(sources, list):
+        raise HTTPException(403, "Invalid answer sources")
+
+    async def before_saved_delivery():
+        await _check_message_stream_delivery(
+            user, access_token, conversation_id, complex_id, sources,
+        )
+
+    async def read_saved(_on_event):
+        # Reuse the existing conversation history ACL and public Source filtering.
+        detail = await get_conversation_detail(conversation_id, user, access_token)
+        messages = {str(item["id"]): item for item in detail.data["messages"]}
+        safe = {}
+        for name, role in (("user_message", "user"), ("assistant_message", "assistant")):
+            item = messages.get(str(result[name].get("id")))
+            if item is None or item["role"] != role:
+                raise HTTPException(404, "AI stream not found")
+            safe[name] = item
+        return SendMessageResponse.model_validate(safe).model_dump(mode="json")
+
+    async def saved_stream():
+        try:
+            result = await read_saved(None)
+            await before_saved_delivery()
+            yield event("done", build_success_response(result).model_dump(mode="json"))
+        except Exception as exc:
+            yield event("error", classify_stream_error(exc))
+
+    return _message_stream_response(saved_stream())
 
 
 @router.post("/{conversation_id}/messages/stream")
@@ -783,19 +907,29 @@ async def send_message_stream(
         await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
         await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
 
-    return StreamingResponse(
-        stream_agent_response(
-            execute,
-            before_delivery=before_delivery,
-            buffer_events=True,
-            allow_verified_deltas=(
-                user.account_type == "PERSONAL"
-                and user.role in ("ADMIN", "TECHNICIAN")
+    if _can_resume_stream(user):
+        key = _message_stream_key(user, conversation_id, idempotency_key)
+        payload_hash = request_hash(
+            operation="MESSAGE", conversation_id=conversation_id,
+            complex_id=conversation["complex_id"], message=body.message, top_k=body.top_k,
+        )
+        session = detached_stream_tasks.start_session(
+            key, payload_hash, dependencies,
+            lambda: stream_agent_response(
+                execute, before_delivery=before_delivery, buffer_events=True,
+                allow_verified_deltas=True,
             ),
-        ),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-        },
-    )
+            role=user.role,
+            question=body.message,
+        )
+
+        async def check_subscriber():
+            await _check_message_stream_delivery(
+                user, access_token, conversation_id, conversation["complex_id"], session.sources,
+            )
+
+        return _message_stream_response(session.subscribe(check_subscriber))
+
+    return _message_stream_response(stream_agent_response(
+        execute, before_delivery=before_delivery, buffer_events=True,
+    ))

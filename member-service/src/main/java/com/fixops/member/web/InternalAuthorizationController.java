@@ -639,7 +639,7 @@ public class InternalAuthorizationController {
 
             @Positive Long locationId,
 
-            @NotBlank @Pattern(regexp = "REPORT_OWNER|REPORT_STAFF|BOOKING|WORKORDER|INVENTORY") String context,
+            @NotBlank @Pattern(regexp = "REPORT_OWNER|REPORT_STAFF|BOOKING|WORKORDER|INVENTORY|STATISTICS|STATISTICS_AUDIT") String context,
 
             @NotNull @Size(min = 1, max = 50) List<@NotNull @Positive Long> memberIds
 
@@ -672,8 +672,12 @@ public class InternalAuthorizationController {
 
         // 1. WorkOrder 서비스, 또는 Inventory 서비스(INVENTORY 용도로만) 호출 허용
         //    Inventory: 기술자 사용 내역의 처리자 이름 (기술자는 조직 회원 목록 API 권한이 없다, 2026-12-15)
-        boolean inventoryCaller = "inventory".equals(service) && scope != null && "INVENTORY".equals(scope.context());
-        if ((!"workorder".equals(service) && !inventoryCaller) || token == null) {
+        if (token == null || scope == null || scope.context() == null) throw denied();
+        boolean inventoryCaller = "inventory".equals(service) && "INVENTORY".equals(scope.context());
+        boolean workorderCaller = "workorder".equals(service) && Set.of(
+            "REPORT_OWNER", "REPORT_STAFF", "BOOKING", "WORKORDER", "STATISTICS", "STATISTICS_AUDIT"
+        ).contains(scope.context());
+        if (!workorderCaller && !inventoryCaller) {
 
             throw denied();
         }
@@ -712,6 +716,14 @@ public class InternalAuthorizationController {
                     new BookingOperationScope(scope.organizationId(), scope.complexId(), scope.locationId(),
                                               "BOOKING_READ"),
                     token);
+
+            // Statistics contexts must retain the exact operation/owner gate.
+            case "STATISTICS", "STATISTICS_AUDIT" -> {
+                if (scope.locationId() != null) throw denied();
+                checkWorkOrderOperation(service, credential,
+                    new WorkOrderOperationScope(scope.organizationId(), scope.complexId(),
+                        "STATISTICS".equals(scope.context()) ? "STATISTICS_READ" : "STATISTICS_AUDIT_READ"), token);
+            }
 
             // 작업지시 상세
             case "WORKORDER" -> checkWorkOrderOperation(
@@ -763,6 +775,9 @@ public class InternalAuthorizationController {
         params.add(scope.complexId());
 
 
+        // Statistics names are limited to active personal administrators in the same scope.
+        String statisticsFilter = ("STATISTICS".equals(scope.context()) || "STATISTICS_AUDIT".equals(scope.context()))
+            ? "AND m.account_type = 'PERSONAL' AND om.role = 'ADMIN'" : "";
         // 4. 회원 이름 조회
         String sql = """
                 SELECT DISTINCT
@@ -778,6 +793,7 @@ public class InternalAuthorizationController {
                   AND om.status = 'ACTIVE'
                   AND o.status = 'ACTIVE'
                   AND m.platform_admin = false
+                  %s
                   AND (
                       (
                           o.kind = 'FACTORY'
@@ -818,7 +834,7 @@ public class InternalAuthorizationController {
                       )
                   )
                 ORDER BY m.id
-                """.formatted(placeholders);
+                """.formatted(placeholders, statisticsFilter);
 
 
         // 5. 조회 결과 변환

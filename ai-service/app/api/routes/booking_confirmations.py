@@ -1,4 +1,4 @@
-"""명시적인 UI 확인을 거친 예약만 실행하는 별도 API."""
+"""명시적인 UI 확인을 거친 예약만 실행하는 별도 API"""
 import logging
 import time
 from datetime import date
@@ -56,23 +56,37 @@ class ConfirmRequest(Scope):
 
 def enabled(user):
     settings = get_settings()
-    if (user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN")
-            or not settings.mcp_tools_enabled or not settings.booking_tools_enabled
-            or not settings.booking_confirmation_enabled):
+
+    if (user.account_type != "PERSONAL"
+        or user.role not in ("ADMIN", "TECHNICIAN")
+        or not settings.mcp_tools_enabled
+        or not settings.booking_tools_enabled
+        or not settings.booking_confirmation_enabled
+    ):
         return False
+
     try:
         decode_confirmation_key(settings.workorder_grpc_confirmation_key)
     except ValueError:
         return False
+
     return True
 
 
 async def authorized(user, access_token, complex_id):
     if not enabled(user):
         raise HTTPException(403, "Booking confirmation unavailable")
-    await require_chat_scope(user=user, access_token=access_token, complex_id=complex_id)
+
+    await require_chat_scope(
+        user=user,
+        access_token=access_token,
+        complex_id=complex_id,
+    )
+
     return build_mcp_headers(
-        user=user, complex_id=complex_id, access_token=access_token,
+        user=user,
+        complex_id=complex_id,
+        access_token=access_token,
         service_key=get_settings().mcp_service_key,
     )
 
@@ -116,65 +130,118 @@ def success(data, response):
     return build_success_response(data)
 
 
-async def available(user, token, complex_id, headers, work_order_id, day):
+async def available(
+    user,
+    token,
+    complex_id,
+    headers,
+    work_order_id,
+    day
+):
     await authorize_booking_availability(
-        user=user, complex_id=complex_id, access_token=token,
+        user=user,
+        complex_id=complex_id,
+        access_token=token,
         work_order_ids=[work_order_id],
     )
-    result = await invoke_tool("get_available_slots",
-                               {"workOrderId": work_order_id, "date": day}, headers=headers)
+
+    result = await invoke_tool(
+        "get_available_slots",
+        {
+            "workOrderId": work_order_id,
+            "date": day
+        },
+        headers=headers
+    )
+
     if result.get("ok") is not True:
         raise HTTPException(409, "Booking availability could not be verified")
+
     await authorize_booking_availability(
-        user=user, complex_id=complex_id, access_token=token,
+        user=user,
+        complex_id=complex_id,
+        access_token=token,
         work_order_ids=[work_order_id],
     )
+
     return result["data"]
 
 
-def schedule_from(payload, *, user, complex_id, expected_id=None):
+def schedule_from(
+    payload,
+    *,
+    user,
+    complex_id,
+    expected_id=None
+):
     if payload.get("ok") is not True:
         raise ValueError("Booking query failed")
+
     data = payload["data"]
     item = data["schedule"]
     meta = payload["meta"]
     schedule_id = positive_id(item["scheduleId"])
     positive_id(item["workOrderId"])
+
     if (positive_id(item["organizationId"]) != user.organization_id
-            or item["complexId"] != complex_id
-            or meta["sourceService"] != "workorder"
-            or positive_id(meta["organizationId"]) != user.organization_id
-            or meta["complexId"] != complex_id
-            or meta["visibility"] != ("complex" if complex_id is not None else "organization")
-            or meta["resourceId"] != str(schedule_id)
-            or (expected_id is not None and schedule_id != expected_id)
-            or item["status"] not in (
-                "PENDING", "COUNTER_PROPOSED", "CONFIRMED", "REJECTED",
-                "CANCELLED", "COMPLETED", "EXPIRED")
-            or type(item["canCancel"]) is not bool):
+        or item["complexId"] != complex_id
+        or meta["sourceService"] != "workorder"
+        or positive_id(meta["organizationId"]) != user.organization_id
+        or meta["complexId"] != complex_id
+        or meta["visibility"] != ("complex" if complex_id is not None else "organization")
+        or meta["resourceId"] != str(schedule_id)
+        or (expected_id is not None and schedule_id != expected_id)
+        or item["status"] not in (
+            "PENDING", "COUNTER_PROPOSED", "CONFIRMED", "REJECTED",
+            "CANCELLED", "COMPLETED", "EXPIRED")
+        or type(item["canCancel"]) is not bool
+    ):
         raise ValueError("Booking scope or result mismatch")
+
     start, end = canonical_instant(item["startAt"]), canonical_instant(item["endAt"])
     create_schedule_hash(item["workOrderId"], start, end)
-    return {"scheduleId": schedule_id, "workOrderId": item["workOrderId"],
-            "startAt": start, "endAt": end, "status": item["status"],
-            "canCancel": item["canCancel"]}
+
+    return {
+        "scheduleId": schedule_id,
+        "workOrderId": item["workOrderId"],
+        "startAt": start,
+        "endAt": end,
+        "status": item["status"],
+        "canCancel": item["canCancel"]
+    }
 
 
-async def cancellation_target(schedule_id, *, headers, user, complex_id):
+async def cancellation_target(
+    schedule_id,
+    *,
+    headers,
+    user,
+    complex_id
+):
     try:
         result = await get_confirmation_target(schedule_id, headers=headers)
-        item = schedule_from(result, user=user, complex_id=complex_id, expected_id=schedule_id)
+        item = schedule_from(
+            result,
+            user=user,
+            complex_id=complex_id,
+            expected_id=schedule_id
+        )
+
     except Exception:
         raise HTTPException(403, "Cancellation target unavailable") from None
+
     if not item["canCancel"]:
         raise HTTPException(409, "Schedule cannot be cancelled")
+
     return item
 
 
 def select_slot(data, start):
+
     for slot in data["slots"]:
         if canonical_instant(slot["startAt"]) == start:
             return canonical_instant(slot["endAt"])
+
     raise HTTPException(409, "Selected slot is no longer available")
 
 
@@ -184,90 +251,177 @@ async def status(response: Response, user: VerifiedUserContext = Depends(require
 
 
 @router.post("/slots")
-async def slots(body: SlotsRequest, response: Response,
-                user: VerifiedUserContext = Depends(require_verified_user),
-                token: str = Depends(get_verified_access_token)):
+async def slots(
+    body: SlotsRequest,
+    response: Response,
+    user: VerifiedUserContext = Depends(require_verified_user),
+    token: str = Depends(get_verified_access_token)
+):
     headers = await authorized(user, token, body.complex_id)
-    data = await available(user, token, body.complex_id, headers,
-                           input_id(body.work_order_id), valid_date(body.date))
+    data = await available(
+        user,
+        token,
+        body.complex_id,
+        headers,
+        input_id(body.work_order_id),
+        valid_date(body.date)
+    )
+
     await require_chat_scope(user=user, access_token=token, complex_id=body.complex_id)
+
     return success({"slots": data["slots"], "timeZone": data["timeZone"]}, response)
 
 
 @router.post("/prepare")
-async def prepare(body: PrepareRequest, response: Response,
-                  user: VerifiedUserContext = Depends(require_verified_user),
-                  token: str = Depends(get_verified_access_token)):
+async def prepare(
+    body: PrepareRequest,
+    response: Response,
+    user: VerifiedUserContext = Depends(require_verified_user),
+    token: str = Depends(get_verified_access_token),
+):
+
     headers = await authorized(user, token, body.complex_id)
     reason = clean_reason(body.reason)
+
     if body.operation == "create_schedule":
         if body.schedule_id is not None:
             raise HTTPException(422, "Unexpected schedule identifier")
+
         work_order_id, day = input_id(body.work_order_id), valid_date(body.date)
         start = valid_instant(body.start_at)
         data = await available(user, token, body.complex_id, headers, work_order_id, day)
         end = select_slot(data, start)
-        payload = {"operation": body.operation, "workOrderId": work_order_id,
-                   "date": day, "startAt": start, "endAt": end, "reason": reason}
+
+        payload = {
+            "operation": body.operation,
+            "workOrderId": work_order_id,
+            "date": day,
+            "startAt": start,
+            "endAt": end,
+            "reason": reason,
+        }
+
     else:
         if any(v is not None for v in (body.work_order_id, body.date, body.start_at)) or not reason:
             raise HTTPException(422, "Invalid cancellation input")
+
         schedule_id = input_id(body.schedule_id)
         item = await cancellation_target(
-            schedule_id, headers=headers, user=user, complex_id=body.complex_id)
-        payload = {"operation": body.operation, **item, "reason": reason}
-    await require_chat_scope(user=user, access_token=token, complex_id=body.complex_id)
+            schedule_id,
+            headers=headers,
+            user=user,
+            complex_id=body.complex_id
+        )
+
+        payload = {
+            "operation": body.operation,
+            **item,
+            "reason": reason
+        }
+
+    await require_chat_scope(
+        user=user,
+        access_token=token,
+        complex_id=body.complex_id
+    )
+
     proposal_id = uuid4()
     expires_at = await run_in_threadpool(
-        repo.create, proposal_id=proposal_id, user=user,
-        complex_id=body.complex_id, payload=payload,
+        repo.create,
+        proposal_id=proposal_id,
+        user=user,
+        complex_id=body.complex_id,
+        payload=payload,
     )
-    return success({"proposalId": str(proposal_id), "expiresAt": expires_at,
-                    **public_payload(payload)}, response)
+
+    return success(
+        {
+            "proposalId": str(proposal_id),
+            "expiresAt": expires_at,
+            **public_payload(payload)
+        },
+        response
+    )
 
 
 def public_payload(payload):
     # Java int64 식별자를 JavaScript Number로 변환하지 않는다.
-    return {key: str(value) if key in ("scheduleId", "workOrderId") else value
-            for key, value in payload.items()}
+    return {
+        key: str(value)
+            if key in ("scheduleId", "workOrderId") else value
+            for key, value in payload.items()
+    }
 
 
 def command_arguments(payload, user, complex_id, proposal_id):
     operation = payload["operation"]
+
     if operation == "create_schedule":
+
         fields = {key: payload[key] for key in ("workOrderId", "startAt", "endAt", "reason")}
         resource = fields["workOrderId"]
-        digest = create_schedule_hash(resource, fields["startAt"], fields["endAt"], fields["reason"])
+
+        digest = create_schedule_hash(
+            resource,
+            fields["startAt"],
+            fields["endAt"],
+            fields["reason"],
+        )
+
         operation_name = "CREATE_SCHEDULE"
+
     else:
         fields = {key: payload[key] for key in ("scheduleId", "reason")}
         resource = fields["scheduleId"]
+
         digest = cancel_schedule_hash(resource, fields["reason"])
         operation_name = "CANCEL_SCHEDULE"
+
     key = str(proposal_id)
     confirmation = sign_confirmation(
         signing_key=decode_confirmation_key(get_settings().workorder_grpc_confirmation_key),
-        operation=operation_name, actor_id=user.member_id, organization_id=user.organization_id,
-        complex_id=complex_id, resource_id=resource, idempotency_key=key,
-        request_hash=digest, now_seconds=int(time.time()),
+        operation=operation_name,
+        actor_id=user.member_id,
+        organization_id=user.organization_id,
+        complex_id=complex_id,
+        resource_id=resource,
+        idempotency_key=key,
+        request_hash=digest,
+        now_seconds=int(time.time()),
     )
+
     return {"operation": operation, **fields, "idempotencyKey": key,
             "confirmationToken": confirmation}
 
 
-def verify_receipt(result, payload, user, complex_id):
-    item = schedule_from(result, user=user, complex_id=complex_id,
-                         expected_id=payload.get("scheduleId"))
+def verify_receipt(
+    result,
+    payload,
+    user,
+    complex_id
+):
+    item = schedule_from(
+        result,
+        user=user,
+        complex_id=complex_id,
+        expected_id=payload.get("scheduleId"),
+    )
     canonical_instant(result["data"]["processedAt"])
+
     if result["meta"]["operation"] != "BOOKING_WRITE":
         raise ValueError("Invalid booking receipt operation")
     if item["workOrderId"] != payload["workOrderId"]:
         raise ValueError("Booking receipt work order mismatch")
+
     if payload["operation"] == "create_schedule":
-        if (item["startAt"], item["endAt"]) != (payload["startAt"], payload["endAt"]):
+        if (item["startAt"], item["endAt"]) != (
+            payload["startAt"], payload["endAt"]
+        ):
             raise ValueError("Booking receipt slot mismatch")
-    elif item["status"] != "CANCELLED" or item["canCancel"]:
-        raise ValueError("Cancellation not confirmed")
+
+        if item["status"] != "CONFIRMED":
+            raise ValueError("Booking not confirmed")
+
     return public_payload(item)
 
 

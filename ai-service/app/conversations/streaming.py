@@ -88,6 +88,7 @@ async def stream_agent_response(
     before_delivery=None,
     buffer_events=False,
     allow_verified_deltas=False,
+    detached_tasks=None,
 ) -> AsyncIterator[str]:
     """진행 상태 및 권한 검증이 완료된 답변 Chunk를 SSE로 전달"""
 
@@ -96,7 +97,20 @@ async def stream_agent_response(
     ):
         raise ValueError("Verified streaming requires delivery authorization")
 
+    # 분리된 실행도 인증 및 전달 검증이 적용된 경로에서만 허용한다.
+    if detached_tasks is not None and (not buffer_events or before_delivery is None):
+        raise ValueError("Detached streaming requires delivery authorization")
+
     queue = asyncio.Queue(maxsize=32)
+    disconnected = False
+    delivery_failed = False
+    terminal = False
+
+    async def enqueue(item):
+        # 연결이 사라진 뒤에는 전송용 Queue에 쌓지 않는다.
+        # 최종 답변 저장과 멱등성 처리는 기존 execute가 담당한다.
+        if not disconnected:
+            await queue.put(item)
 
     emitted = False
     final_ready = False
@@ -138,7 +152,7 @@ async def stream_agent_response(
                 answer_parts.append(text)
 
                 # 소비자가 시간 및 크기 기준으로 묶고 전달 직전 권한을 검증
-                await queue.put(("verified_delta", {"text": text}))
+                await enqueue(("verified_delta", {"text": text}))
                 emitted = True
 
                 return
@@ -171,11 +185,19 @@ async def stream_agent_response(
         if name == "delta":
             emitted = True
 
-        await queue.put((name, data))
+        await enqueue((name, data))
 
     async def produce():
         try:
-            result = await execute(on_event)
+            if detached_tasks is None:
+                result = await execute(on_event)
+            else:
+                # Agent 외의 권한 검증 및 저장 시간도 포함하는 실행 상한.
+                try:
+                    async with asyncio.timeout(180):
+                        result = await execute(on_event)
+                except TimeoutError as exc:
+                    raise HTTPException(504, "Conversation execution timed out") from exc
             content = result["assistant_message"]["content"]
 
             # Streaming 답변과 최종 저장 응답의 정합성 검증
@@ -189,12 +211,12 @@ async def stream_agent_response(
 
             # Streaming을 수행하지 않은 경우 검증된 최종 답변 전달
             if not emitted:
-                await queue.put((
+                await enqueue((
                     "delta",
                     {"text": content},
                 ))
 
-            await queue.put((
+            await enqueue((
                 "done",
                 build_success_response(result).model_dump(mode="json"),
             ))
@@ -214,14 +236,22 @@ async def stream_agent_response(
                     type(exc).__name__,
                 )
 
-            await queue.put((
+            await enqueue((
                 "error",
                 classify_stream_error(exc),
             ))
 
     yield event("status", {"stage": "generating"})
 
-    task = asyncio.create_task(produce())
+    try:
+        task = (
+            asyncio.create_task(produce())
+            if detached_tasks is None
+            else detached_tasks.start(produce)
+        )
+    except HTTPException as exc:
+        yield event("error", classify_stream_error(exc))
+        return
 
     # 다른 Event를 먼저 꺼낸 경우 순서를 유지하기 위해 다음 반복에서 처리
     deferred = None
@@ -244,6 +274,7 @@ async def stream_agent_response(
                         await before_delivery()
 
                     except Exception as exc:
+                        delivery_failed = True
                         yield event(
                             "error",
                             classify_stream_error(exc),
@@ -300,6 +331,7 @@ async def stream_agent_response(
                     )
 
                 except Exception as exc:
+                    delivery_failed = True
                     yield event(
                         "error",
                         classify_stream_error(exc),
@@ -315,19 +347,28 @@ async def stream_agent_response(
                 last_delivery = now
                 first_chunk = False
 
+            # yield 직후 연결이 끊겨도 종료 Event가 재실행을 유발하지 않도록 한다.
+            terminal = name in ("done", "error")
             yield event(name, data)
 
-            if name in ("done", "error"):
+            if terminal:
                 break
 
     finally:
-        task.cancel()
-
-        with anyio.CancelScope(shield=True):
-            await asyncio.gather(
-                task,
-                return_exceptions=True,
-            )
+        if detached_tasks is not None and not delivery_failed and not terminal:
+            # 연결 종료와 실행 취소를 분리한다. 대기 중인 put도 해제한다.
+            disconnected = True
+            while not queue.empty():
+                queue.get_nowait()
+            # Registry가 Task를 강하게 참조하고 완료/서버 종료 시 정리한다.
+            # 연결 없는 동안에도 서비스의 저장 전후 인가 검증은 유지된다.
+        else:
+            task.cancel()
+            with anyio.CancelScope(shield=True):
+                await asyncio.gather(
+                    task,
+                    return_exceptions=True,
+                )
 
 
 async def stream_saved_response(execute) -> AsyncIterator[str]:

@@ -46,7 +46,35 @@ public class MemberAdminQueryService {
         AdminPermissionPolicy.requireOwner(db,org,actor);
         var rows=db.queryForList(SCOPE + """
             select l.id,l.actor_id,m.display_name as actor_name,l.operation,l.target_type,l.target_id,
-              l.before_state,l.after_state,l.occurred_at
+              l.before_state,l.after_state,l.occurred_at,
+              case
+                when l.target_type='membership' and l.operation in
+                  ('MEMBER_ROLE_CHANGE','MEMBER_DEACTIVATE','ADMIN_DELEGATION_ACTIVATE','ADMIN_PERMISSION_REPLACE','ADMIN_DELEGATION_REVOKE','ADMIN_OWNER_TRANSFER')
+                  then (select tm.display_name from members tm where tm.id::text=l.target_id and tm.account_type='PERSONAL' and not tm.platform_admin
+                    and exists(select 1 from organization_members om where om.organization_id=l.organization_id and om.member_id=tm.id))
+                when l.target_type='membership' and l.operation in ('JOIN_REQUEST','JOIN_DECISION')
+                  then (select tm.display_name from members tm where tm.id::text=l.target_id and tm.account_type='PERSONAL' and not tm.platform_admin
+                    and exists(select 1 from join_requests j where j.organization_id=l.organization_id and j.member_id=tm.id))
+                when l.target_type='membership' and l.operation in
+                  ('INVITATION_CREATE','INVITATION_ACCEPT','ADMIN_INVITATION_CREATE','ADMIN_INVITATION_ACCEPT','ADMIN_INVITATION_REVOKE','ADMIN_INVITATION_SCOPE_CHANGE','ADMIN_INVITATION_PERMISSION_CHANGE')
+                  then (select coalesce(nullif(btrim(tm.display_name),''),'초대 대상 이름 미확인') from invitations i
+                    left join members tm on tm.id=i.accepted_by and tm.account_type='PERSONAL' and not tm.platform_admin
+                    where i.id::text=l.target_id and i.organization_id=l.organization_id)
+                when l.target_type='complex' or (l.target_type='household' and l.operation='HOUSEHOLD_GENERATE')
+                  then (select c.display_name from apartment_complexes c join allowed_complexes ac on ac.complex_id=c.id where c.id::text=l.target_id limit 1)
+                when l.target_type='household'
+                  then (select concat_ws(' ',nullif(btrim(h.building_no),''),nullif(btrim(h.unit_no),'')) from household_accounts h
+                    join allowed_complexes ac on ac.complex_id=h.complex_id where h.member_id::text=l.target_id and h.organization_id=l.organization_id limit 1)
+                when l.target_type='roster_entry'
+                  then (select concat_ws(' ',nullif(btrim(e.building_no),''),nullif(btrim(e.unit_no),'')) from roster_entries e
+                    join resident_rosters r on r.id=e.roster_id join allowed_complexes ac on ac.complex_id=r.complex_id
+                    where e.id::text=l.target_id and r.organization_id=l.organization_id limit 1)
+                when l.target_type='roster_import'
+                  then (select c.display_name || ' · 명부 반영' from roster_import_jobs j join resident_rosters r on r.id=j.roster_id
+                    join allowed_complexes ac on ac.complex_id=r.complex_id join apartment_complexes c on c.id=r.complex_id
+                    where j.id::text=l.target_id and j.organization_id=l.organization_id and r.organization_id=l.organization_id limit 1)
+                else null
+              end as target_name
             from audit_logs l join members m on m.id=l.actor_id
             where l.organization_id=? and (?='' or l.operation=?)
               and (?=0 or l.occurred_at>=now()-make_interval(days => ?))

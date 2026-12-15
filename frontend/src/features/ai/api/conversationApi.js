@@ -91,13 +91,15 @@ export async function fetchConversationDetail({
   return unwrap(response);
 }
 
-async function postConversationStream({
+async function requestConversationStream({
   endpoint,
+  method = "post",
   organizationId,
   payload,
   requestKey,
   onDelta,
   onStatus,
+  onPendingUser,
   signal,
 }) {
 
@@ -133,13 +135,16 @@ async function postConversationStream({
   resetIdleTimeout();
 
   try {
-    const response = await api.post(endpoint, payload, {
+    const response = await api.request({
+      url: endpoint,
+      method,
+      data: payload,
       adapter: streamAdapter,
       responseType: "stream",
       headers: {
         Accept: "text/event-stream",
         ...orgHeaders(organizationId),
-        "Idempotency-Key": requestKey,
+        ...(method === "post" ? { "Idempotency-Key": requestKey } : {}),
       },
       signal: controller.signal,
       timeout: 0,
@@ -151,11 +156,17 @@ async function postConversationStream({
     const parser = createSseParser(({ name, data: raw }) => {
 
       if (getGeneration() !== generation) throw new Error("AUTH_STATE_CHANGED");
-      if (!["status", "delta", "done", "error"].includes(name)) return;
+      if (!["status", "delta", "done", "error", "pending_user"].includes(name)) return;
       const data = JSON.parse(raw);
 
       if (name === "status") onStatus?.(data);
       else if (name === "delta") onDelta?.(data.text ?? "");
+      else if (name === "pending_user") {
+        if (method !== "get" || typeof data.content !== "string" || !data.content.trim()) {
+          throw new Error("STREAM_INCOMPLETE");
+        }
+        onPendingUser?.(data.content);
+      }
 
       else if (name === "done") {
         if (
@@ -227,7 +238,7 @@ export function startConversationStream({
   onStatus,
   signal,
 }) {
-  return postConversationStream({
+  return requestConversationStream({
     endpoint: `${BASE}/start/stream`,
     organizationId,
     payload: { complex_id: complexId, message, top_k: 3 },
@@ -247,7 +258,7 @@ export function sendConversationMessageStream({
   onStatus,
   signal,
 }) {
-  return postConversationStream({
+  return requestConversationStream({
     endpoint: `${BASE}/${conversationId}/messages/stream`,
     organizationId,
     payload: { message, top_k: 3 },
@@ -255,6 +266,17 @@ export function sendConversationMessageStream({
     onDelta,
     onStatus,
     signal,
+  });
+}
+
+// 재접속은 읽기 전용 GET이며 질문을 다시 전송하지 않는다.
+export function resumeConversationMessageStream({
+  organizationId, conversationId, requestKey, onDelta, onStatus, onPendingUser, signal,
+}) {
+  return requestConversationStream({
+    method: "get",
+    endpoint: `${BASE}/${conversationId}/messages/stream/${requestKey}`,
+    organizationId, onDelta, onStatus, onPendingUser, signal,
   });
 }
 

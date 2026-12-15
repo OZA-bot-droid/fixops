@@ -13,3 +13,12 @@ test("scope and bigint cursor are exact",()=>{
  for(const value of [{...page,organizationId:"3"},{...page,complexId:"3"},{...page,nextBeforeId:"9"},{...page,items:[...page.items].reverse()},{...page,items:[item("9007199254740994"),item("9007199254740994")]}])assert.throws(()=>validateStatisticsAuditPage(value,1,2,null,2));
  assert.throws(()=>validateStatisticsAuditPage(page,1,2,"9007199254740994",2));
 });
+
+
+test("actorName is optional but cannot identify an unknown actor",()=>{
+ const valid={...page,items:[{...page.items[0],actorName:"김관리"},page.items[1]]};
+ assert.equal(validateStatisticsAuditPage(valid,1,2,null,2),valid);
+ for(const actorName of [123,{}," "])assert.throws(()=>validateStatisticsAuditPage({...page,items:[{...page.items[0],actorName},page.items[1]]},1,2,null,2));
+ const unknown={...page.items[0],actorId:null,membershipId:null,outcome:"FAILED",failureType:"BusinessException",actorName:"김관리"};
+ assert.throws(()=>validateStatisticsAuditPage({...page,items:[unknown,page.items[1]]},1,2,null,2));
+});

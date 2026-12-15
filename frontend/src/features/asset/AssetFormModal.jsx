@@ -38,6 +38,7 @@ export default function AssetFormModal({
   const [locationIds, setLocationIds] = useState([]);
   const [locationSearch, setLocationSearch] = useState("");
   const [locationSearchDraft, setLocationSearchDraft] = useState("");
+  const [buildingsOnly, setBuildingsOnly] = useState(false);
   const [categoryId, setCategoryId] = useState(asset ? String(asset.categoryId) : "");
   const [name, setName] = useState(asset?.name || "");
   const [description, setDescription] = useState(asset?.description || "");
@@ -50,18 +51,16 @@ export default function AssetFormModal({
   const locationPaths = useMemo(() => locationPathMap(locations), [locations]);
   const filteredLocationOptions = useMemo(() => {
     const query = normalizeLocationSearch(locationSearch);
-    if (!query) return locationOptions;
-    return locationOptions.filter(location => [location.name, location.code,
-      locationPaths.get(String(location.id))].some(value => normalizeLocationSearch(value).includes(query)));
-  }, [locationOptions, locationPaths, locationSearch]);
+    return locationOptions.filter(location => {
+      if (buildingsOnly && location.locationType !== "BUILDING") return false;
+      return !query || [location.name, location.code, locationPaths.get(String(location.id))]
+        .some(value => normalizeLocationSearch(value).includes(query));
+    });
+  }, [locationOptions, locationPaths, locationSearch, buildingsOnly]);
   const visibleLocationIds = filteredLocationOptions.map(location => String(location.id));
-  const visibleBuildingIds = filteredLocationOptions
-    .filter(location => location.locationType === "BUILDING")
-    .map(location => String(location.id));
   const allVisibleLocationsSelected = visibleLocationIds.length > 0
     && visibleLocationIds.every(id => locationIds.includes(id));
-  const allVisibleBuildingsSelected = visibleBuildingIds.length > 0
-    && visibleBuildingIds.every(id => locationIds.includes(id));
+  const hiddenSelectionCount = locationIds.filter(id => !visibleLocationIds.includes(id)).length;
 
   function toggleLocation(id) {
     setLocationIds(current => current.includes(id)
@@ -74,13 +73,6 @@ export default function AssetFormModal({
     setLocationIds(current => allVisibleLocationsSelected
       ? current.filter(id => !visible.has(id))
       : [...new Set([...current, ...visibleLocationIds])]);
-  }
-
-  function toggleVisibleBuildings() {
-    const visible = new Set(visibleBuildingIds);
-    setLocationIds(current => allVisibleBuildingsSelected
-      ? current.filter(id => !visible.has(id))
-      : [...new Set([...current, ...visibleBuildingIds])]);
   }
 
   useEffect(() => {
@@ -227,15 +219,17 @@ export default function AssetFormModal({
               </div>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                 {kind === "BUILDING" && <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
-                  <input type="checkbox" checked={allVisibleBuildingsSelected} disabled={busy || !visibleBuildingIds.length} onChange={toggleVisibleBuildings} />
-                  전체 동 선택
+                  <input type="checkbox" checked={buildingsOnly} disabled={busy} onChange={event => setBuildingsOnly(event.target.checked)} />
+                  동만 보기
                 </label>}
                 <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
                   <input type="checkbox" checked={allVisibleLocationsSelected} disabled={busy || !visibleLocationIds.length} onChange={toggleVisibleLocations} />
                   전체 선택
                 </label>
               </div>
-              <span className="text-xs text-fixops-muted">{locationIds.length}개 위치 선택</span>
+              <span className="text-xs text-fixops-muted">
+                {locationIds.length}개 위치 선택{hiddenSelectionCount > 0 && ` · 목록 밖 선택 ${hiddenSelectionCount}개`}
+              </span>
               <div className="max-h-56 overflow-y-auto rounded-xl border border-fixops-border p-2">
                 {filteredLocationOptions.length ? filteredLocationOptions.map(location => {
                   const id = String(location.id);

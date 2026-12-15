@@ -200,3 +200,29 @@ def renew_request(
             (member_id, organization_id, occupancy_version, operation, request_key, owner_token),
         )
         return cursor.rowcount == 1
+
+
+def load_completed_message_request(
+    *,
+    member_id: int,
+    organization_id: int,
+    occupancy_version: int = 0,
+    conversation_id: UUID,
+    request_key: UUID,
+) -> dict | None:
+    """Read only a completed MESSAGE; never claim or restart a missing request."""
+    with connect_database() as connection:
+        with connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                """
+                SELECT response_body
+                FROM ai_message_requests
+                WHERE member_id = %s AND organization_id = %s
+                  AND occupancy_version = %s AND conversation_id = %s
+                  AND operation = 'MESSAGE' AND request_key = %s
+                  AND status = 'COMPLETED'
+                """,
+                (member_id, organization_id, occupancy_version, conversation_id, request_key),
+            )
+            row = cursor.fetchone()
+            return row["response_body"] if row else None

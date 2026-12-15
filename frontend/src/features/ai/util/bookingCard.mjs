@@ -1,5 +1,25 @@
 // Assistant text is only a selection hint, never a booking authorization.
 // Only a fresh explicit create request and an availability source can prepare a card.
+
+// 한국어 시간 표현을 HH:mm 형식으로 변환
+function normalizeKoreanTime(value) {
+  return value.replace(
+    /(?<![가-힣\d])(오전|오후)\s*(1[0-2]|[1-9])\s*시(?:\s*([0-5]?\d)\s*분)?(?!\s*[\d:반])/gu,
+    (_, period, hour, minute) => {
+      const hours =
+        Number(hour) % 12 + (period === "오후" ? 12 : 0);
+
+      const minutes = Number(minute ?? 0);
+
+      return (
+        String(hours).padStart(2, "0") +
+        ":" +
+        String(minutes).padStart(2, "0")
+      );
+    }
+  );
+}
+
 export function bookingCandidate(question, assistant) {
   if (typeof question !== "string" || !assistant || typeof assistant.content !== "string") return null;
   if (!/예약\s*(?:해\s*줘|해\s*주|해\s*주세요|해\s*달|하겠|할래|하고\s*싶|하자|생성|등록|잡아|부탁|신청)|예약\s*(?:하겠습니다|합니다)/u.test(question)
@@ -10,13 +30,23 @@ export function bookingCandidate(question, assistant) {
   const ids = [...new Set(sources.map((s) => /^workorder:([1-9]\d{0,18})$/.exec(s.resource_id)?.[1]))];
   if (ids.length !== 1 || !ids[0] || BigInt(ids[0]) > 9223372036854775807n) return null;
 
+  const normalizedQuestion = normalizeKoreanTime(question);
+
+  // 변환되지 않은 오전·오후 표현은 모호한 시간으로 처리
+  if (/오전|오후/u.test(normalizedQuestion)) return null;
+
   const times = (value) => [...value.matchAll(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)]
     .map((m) => m[1].padStart(2, "0") + ":" + m[2]);
-  const requested = [...new Set(times(question))];
-  if (requested.length < 1 || requested.length > 2) return null;
-  if (requested.length === 2 && !/\d:\d{2}\s*[~～–—-]\s*\d{1,2}:\d{2}/u.test(question)) return null;
 
-  const answer = assistant.content.replace(/\*/g, "");
+  const requested = [...new Set(times(normalizedQuestion))];
+
+  if (requested.length < 1 || requested.length > 2) return null;
+
+  if (requested.length === 2 && !/\d:\d{2}\s*[~～–—-]\s*\d{1,2}:\d{2}/u.test(normalizedQuestion)) return null;
+
+  const answer = assistant.content
+    .replace(/\*/g, "")
+    .replace(/\\([~～–—-])/gu, "$1");
   const datePattern = /(?<!\d)(\d{4})(?:년\s*|-)(\d{1,2})(?:월\s*|-)(\d{1,2})(?:일)?(?!\d)/gu;
   const dates = [...new Set([...answer.matchAll(datePattern)].map((m) =>
     m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0")))];
