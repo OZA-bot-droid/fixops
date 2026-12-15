@@ -267,6 +267,7 @@ public class StockService {
                             + "WHERE b.part_id = ? AND p.organization_id = ? FOR UPDATE OF b",
                     (rs, i) -> new LockedStock(rs.getInt("quantity"), rs.getString("status")),
                     r.partId(), organizationId);
+            // 존재 확인
             if (locked.isEmpty()) {
                 throw new PartNotFoundException(r.partId());   // 없는 부품이거나 남의 단지 부품 (404)
             }
