@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import useModalPresence from "./useModalPresence";
 import useDialogLifecycle from "./useDialogLifecycle";
 import SelectField from "./SelectField";
@@ -6,6 +6,8 @@ import Icon from "./Icon";
 export { default as CustomSelect } from "./CustomSelect";
 import { buttonBase, buttonVariants, buttonSizes } from "./buttonStyles";
 export { default as LinkButton } from "./LinkButton";
+export { default as Icon } from "./Icon";
+export { default as AuthBackButton } from "./AuthBackButton";
 export function Button({
   variant = "primary",
   size = "md",
@@ -42,9 +44,19 @@ export function Field({
 }) {
   const internalId = useId();
   const id = givenId || internalId;
+  const [passwordVisible, setPasswordVisible] = useState(false);
+
+  const isPassword = as === "input" && props.type === "password";
+
+  useEffect(() => {
+    setPasswordVisible(false);
+  }, [props.type, props.disabled, props.readOnly]);
   const classes = `fixops-field-control fixops-input-control h-[46px] w-full px-4 text-[13px] placeholder:text-fixops-muted ${className}`;
   // fixops-v61: keep validation semantics consistent across native fields.
-  const invalid = !!error || props["aria-invalid"] === true || props["aria-invalid"] === "true";
+  const invalid =
+    !!error ||
+    props["aria-invalid"] === true ||
+    props["aria-invalid"] === "true";
   const describedBy =
     [props["aria-describedby"], hint && `${id}-hint`, error && `${id}-error`]
       .filter(Boolean)
@@ -76,6 +88,36 @@ export function Field({
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
         />
+      ) : isPassword ? (
+        <div className="relative min-w-0">
+          <input
+            id={id}
+            {...props}
+            type={passwordVisible ? "text" : "password"}
+            className={`${classes} pr-14!`}
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+          />
+
+          <Button
+            type="button"
+            variant="icon"
+            size="icon"
+            disabled={props.disabled || props.readOnly}
+            className="
+        absolute right-1 top-1/2
+        size-10! -translate-y-1/2
+        rounded-[9px]
+        focus-visible:outline-2
+        focus-visible:outline-fixops-primary
+      "
+            onClick={() => setPasswordVisible((v) => !v)}
+            aria-label={passwordVisible ? "비밀번호 숨기기" : "비밀번호 표시"}
+            aria-controls={id}
+          >
+            <Icon name={passwordVisible ? "eye-off" : "eye"} size={20} />
+          </Button>
+        </div>
       ) : (
         <input
           id={id}
@@ -165,7 +207,12 @@ export function StatusBadge({ status, label }) {
     <span
       className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${Object.hasOwn(tones, status) ? tones[status] : "bg-slate-100 text-slate-700"}`}
     >
-      {label ?? (Object.hasOwn(names, status) ? names[status] : (typeof status === "string" && status ? status : "—"))}
+      {label ??
+        (Object.hasOwn(names, status)
+          ? names[status]
+          : typeof status === "string" && status
+            ? status
+            : "—")}
     </span>
   );
 }
@@ -195,9 +242,15 @@ export function EmptyState({ title = "표시할 데이터가 없습니다.", mes
 }
 export function ModalCloseButton({ onClose, disabled = false }) {
   return (
-    <Button variant="icon" size="icon" type="button"
-      className="fixops-modal-close" onClick={onClose}
-      disabled={disabled} aria-label="닫기">
+    <Button
+      variant="icon"
+      size="icon"
+      type="button"
+      className="fixops-modal-close"
+      onClick={onClose}
+      disabled={disabled}
+      aria-label="닫기"
+    >
       <Icon name="close" size={20} />
     </Button>
   );
@@ -257,7 +310,9 @@ export function Modal({
         <div className="my-5 border-t border-fixops-border" />
         {contentClassName ? (
           <div className={contentClassName}>{children}</div>
-        ) : children}
+        ) : (
+          children
+        )}
         {footer && (
           <div className="fixops-modal-footer mt-6 flex justify-end gap-2 border-t border-fixops-border pt-5">
             {footer}

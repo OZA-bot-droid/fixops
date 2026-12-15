@@ -158,6 +158,21 @@ const paths = {
       <path d="M4 21V3h13v11M8 7h1m3 0h1M8 11h1m3 0h1M8 15h1m3 6H4m14-6v8m-4-4h8" />
     </>
   ),
+  eye: (
+    <>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+
+  "eye-off": (
+    <>
+      <path d="m3 3 18 18" />
+      <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+      <path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-2 2.9" />
+      <path d="M6.2 6.2C3.5 8.2 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4.2-.9" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 20, className = "" }) {

@@ -293,7 +293,14 @@ function ImportJob({ complexId, initial }) {
               )}
             </div>
           )}
-          <ListPager mode="offset" page={page} totalPages={pages} loading={loading} busy={busy} onPage={setPage}/>
+          <ListPager
+            mode="offset"
+            page={page}
+            totalPages={pages}
+            loading={loading}
+            busy={busy}
+            onPage={setPage}
+          />
           {job.status === "PREVIEW" && moveOut > 0 && (
             <label className="flex items-start gap-2 text-sm">
               <input
@@ -447,7 +454,7 @@ function RosterImport({ complexId }) {
   );
 }
 export default function RosterManagementPage() {
-  const scope=useOrganization();
+  const scope = useOrganization();
   const {
     activeOrganizationKind,
     activeOrganizationId,
@@ -455,7 +462,7 @@ export default function RosterManagementPage() {
     activeComplexId,
     complexes,
   } = scope;
-  const writable=allowsAdminOperation(scope,"ROSTER_WRITE");
+  const writable = allowsAdminOperation(scope, "ROSTER_WRITE");
   const complex = complexes.find(
     (c) => String(c.id) === String(activeComplexId),
   );
@@ -463,7 +470,7 @@ export default function RosterManagementPage() {
     <>
       <PageHeader
         title="입주자 명부 관리 (선택 사항)"
-        description={activeOrganizationName || "업무 조직"}
+        description="입주자 명부를 등록하고 세대별 입주 정보 및 거주 상태를 관리합니다."
       />
       {activeOrganizationKind !== "BUILDING" ||
       !complex ||
@@ -473,15 +480,36 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <div className="flex flex-wrap gap-2"><LinkButton to="/households/manage" variant="primary">세대 계정 관리</LinkButton></div>
+            <div className="flex flex-wrap gap-2">
+              <LinkButton to="/households/manage" variant="primary">
+                세대 계정 관리
+              </LinkButton>
+            </div>
           </div>
-          <Alert>세대 계정 발급에 XLSX 명부는 필수가 아닙니다. 명부는 입주민 정보 관리 자료이며, 정보 등록만으로 인증이나 계정 활성화가 완료되지 않습니다. 명부 퇴거와 세대 계정 초기화는 현재 별도 처리됩니다.</Alert>
-          {writable&&<ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />}
-          <ResidentExitPanel key={`roster:${activeOrganizationId}:${activeComplexId}`} organizationId={activeOrganizationId} complexId={activeComplexId} writable={writable} />
-          {writable&&<RosterImport
-            key={activeOrganizationId + ":" + activeComplexId}
+          <Alert>
+            세대 계정 발급에 XLSX 명부는 필수가 아닙니다. 명부는 입주민 정보
+            관리 자료이며, 정보 등록만으로 인증이나 계정 활성화가 완료되지
+            않습니다. 명부 퇴거와 세대 계정 초기화는 현재 별도 처리됩니다.
+          </Alert>
+          {writable && (
+            <ManualResidentEntry
+              key={activeOrganizationId + ":" + activeComplexId}
+              organizationId={activeOrganizationId}
+              complexId={activeComplexId}
+            />
+          )}
+          <ResidentExitPanel
+            key={`roster:${activeOrganizationId}:${activeComplexId}`}
+            organizationId={activeOrganizationId}
             complexId={activeComplexId}
-          />}
+            writable={writable}
+          />
+          {writable && (
+            <RosterImport
+              key={activeOrganizationId + ":" + activeComplexId}
+              complexId={activeComplexId}
+            />
+          )}
         </>
       )}
     </>
