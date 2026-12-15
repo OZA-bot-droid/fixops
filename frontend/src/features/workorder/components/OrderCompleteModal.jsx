@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert, Button, Field, Modal } from "../../../components/ui";
+import { AnimatedAccordion } from "./AnimatedAccordion";
 
 import { orders } from "../api/workOrderApi";
 
@@ -44,6 +45,7 @@ export function OrderCompleteModal({
   // 부품 사용 내역 및 반환 수량
   const [usages, setUsages] = useState([]);
   const [quantities, setQuantities] = useState({});
+  const [usageExpanded, setUsageExpanded] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -416,16 +418,6 @@ export function OrderCompleteModal({
 
       refreshRequired.current = true;
 
-      await returnWorkOrderPartUsage(
-        requestScope,
-        {
-          usageId: item.usageId,
-          quantity: item.quantity,
-          reason: item.reason,
-        },
-        item.operationKey,
-      );
-
       /**
        * 사용 기록별 순차 반환
        */
@@ -621,194 +613,204 @@ export function OrderCompleteModal({
           </div>
         </div>
 
-        {/* 부품 사용 내역 제목 */}
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-bold">부품 사용 내역</h3>
-
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={inputDisabled}
-            onClick={reload}
-          >
-            {loading ? "조회 중…" : "최신 정보 조회"}
-          </Button>
-        </div>
-
-        {/* 부품 사용 내역 */}
-        <div className="grid max-h-[48vh] gap-3 overflow-y-auto">
-          {loading && (
-            <p className="py-5 text-center text-sm text-fixops-muted">
-              부품 사용 내역을 조회하고 있습니다.
-            </p>
-          )}
-
-          {!loading && loaded && !grouped.error && groups.length === 0 && (
-            <div className="rounded-xl border p-4 text-sm">
-              본인이 등록한 부품 사용 내역이 없습니다.
+        {/* 부품 사용 내역: 공통 아코디언, 기본 접힘 */}
+        <AnimatedAccordion
+          expanded={usageExpanded}
+          onToggle={() => setUsageExpanded((previous) => !previous)}
+          summary={
+            <span className="min-w-0 font-semibold">
+              부품 사용 내역{" "}
+              <span className="text-xs font-normal text-fixops-muted">
+                ({loading ? "조회 중…" : `${groups.length}종`})
+              </span>
+            </span>
+          }
+        >
+          <div className="grid min-w-0 gap-3 border-t border-fixops-border p-4">
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={inputDisabled}
+                onClick={reload}
+              >
+                {loading ? "조회 중…" : "최신 정보 조회"}
+              </Button>
             </div>
-          )}
 
-          {!loading &&
-            groups.map((group) => {
-              const key = String(group.partId);
+            {loading && (
+              <p className="py-5 text-center text-sm text-fixops-muted">
+                부품 사용 내역을 조회하고 있습니다.
+              </p>
+            )}
 
-              const quantity = quantities[key] ?? "0";
+            {!loading && loaded && !grouped.error && groups.length === 0 && (
+              <div className="rounded-xl border border-fixops-border p-4 text-sm">
+                본인이 등록한 부품 사용 내역이 없습니다.
+              </div>
+            )}
 
-              const number = Number(quantity);
+            {!loading &&
+              groups.map((group) => {
+                const key = String(group.partId);
 
-              const valid =
-                quantity.trim() !== "" &&
-                Number.isSafeInteger(number) &&
-                number >= 0 &&
-                number <= group.returnable;
+                const quantity = quantities[key] ?? "0";
 
-              const finalQuantity =
-                group.currentQuantity - (valid ? number : 0);
+                const number = Number(quantity);
 
-              return (
-                <div key={key} className="grid gap-3 rounded-xl border p-4">
-                  {/* 부품명 및 SKU */}
-                  <div>
-                    <p className="text-xs text-fixops-muted">{group.sku}</p>
+                const valid =
+                  quantity.trim() !== "" &&
+                  Number.isSafeInteger(number) &&
+                  number >= 0 &&
+                  number <= group.returnable;
 
-                    <p className="font-bold">{group.partName}</p>
-                  </div>
+                const finalQuantity =
+                  group.currentQuantity - (valid ? number : 0);
 
-                  {/* 합산된 부품 사용 수량 */}
-                  <div className="grid grid-cols-3 gap-2">
+                return (
+                  <div key={key} className="grid gap-3 rounded-xl border border-fixops-border p-4">
+                    {/* 부품명 및 SKU */}
                     <div>
-                      <p className="text-xs text-fixops-muted">등록 수량</p>
+                      <p className="text-xs text-fixops-muted">{group.sku}</p>
 
-                      <p className="font-semibold">{group.quantity}개</p>
+                      <p className="font-bold">{group.partName}</p>
                     </div>
 
-                    <div>
-                      <p className="text-xs text-fixops-muted">반환 가능</p>
+                    {/* 합산된 부품 사용 수량 */}
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <p className="text-xs text-fixops-muted">등록 수량</p>
 
-                      <p className="font-semibold text-emerald-600">
-                        {group.returnable}개
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-fixops-muted">최종 사용</p>
-
-                      <p className="font-semibold">{finalQuantity}개</p>
-                    </div>
-                  </div>
-
-                  {/* 본인 부품 반환 수량 입력 */}
-                  {group.returnable > 0 ? (
-                    <div className="grid gap-2 border-t pt-3">
-                      <div className="flex justify-between gap-2">
-                        <label
-                          htmlFor={`return-${key}`}
-                          className="text-sm font-medium"
-                        >
-                          미사용 반환 수량
-                        </label>
-
-                        <span className="text-xs text-fixops-muted">
-                          최대 {group.returnable}개
-                        </span>
+                        <p className="font-semibold">{group.quantity}개</p>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={inputDisabled || !valid || number <= 0}
-                          onClick={() =>
-                            changeQuantity(group.partId, number - 1)
-                          }
-                        >
-                          −
-                        </Button>
+                      <div>
+                        <p className="text-xs text-fixops-muted">반환 가능</p>
 
-                        <input
-                          id={`return-${key}`}
-                          type="number"
-                          min={0}
-                          max={group.returnable}
-                          step={1}
-                          value={quantity}
-                          disabled={inputDisabled}
-                          onChange={(e) =>
-                            changeQuantity(group.partId, e.target.value)
-                          }
-                          className={
-                            "min-w-0 flex-1 rounded-lg " +
-                            "border px-3 py-2 text-center " +
-                            "disabled:opacity-50"
-                          }
-                        />
-
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={
-                            inputDisabled ||
-                            !valid ||
-                            number >= group.returnable
-                          }
-                          onClick={() =>
-                            changeQuantity(group.partId, number + 1)
-                          }
-                        >
-                          +
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={inputDisabled}
-                          onClick={() =>
-                            changeQuantity(group.partId, group.returnable)
-                          }
-                        >
-                          전량
-                        </Button>
-                      </div>
-
-                      {!valid && (
-                        <p className="text-xs text-red-600">
-                          0부터 {group.returnable}까지의 정수를 입력해 주세요.
+                        <p className="font-semibold text-emerald-600">
+                          {group.returnable}개
                         </p>
-                      )}
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-fixops-muted">최종 사용</p>
+
+                        <p className="font-semibold">{finalQuantity}개</p>
+                      </div>
                     </div>
-                  ) : (
-                    <p className="text-xs text-fixops-muted">
-                      현재 반환 가능한 수량이 없습니다.
-                    </p>
-                  )}
 
-                  {/* 상세 사용 이력 — 필요시 펼쳐 확인 */}
-                  <details className="border-t pt-2">
-                    <summary className="cursor-pointer text-xs text-fixops-muted">
-                      상세 사용 이력 ({group.usages.length}건)
-                    </summary>
+                    {/* 본인 부품 반환 수량 입력 */}
+                    {group.returnable > 0 ? (
+                      <div className="grid gap-2 border-t border-fixops-border pt-3">
+                        <div className="flex justify-between gap-2">
+                          <label
+                            htmlFor={`return-${key}`}
+                            className="text-sm font-medium"
+                          >
+                            미사용 반환 수량
+                          </label>
 
-                    <div className="mt-2 grid gap-2">
-                      {group.usages.map((usage) => (
-                        <div
-                          key={usage.usageId}
-                          className="rounded-lg bg-fixops-background p-2 text-xs"
-                        >
-                          <p>사용 기록 #{usage.usageId}</p>
-
-                          <p>
-                            등록 {usage.quantity}개{" / "}
-                            반환 {usage.returnedQuantity}개
-                          </p>
+                          <span className="text-xs text-fixops-muted">
+                            최대 {group.returnable}개
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  </details>
-                </div>
-              );
-            })}
-        </div>
+
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={inputDisabled || !valid || number <= 0}
+                            onClick={() =>
+                              changeQuantity(group.partId, number - 1)
+                            }
+                          >
+                            −
+                          </Button>
+
+                          <input
+                            id={`return-${key}`}
+                            type="number"
+                            min={0}
+                            max={group.returnable}
+                            step={1}
+                            value={quantity}
+                            disabled={inputDisabled}
+                            onChange={(e) =>
+                              changeQuantity(group.partId, e.target.value)
+                            }
+                            className={
+                              "min-w-0 flex-1 rounded-lg " +
+                              "border border-fixops-border px-3 py-2 text-center " +
+                              "disabled:opacity-50"
+                            }
+                          />
+
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={
+                              inputDisabled ||
+                              !valid ||
+                              number >= group.returnable
+                            }
+                            onClick={() =>
+                              changeQuantity(group.partId, number + 1)
+                            }
+                          >
+                            +
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={inputDisabled}
+                            onClick={() =>
+                              changeQuantity(group.partId, group.returnable)
+                            }
+                          >
+                            전량
+                          </Button>
+                        </div>
+
+                        {!valid && (
+                          <p className="text-xs text-red-600">
+                            0부터 {group.returnable}까지의 정수를 입력해 주세요.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-fixops-muted">
+                        현재 반환 가능한 수량이 없습니다.
+                      </p>
+                    )}
+
+                    {/* 상세 사용 이력 — 필요시 펼쳐 확인 */}
+                    <details className="border-t border-fixops-border pt-2">
+                      <summary className="cursor-pointer text-xs text-fixops-muted">
+                        상세 사용 이력 ({group.usages.length}건)
+                      </summary>
+
+                      <div className="mt-2 grid gap-2">
+                        {group.usages.map((usage) => (
+                          <div
+                            key={usage.usageId}
+                            className="rounded-lg bg-fixops-background p-2 text-xs"
+                          >
+                            <p>사용 기록 #{usage.usageId}</p>
+
+                            <p>
+                              등록 {usage.quantity}개{" / "}
+                              반환 {usage.returnedQuantity}개
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </div>
+                );
+              })}
+          </div>
+        </AnimatedAccordion>
 
         {/* 기술자가 작성하는 내부 작업 보고서 */}
         <div className="grid gap-3 rounded-xl border border-fixops-border p-4">
