@@ -131,9 +131,19 @@ export function LoginPage() {
             return;
           }
 
-          if((mode==="household"&&!/^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(loginId.trim().toLowerCase()))||
-             (mode==="personal"&&!email.includes("@")&&!/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(email.trim().toLowerCase()))){
-            setError("선택한 계정 유형의 로그인 정보를 입력하세요.");return;
+          if (
+            (mode === "household" &&
+              !/^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(
+                loginId.trim().toLowerCase(),
+              )) ||
+            (mode === "personal" &&
+              !email.includes("@") &&
+              !/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(
+                email.trim().toLowerCase(),
+              ))
+          ) {
+            setError("선택한 계정 유형의 로그인 정보를 입력하세요.");
+            return;
           }
           setSubmitting(true);
           setError("");
@@ -259,7 +269,12 @@ export function LoginPage() {
           ) : (
             <p className="rounded-xl bg-fixops-background p-4 text-center text-xs leading-5 text-fixops-muted">
               세대 ID 또는 비밀번호를 잊으셨다면 관리사무소에 문의해 주세요.
-              <Link to="/household/reset-password" className="mt-2 block font-semibold text-fixops-primary! hover:underline">재설정 코드로 비밀번호 변경</Link>
+              <Link
+                to="/household/reset-password"
+                className="mt-2 block font-semibold text-fixops-primary! hover:underline"
+              >
+                재설정 코드로 비밀번호 변경
+              </Link>
             </p>
           )}
 
@@ -304,7 +319,7 @@ export function SignupPage() {
   const intent = onboardingIntent(search);
   const setIntent = (value) =>
     navigate("/signup" + onboardingQuery(value), { replace: true });
-  const [personalLoginId,setPersonalLoginId]=useState("");
+  const [personalLoginId, setPersonalLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
@@ -334,8 +349,15 @@ export function SignupPage() {
           )
             return;
 
-          if(!/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(personalLoginId.trim().toLowerCase())){
-            setError("아이디는 영문 소문자·숫자·_·- 4~30자이며 hh-로 시작할 수 없습니다.");return;
+          if (
+            !/^(?!hh-)[a-z0-9][a-z0-9_-]{3,29}$/.test(
+              personalLoginId.trim().toLowerCase(),
+            )
+          ) {
+            setError(
+              "아이디는 영문 소문자·숫자·_·- 4~30자이며 hh-로 시작할 수 없습니다.",
+            );
+            return;
           }
           submitLock.current = true;
 
@@ -452,10 +474,17 @@ export function SignupPage() {
             </Link>
           </div>
         </aside>
-        <Field label="아이디" required autoComplete="username" value={personalLoginId}
-          onChange={e=>setPersonalLoginId(e.target.value.toLowerCase())} minLength={4} maxLength={30}
+        <Field
+          label="아이디"
+          required
+          autoComplete="username"
+          value={personalLoginId}
+          onChange={(e) => setPersonalLoginId(e.target.value.toLowerCase())}
+          minLength={4}
+          maxLength={30}
           hint="영문 소문자·숫자·_·- 4~30자 (hh- 제외)"
-          disabled={pending || Boolean(msg)}/>
+          disabled={pending || Boolean(msg)}
+        />
         <Field
           label="이메일 주소"
           type="email"
@@ -540,36 +569,109 @@ export function SignupPage() {
     </AuthShell>
   );
 }
-export function HouseholdPasswordResetPage(){
-  const {loggedIn,user}=useAuth();
-  const [loginId,setLoginId]=useState("");
-  const [code,setCode]=useState("");
-  const [password,setPassword]=useState("");
-  const [confirm,setConfirm]=useState("");
-  const [busy,setBusy]=useState(false);
-  const [done,setDone]=useState(false);
-  const [error,setError]=useState("");
-  const lock=useRef(false);
-  if(loggedIn&&user)return <Navigate to="/member" replace/>;
-  const valid=/^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(loginId.trim().toLowerCase())&&/^[A-Za-z0-9_-]{43}$/.test(code.trim())&&password.length>=12&&new TextEncoder().encode(password).length<=72&&password===confirm;
-  async function submit(e){
-    e.preventDefault();if(lock.current||!valid||done)return;
-    lock.current=true;setBusy(true);setError("");
-    try{await authHttp.post("/members/household/password/reset",{loginId:loginId.trim().toLowerCase(),resetCode:code.trim(),newPassword:password});setDone(true);setCode("");setPassword("");setConfirm("");}
-    catch(e){setError(explain(e));}
-    finally{lock.current=false;setBusy(false);}
+export function HouseholdPasswordResetPage() {
+  const { loggedIn, user } = useAuth();
+  const [loginId, setLoginId] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  if (loggedIn && user) return <Navigate to="/member" replace />;
+  const valid =
+    /^hh-[a-z0-9][a-z0-9-]{2,95}$/.test(loginId.trim().toLowerCase()) &&
+    /^[A-Za-z0-9_-]{43}$/.test(code.trim()) &&
+    password.length >= 12 &&
+    new TextEncoder().encode(password).length <= 72 &&
+    password === confirm;
+  async function submit(e) {
+    e.preventDefault();
+    if (lock.current || !valid || done) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await authHttp.post("/members/household/password/reset", {
+        loginId: loginId.trim().toLowerCase(),
+        resetCode: code.trim(),
+        newPassword: password,
+      });
+      setDone(true);
+      setCode("");
+      setPassword("");
+      setConfirm("");
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
   }
-  return <AuthShell title="세대 비밀번호 재설정" description="관리사무소에서 발급받은 재설정 코드를 입력하세요." backTo="/login?account=household">
-    {done?<div className="grid gap-4"><Alert tone="success">비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.</Alert><LinkButton to="/login?account=household" variant="primary" fullWidth>로그인</LinkButton></div>:
-    <form className="grid gap-4" onSubmit={submit}>
-      <Field label="세대 로그인 ID" required autoComplete="username" maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} disabled={busy}/>
-      <Field label="재설정 코드" required type="password" autoComplete="off" maxLength={43} value={code} onChange={e=>setCode(e.target.value)} disabled={busy}/>
-      <Field label="새 비밀번호" required type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} disabled={busy} hint="12자 이상, UTF-8 72바이트 이하"/>
-      <Field label="비밀번호 확인" required type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} disabled={busy}/>
-      {error&&<Alert tone="error">{error}</Alert>}
-      <Button type="submit" disabled={busy||!valid}>{busy?"처리 중…":"비밀번호 재설정"}</Button>
-    </form>}
-  </AuthShell>;
+  return (
+    <AuthShell
+      title="세대 비밀번호 재설정"
+      description="관리사무소에서 발급받은 재설정 코드를 입력하세요."
+      backTo="/login?account=household"
+    >
+      {done ? (
+        <div className="grid gap-4">
+          <Alert tone="success">
+            비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요.
+          </Alert>
+          <LinkButton to="/login?account=household" variant="primary" fullWidth>
+            로그인
+          </LinkButton>
+        </div>
+      ) : (
+        <form className="grid gap-4" onSubmit={submit}>
+          <Field
+            label="세대 로그인 ID"
+            required
+            autoComplete="username"
+            maxLength={100}
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+            disabled={busy}
+          />
+          <Field
+            label="재설정 코드"
+            required
+            type="password"
+            autoComplete="off"
+            maxLength={43}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            disabled={busy}
+          />
+          <Field
+            label="새 비밀번호"
+            required
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={busy}
+            hint="12자 이상의 비밀번호를 입력해 주세요."
+          />
+          <Field
+            label="비밀번호 확인"
+            required
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            disabled={busy}
+          />
+          {error && <Alert tone="error">{error}</Alert>}
+          <Button type="submit" disabled={busy || !valid}>
+            {busy ? "처리 중…" : "비밀번호 재설정"}
+          </Button>
+        </form>
+      )}
+    </AuthShell>
+  );
 }
 
 export function HouseholdActivationPage() {
@@ -1118,12 +1220,20 @@ export function PlatformOrganizations() {
       requestVersion.current++;
     };
   }, []);
+  const decisionLock = useRef(false);
+  function closeDecision() {
+    if (decisionLock.current || busy) return;
+    setSelected(null);
+    setError("");
+    setReason("");
+  }
   async function confirm() {
-    if (!selected) return;
+    if (!selected || decisionLock.current || busy) return;
     if (!selected.approve && !reason.trim()) {
       setError("반려 사유를 입력해 주세요.");
       return;
     }
+    decisionLock.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1134,6 +1244,7 @@ export function PlatformOrganizations() {
     } catch (e) {
       setError(explain(e));
     } finally {
+      decisionLock.current = false;
       setBusy(false);
     }
   }
@@ -1148,123 +1259,121 @@ export function PlatformOrganizations() {
           </LinkButton>
         }
       />
-      {error && (
-        <div className="mb-5">
-          <Alert tone="error">{error}</Alert>
-        </div>
-      )}
-      <PlatformReviewSection type="organization" blocked={busy || !!selected} onPending={reload}>
-      <PlatformOnboardingInvitations />
-      <Card className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-fixops-border p-6">
-          <h2 className="font-semibold">승인 대기 조직</h2>
-          <Button
-            variant="secondary"
-            disabled={loading || busy}
-            onClick={reload}
-          >
-            새로고침
-          </Button>
-        </div>
-        {loading && (
-          <p role="status" className="p-5 text-sm text-fixops-muted">
-            조회 중…
-          </p>
-        )}
-        {loadError && (
-          <div className="p-5">
-            <Alert tone="error">{loadError}</Alert>
+      <PlatformReviewSection
+        type="organization"
+        blocked={busy || !!selected}
+        onPending={reload}
+      >
+        <PlatformOnboardingInvitations />
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-fixops-border p-6">
+            <h2 className="font-semibold">승인 대기 조직</h2>
+            <Button
+              variant="secondary"
+              disabled={loading || busy}
+              onClick={reload}
+            >
+              새로고침
+            </Button>
           </div>
-        )}
-        {!loading && !loadError && (
-          <DataTable
-            label="승인 대기 조직"
-            emptyTitle="대기 중인 조직 신청이 없습니다."
-            rows={items.slice(page * SIZE, (page + 1) * SIZE)}
-            columns={[
-              [
-                "조직명",
-                (x) => <span className="font-semibold">{x.name}</span>,
-              ],
-              [
-                "산업 유형",
-                (x) =>
-                  x.kind === "BUILDING"
-                    ? "공동주택"
-                    : x.kind === "FACTORY"
-                      ? "공장"
-                      : x.kind,
-              ],
-              ["신청자 이름", (x) => x.applicantName?.trim() || "이름 확인 불가"],
-              ["상태", (x) => <StatusBadge status={x.status || "PENDING"} />],
-              [
-                "검토",
-                (x) => (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      disabled={busy || !!selected}
-                      onClick={() => {
-                        setReason("");
-                        setSelected({
-                          id: x.id,
-                          name: x.name,
-                          kind: x.kind,
-                          approve: true,
-                        });
-                      }}
-                    >
-                      승인
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={busy || !!selected}
-                      onClick={() => {
-                        setReason("");
-                        setSelected({
-                          id: x.id,
-                          name: x.name,
-                          kind: x.kind,
-                          approve: false,
-                        });
-                      }}
-                    >
-                      반려
-                    </Button>
-                  </div>
-                ),
-              ],
-            ]}
-          />
-        )}
-        <div className="px-6 pb-5">
-          <ListPager
-            mode="offset"
-            page={page}
-            size={SIZE}
-            total={items.length}
-            loading={loading}
-            error={loadError}
-            busy={busy || !!selected}
-            onPage={setPage}
-            label="조직 승인 목록 페이지"
-          />
-        </div>
-      </Card>
+          {loading && (
+            <p role="status" className="p-5 text-sm text-fixops-muted">
+              조회 중…
+            </p>
+          )}
+          {loadError && (
+            <div className="p-5">
+              <Alert tone="error">{loadError}</Alert>
+            </div>
+          )}
+          {!loading && !loadError && (
+            <DataTable
+              label="승인 대기 조직"
+              emptyTitle="대기 중인 조직 신청이 없습니다."
+              rows={items.slice(page * SIZE, (page + 1) * SIZE)}
+              columns={[
+                [
+                  "조직명",
+                  (x) => <span className="font-semibold">{x.name}</span>,
+                ],
+                [
+                  "산업 유형",
+                  (x) =>
+                    x.kind === "BUILDING"
+                      ? "공동주택"
+                      : x.kind === "FACTORY"
+                        ? "공장"
+                        : x.kind,
+                ],
+                [
+                  "신청자 이름",
+                  (x) => x.applicantName?.trim() || "이름 확인 불가",
+                ],
+                ["상태", (x) => <StatusBadge status={x.status || "PENDING"} />],
+                [
+                  "검토",
+                  (x) => (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        disabled={busy || !!selected}
+                        onClick={() => {
+                          setError("");
+                          setReason("");
+                          setSelected({
+                            id: x.id,
+                            name: x.name,
+                            kind: x.kind,
+                            approve: true,
+                          });
+                        }}
+                      >
+                        승인
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={busy || !!selected}
+                        onClick={() => {
+                          setError("");
+                          setReason("");
+                          setSelected({
+                            id: x.id,
+                            name: x.name,
+                            kind: x.kind,
+                            approve: false,
+                          });
+                        }}
+                      >
+                        반려
+                      </Button>
+                    </div>
+                  ),
+                ],
+              ]}
+            />
+          )}
+          <div className="px-6 pb-5">
+            <ListPager
+              mode="offset"
+              page={page}
+              size={SIZE}
+              total={items.length}
+              loading={loading}
+              error={loadError}
+              busy={busy || !!selected}
+              onPage={setPage}
+              label="조직 승인 목록 페이지"
+            />
+          </div>
+        </Card>
       </PlatformReviewSection>
       <Modal
         open={!!selected}
         title={selected?.approve ? "조직 개설 승인" : "조직 개설 반려"}
         description={`${selected?.name || ""} 조직에 대한 결정을 확인하세요.`}
-        onClose={() => {
-          if (!busy) setSelected(null);
-        }}
+        onClose={closeDecision}
         footer={
           <>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => setSelected(null)}
-            >
+            <Button variant="secondary" disabled={busy} onClick={closeDecision}>
               취소
             </Button>
             <Button
@@ -1282,18 +1391,39 @@ export function PlatformOrganizations() {
         }
       >
         {selected?.approve ? (
-          <Alert>
-            조직 승인 시 신청자에게 첫 ADMIN 역할이 부여됩니다.
+          <div className="grid gap-4">
+            <Alert>
+              조직 승인 시 신청자에게 최초 관리자 권한이 부여됩니다.
+            </Alert>
             {selected.kind === "BUILDING" && (
-              <>
-                {" "}
-                공동주택 조직은 단지 관리권 심사를 먼저 완료해야 합니다.{" "}
-                <Link to="/platform/complex-managements" className="underline">
-                  단지 심사로 이동
-                </Link>
-              </>
+              <div className="grid gap-3 rounded-xl border border-fixops-border p-4">
+                <h3 className="text-sm font-semibold">단지 관리권 심사</h3>
+                <p className="text-sm leading-relaxed text-fixops-muted">
+                  공동주택 조직은 단지 관리권 심사를 먼저 완료해야 합니다.
+                </p>
+                {busy ? (
+                  <Button type="button" disabled className="w-full">
+                    단지 심사로 이동
+                  </Button>
+                ) : (
+                  <LinkButton
+                    to="/platform/complex-managements"
+                    variant="primary"
+                    fullWidth
+                    onClick={(event) => {
+                      if (decisionLock.current) {
+                        event.preventDefault();
+                        return;
+                      }
+                      closeDecision();
+                    }}
+                  >
+                    단지 심사로 이동
+                  </LinkButton>
+                )}
+              </div>
             )}
-          </Alert>
+          </div>
         ) : (
           <Field
             label="반려 사유"
@@ -1302,7 +1432,13 @@ export function PlatformOrganizations() {
             onChange={(e) => setReason(e.target.value)}
             required
             placeholder="반려 사유를 입력하세요"
+            disabled={busy}
           />
+        )}
+        {error && (
+          <div role="alert" className="mt-4">
+            <Alert tone="error">{error}</Alert>
+          </div>
         )}
       </Modal>
     </>

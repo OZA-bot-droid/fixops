@@ -24,9 +24,7 @@ export default function PasswordResetForm() {
         password.length < 12 ||
         new TextEncoder().encode(password).length > 72)
     ) {
-      setError(
-        "새 비밀번호는 12자 이상, UTF-8 72바이트 이하이며 확인 값과 일치해야 합니다.",
-      );
+      setError("새 비밀번호는 12자 이상의 비밀번호를 입력해 주세요.");
       return;
     }
     lock.current = true;
