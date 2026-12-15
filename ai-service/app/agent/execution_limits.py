@@ -20,6 +20,7 @@ def build_execution_middleware(*, model_limit: int, tool_limit: int):
 
         def can_retry_with_tool(self) -> bool:
             """재판단과 그 Tool 결과를 처리할 모델 호출 여유가 있는지 확인."""
+
             return (
                 not self.batch_skipped
                 and self.model_calls + 2 <= model_limit

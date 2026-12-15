@@ -101,6 +101,7 @@ def successful_tools(messages) -> set[str]:
         elif name == "list_facility_documents" and isinstance(content, str):
             if content == "현재 접근 가능한 등록 PDF 문서가 없습니다.":
                 names.add(name)
+
             else:
                 try:
                     payload = json.loads(content)
@@ -119,11 +120,13 @@ logger = logging.getLogger(__name__)
 def missing_tool_groups(required, messages):
     """현재 요청에서 성공한 근거만 필수 그룹 충족으로 인정한다."""
     completed = successful_tools(messages)
+
     return [group for group in required if not group & completed]
 
 
 def _with_evidence_instruction(request, missing, *, retry=False):
     """현재 모델 호출에만 누락된 근거를 전달한다."""
+
     groups = "; ".join(", ".join(sorted(group)) for group in missing)
     instruction = (
         "\n[서버 조회 근거 검증] 아직 성공하지 않은 필수 조회 그룹: " + groups + ". "
@@ -131,18 +134,23 @@ def _with_evidence_instruction(request, missing, *, retry=False):
         "이미 성공한 조회를 불필요하게 반복하지 마세요. "
         "필수 인자나 대상이 불명확하거나 조회 권한이 없으면 추측하거나 우회하지 마세요."
     )
+
     if retry:
         instruction += " 이전 모델 응답이 필수 조회를 완료하기 전에 종료되었습니다. 필요한 다음 행동을 다시 판단하세요."
+
     original = request.system_message
     content = original.content if original is not None else ""
+
     if isinstance(content, str):
         content += instruction
     else:
         content = [*content, {"type": "text", "text": instruction}]
+
     system = (
         original.model_copy(update={"content": content})
         if original is not None else SystemMessage(content=content)
     )
+
     return request.override(system_message=system)
 
 
@@ -156,6 +164,7 @@ def build_freshness_middleware(required, execution):
             self.retried = False
 
         async def awrap_model_call(self, request, handler):
+
             missing = missing_tool_groups(required, request.messages)
             if not missing or not request.tools:
                 return await handler(request)
@@ -186,8 +195,10 @@ def build_freshness_middleware(required, execution):
             # 단일 그룹 또는 첫 조회에서는 선행 검색이 필요할 수 있으므로 기존 목록을 유지한다.
             candidates = request.tools
             if 0 < len(missing) < len(required):
+
                 names = set().union(*required)
                 shortlist = [tool for tool in candidates if getattr(tool, "name", None) in names]
+
                 if shortlist and all(
                     group & {tool.name for tool in shortlist} for group in missing
                 ):
@@ -196,6 +207,7 @@ def build_freshness_middleware(required, execution):
             self.retried = True
             logger.info("[AI AGENT] Reconsider incomplete evidence: %s", [sorted(group) for group in missing])
             retry_request = _with_evidence_instruction(request, missing, retry=True)
+
             # auto를 유지하여 추가 질문이 필요한 상황에서 잘못된 Tool 인자를 강제하지 않는다.
             return await handler(retry_request.override(tools=candidates, tool_choice="auto"))
 
