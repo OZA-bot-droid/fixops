@@ -2,6 +2,8 @@ import base64, concurrent.futures, datetime as dt, json, os, socket, sqlite3, th
 import sys, urllib.parse
 sys.modules.setdefault("monitor", sys.modules[__name__])
 import observability
+import health_checks, history
+# FIXOPS_V24
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DB=os.getenv('MONITOR_DB','/data/monitor.db')
@@ -10,13 +12,13 @@ TARGETS={
  'gateway':('http','http://gateway:8080/actuator/health'), 'member':('http','http://member:8081/actuator/health'),
  'asset':('http','http://asset:8082/actuator/health'), 'workorder':('http','http://workorder:8083/actuator/health'),
  'inventory':('http','http://inventory:8084/actuator/health'), 'ai':('http','http://ai:8085/health/ready'),
- 'mcp':('tcp',('mcp',8090)), 'frontend':('web','http://frontend:8080/'),
- 'postgres':('tcp',('postgres',5432)), 'redis':('tcp',('redis',6379)),
+ 'mcp':('mcp','http://mcp:8090/mcp'), 'frontend':('frontend','http://frontend:8080/'),
+ 'postgres':('postgres',('postgres',5432)), 'redis':('redis',('redis',6379)),
  'rabbitmq':('rabbit','http://rabbitmq:15672/api/queues/fixops'),
  # FIXOPS_V23_INFRA
  'jaeger':('jaeger',os.getenv('JAEGER_QUERY_URL','http://jaeger:16686').rstrip('/')+'/api/v3/services'),
- 'otel-collector':('tcp',('otel-collector',4318)),
- 'monitoring':('tcp',('127.0.0.1',8095))}
+ 'otel-collector':('collector','http://otel-collector:13133/'),
+ 'monitoring':('monitoring',None)}
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs): return None
 OPENER=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -26,7 +28,11 @@ def request(url,headers=None):
 def probe(item):
  name,(kind,target)=item; start=time.monotonic(); extra={}; status='UNKNOWN'; detail='확인 불가'
  try:
-  if kind=='tcp':
+  if kind=='monitoring':
+   status,detail=health_checks.monitoring(connect,int(time.time()))
+  elif kind in ('mcp','frontend','postgres','redis','collector'):
+   status,detail=getattr(health_checks,kind)(target)
+  elif kind=='tcp':
    with socket.create_connection(target,timeout=3): pass
    status,detail='REACHABLE','TCP 연결 가능 · 업무 정상 여부 미검증'
   elif kind=='jaeger':
@@ -51,12 +57,17 @@ def probe(item):
  except urllib.error.HTTPError as e:
   if e.code>=500: status,detail='DOWN',f'HTTP {e.code}'
   else: status,detail='UNKNOWN',f'HTTP {e.code} · 상태 미확인'
+ except health_checks.subprocess.TimeoutExpired: status,detail='DOWN','SQL 검사 시간 초과'
  except (OSError,urllib.error.URLError): status,detail='DOWN','연결 실패 또는 시간 초과'
  except (ValueError,TypeError,AttributeError): status,detail='UNKNOWN','설정 또는 응답 확인 필요'
  return name,status,round((time.monotonic()-start)*1000),detail,extra
 
+@__import__("contextlib").contextmanager
 def connect():
- c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row; return c
+ c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
+ try:
+  with c: yield c
+ finally: c.close()
 
 def init():
  with connect() as c:
@@ -73,7 +84,7 @@ def record(rows,now):
     c.execute("UPDATE incidents SET status='DOWN' WHERE name=? AND ended IS NULL AND ?='DOWN'",(name,status))
    elif status=='UP' and prev and prev['status']=='UP' and now-prev['ts']<=INTERVAL*3:
     c.execute('UPDATE incidents SET ended=? WHERE name=? AND ended IS NULL',(now,name))
-   elif status=='REACHABLE' and TARGETS[name][0] in ('tcp','web') and prev and prev['status']=='REACHABLE' and now-prev['ts']<=INTERVAL*3:
+   elif status=='REACHABLE' and TARGETS[name][0] in ('tcp','web','postgres','redis') and prev and prev['status']=='REACHABLE' and now-prev['ts']<=INTERVAL*3:
     c.execute('UPDATE incidents SET ended=? WHERE name=? AND ended IS NULL',(now,name))
   c.execute('DELETE FROM samples WHERE ts<?',(now-8*86400,)); c.execute('DELETE FROM incidents WHERE ended IS NOT NULL AND ended<?',(now-30*86400,))
 
@@ -86,7 +97,7 @@ def collect():
   except Exception: print('collection failed',flush=True)
   time.sleep(max(1,INTERVAL-(time.monotonic()-start)))
 
-def snapshot():
+def snapshot(minutes=15):
  now=int(time.time()); since=now-7*86400
  with connect() as c:
   services=[]
@@ -94,13 +105,16 @@ def snapshot():
    row=c.execute('SELECT * FROM samples WHERE name=? ORDER BY ts DESC LIMIT 1',(name,)).fetchone()
    if row and now-row['ts']<=90: services.append(dict(row)|{'extra':json.loads(row['extra'])})
    else: services.append({'name':name,'status':'UNKNOWN','ms':None,'detail':'최신 수집 자료 없음','ts':None,'extra':{}})
+  for service in services:
+   rows=c.execute('SELECT ts,status,ms FROM samples WHERE name=? AND ts>? AND ts<=? ORDER BY ts',(service['name'],now-minutes*60,now)).fetchall()
+   service['history']=history.buckets(rows,now,minutes)
   counts=dict(c.execute("SELECT status,count(*) FROM samples WHERE ts>=? AND name IN ('gateway','member','asset','workorder','inventory','ai','rabbitmq') GROUP BY status",(now-86400,)).fetchall())
   valid=sum(counts.get(k,0) for k in ('UP','DOWN','WARNING'))
   incidents=[dict(r) for r in c.execute('SELECT * FROM incidents WHERE ended IS NULL OR started>=? OR ended>=? ORDER BY (ended IS NULL) DESC,started DESC LIMIT 100',(since,since))]
   active=c.execute('SELECT count(*) FROM incidents WHERE ended IS NULL').fetchone()[0]
   mttr=c.execute('SELECT avg(ended-started) FROM incidents WHERE ended>=?',(since,)).fetchone()[0]
   trend=[dict(r) for r in c.execute("SELECT date(started,'unixepoch','+9 hours') day,count(*) count FROM incidents WHERE started>=? GROUP BY day ORDER BY day",(since,))]
- return {'services':services,'active':active,'availability':round(100*(counts.get('UP',0)+counts.get('WARNING',0))/valid,2) if valid else None,'validSamples':valid,'unknownSamples':counts.get('UNKNOWN',0),'mttr':round(mttr/60,1) if mttr is not None else None,'incidents':incidents,'trend':trend,'generatedAt':now}
+ return {'services':services,'active':active,'availability':round(100*(counts.get('UP',0)+counts.get('WARNING',0))/valid,2) if valid else None,'validSamples':valid,'unknownSamples':counts.get('UNKNOWN',0),'mttr':round(mttr/60,1) if mttr is not None else None,'incidents':incidents,'trend':trend,'generatedAt':now,'historyMinutes':minutes}
 
 def authorize(header):
  if not header or not header.startswith('Bearer ') or len(header)>8192: return 401
@@ -121,7 +135,9 @@ class Handler(BaseHTTPRequestHandler):
     minutes=urllib.parse.parse_qs(path.query).get('minutes',['60'])[0]
     if minutes not in ('15','60','360'):return self.send_json(400,{'error':'INVALID_WINDOW'})
     return self.send_json(200,{'data':observability.snapshot(int(minutes))})
-   self.send_json(200,{'data':snapshot()})
+   minutes=urllib.parse.parse_qs(path.query).get('minutes',['15'])[0]
+   if minutes not in tuple(str(x) for x in history.WINDOWS):return self.send_json(400,{'error':'INVALID_WINDOW'})
+   self.send_json(200,{'data':snapshot(int(minutes))})
   except Exception: self.send_json(503,{'error':'MONITOR_UNAVAILABLE'})
  def send_json(self,code,value):
   body=json.dumps(value,ensure_ascii=False).encode(); self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)

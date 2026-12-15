@@ -452,6 +452,10 @@ services:
     build: { context: ./monitoring-service }
     restart: unless-stopped
     environment:
+      # FIXOPS_V24_HEALTH
+      MONITOR_PG_PASSWORD: ${MONITOR_PG_PASSWORD:-}
+      MONITOR_REDIS_USER: ${MONITOR_REDIS_USER:-default}
+      MONITOR_REDIS_PASSWORD: ${MONITOR_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}
       JAEGER_QUERY_URL: ${JAEGER_QUERY_URL:-http://jaeger:16686}
       RABBITMQ_USER: ${RABBITMQ_USER:-fixops_local}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
