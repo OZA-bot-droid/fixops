@@ -639,7 +639,7 @@ public class InternalAuthorizationController {
 
             @Positive Long locationId,
 
-            @NotBlank @Pattern(regexp = "REPORT_OWNER|REPORT_STAFF|BOOKING|WORKORDER") String context,
+            @NotBlank @Pattern(regexp = "REPORT_OWNER|REPORT_STAFF|BOOKING|WORKORDER|INVENTORY") String context,
 
             @NotNull @Size(min = 1, max = 50) List<@NotNull @Positive Long> memberIds
 
@@ -670,8 +670,10 @@ public class InternalAuthorizationController {
 
             JwtAuthenticationToken token) {
 
-        // 1. WorkOrder 서비스만 호출 허용
-        if (!"workorder".equals(service) || token == null) {
+        // 1. WorkOrder 서비스, 또는 Inventory 서비스(INVENTORY 용도로만) 호출 허용
+        //    Inventory: 기술자 사용 내역의 처리자 이름 (기술자는 조직 회원 목록 API 권한이 없다, 2026-12-15)
+        boolean inventoryCaller = "inventory".equals(service) && scope != null && "INVENTORY".equals(scope.context());
+        if ((!"workorder".equals(service) && !inventoryCaller) || token == null) {
 
             throw denied();
         }
@@ -716,6 +718,13 @@ public class InternalAuthorizationController {
                     service,
                     credential,
                     new WorkOrderOperationScope(scope.organizationId(), scope.complexId(), "WORKORDER_READ"),
+                    token);
+
+            // 재고 사용 기록 (Inventory 전용): 재고 조회 권한(STOCK_READ)이 있는 사람만. 기존 재고 권한 확인을 그대로 쓴다
+            case "INVENTORY" -> checkInventoryOperation(
+                    service,
+                    credential,
+                    new InventoryOperationScope(scope.organizationId(), scope.complexId(), "STOCK_READ"),
                     token);
 
 

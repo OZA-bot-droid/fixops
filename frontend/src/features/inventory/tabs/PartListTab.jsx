@@ -80,16 +80,20 @@ export default function PartListTab({ onNavigate }) {
               <p className="text-[14px] font-semibold">전체 항목 <span className="text-fixops-muted">{data ? data.totalElements : ""}</span></p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              {/* 검색창: 화면이 좁으면(lg 미만) 한 줄을 다 차지해 위로 올라가고, 알약·버튼은 그 아래 줄로 (2026-12-15) */}
               <input value={q} onChange={(e) => filter(setQ)(e.target.value)} placeholder="⌕ SKU, 부품명 검색"
-                className="h-10 w-full flex-1 rounded-[9px] sm:w-auto sm:min-w-[260px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
-              <Pills value={status} onChange={filter(setStatus)}
-                options={[{ value: "ALL", label: "전체" },{ value: "ACTIVE", label: "사용 중" }, { value: "INACTIVE", label: "비활성" }]} />
-              <label className="flex items-center gap-2 text-[12px] text-fixops-muted">
-                <input type="checkbox" checked={lowStockOnly} onChange={(e) => filter(setLowStockOnly)(e.target.checked)} /> 안전 재고 미만만
-              </label>
+                className="h-11 w-full basis-full rounded-[9px] lg:w-auto lg:basis-auto lg:flex-1 lg:min-w-[260px] bg-fixops-background px-4 text-[13px] outline-none focus:ring-2 focus:ring-blue-100" />
+              <Pills tall value={status} onChange={filter(setStatus)}
+                options={[{ value: "ALL", label: "전체" }, { value: "ACTIVE", label: "사용 가능" }, { value: "INACTIVE", label: "비활성" }]} />
+              {/* 안전 재고 미만만: 체크박스 → 켜고 끄는 버튼 (2026-12-15). 켜지면 알약의 선택 모양과 같은 색 */}
+              <button type="button" aria-pressed={lowStockOnly} onClick={() => filter(setLowStockOnly)(!lowStockOnly)}
+                className={`inline-flex h-11 items-center rounded-full px-4 text-[12px] font-semibold ${lowStockOnly ? "bg-blue-50 text-fixops-primary" : "bg-fixops-background text-fixops-muted hover:text-fixops-text"}`}>
+                {lowStockOnly ? "✓ " : ""}안전 재고
+              </button>
+              {caps.write && <Button className="h-11" onClick={() => onNavigate("receive")}>+ 신규 등록</Button>}
             </div>
           </div>
-          {caps.write && <Button onClick={() => onNavigate("receive")}>+ 신규 등록</Button>}
+          
         </div>
       </Card>
       </>)}

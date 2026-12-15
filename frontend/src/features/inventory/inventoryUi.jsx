@@ -19,13 +19,15 @@ export function Tabs({ tabs, value, onChange }) {
   );
 }
 
-/** 필터 알약 버튼 (Figma 24: 전체 / 진행 중 / 완료 모양) */
-export function Pills({ options, value, onChange }) {
+/** 필터 알약 버튼 (Figma 24: 전체 / 진행 중 / 완료 모양)
+ *   tall: 높이를 44px(h-11)로 맞춘다. 옆의 검색창·버튼과 한 줄로 높이를 맞출 때 (부품재고목록, 2026-12-15)
+ *         주지 않으면 지금 모양 그대로 (다른 탭은 바뀌지 않음) */
+export function Pills({ options, value, onChange, tall = false }) {
   return (
     <div className="flex flex-wrap gap-2">
       {options.map((o) => (
         <button key={o.value} type="button" onClick={() => onChange(o.value)}
-          className={`rounded-full px-4 py-2 text-[12px] font-semibold ${o.value === value ? "bg-blue-50 text-fixops-primary" : "bg-fixops-background text-fixops-muted hover:text-fixops-text"}`}>
+          className={`rounded-full px-4 ${tall ? "inline-flex h-11 items-center" : "py-2"} text-[12px] font-semibold ${o.value === value ? "bg-blue-50 text-fixops-primary" : "bg-fixops-background text-fixops-muted hover:text-fixops-text"}`}>
           {o.label}
         </button>
       ))}

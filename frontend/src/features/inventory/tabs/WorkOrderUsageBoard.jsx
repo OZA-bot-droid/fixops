@@ -376,7 +376,10 @@ function WorkOrderUsages({ workOrderId, title, status, admin, nameOf, onBack, on
     { key: "taken", label: "가져간", render: (u) => `${u.quantity}개` },
     { key: "returned", label: "반납", render: (u) => (u.returned > 0 ? `${u.returned}개` : <span className="text-fixops-muted">-</span>) },
     { key: "net", label: "실사용", render: (u) => <b>{u.quantity - u.returned}개</b> },
-    ...(admin ? [{ key: "member", label: "등록 기사", render: (u) => (u.usedById != null ? nameOf(u.usedById) : "—") }] : []),
+    // 처리자 이름 (2026-12-15): 서버가 채운 이름(usedByName)을 먼저 쓴다. 관리자는 회원 목록 이름으로도 보완
+    ...(admin
+      ? [{ key: "member", label: "등록 기사", render: (u) => u.usedByName || (u.usedById != null ? nameOf(u.usedById) : "—") }]
+      : [{ key: "member", label: "처리자", render: (u) => u.memberName }]),
     { key: "occurredAt", label: "등록 시각", render: (u) => formatTime(u.occurredAt) },
     ...(admin ? [] : [{ key: "actions", label: "", className: "text-right", render: (u) => canReturnInStatus(status) && canReturn(u)
       ? <Button variant="secondary" size="sm" onClick={() => onReturn(u)}>반납</Button> : null }]),

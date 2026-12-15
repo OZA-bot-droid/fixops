@@ -267,6 +267,7 @@ public class StockService {
                             + "WHERE b.part_id = ? AND p.organization_id = ? FOR UPDATE OF b",
                     (rs, i) -> new LockedStock(rs.getInt("quantity"), rs.getString("status")),
                     r.partId(), organizationId);
+            // 존재 확인
             if (locked.isEmpty()) {
                 throw new PartNotFoundException(r.partId());   // 없는 부품이거나 남의 단지 부품 (404)
             }
@@ -275,7 +276,7 @@ public class StockService {
             if (replay != null) {
                 return replay;
             }
-            // 비활성(사용 중지) 부품은 사용할 수 없다 (2026-12-01 팀장 결정, 입고와 같은 409 PART_INACTIVE).
+            // 비활성(사용 중지) 부품은 사용할 수 없다.
             // 재시도 확인 뒤에 하는 이유: 처음 요청이 사용된 뒤 중지됐다면, 재시도는 처음 결과를 그대로 돌려줘야 한다.
             if (!"ACTIVE".equals(locked.get(0).status())) {
                 throw new PartInactiveException(r.partId());
