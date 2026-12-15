@@ -180,34 +180,276 @@ a {
   --fixops-input-error-ring: rgb(229 90 101 / 15%);
 }
 /* Text-like controls only; preserve hidden native select bridges and specialized editors. */
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]) {
+:is(
+  .fixops-input-control,
+  input:not([type]),
+  input:is(
+    [type="text"],
+    [type="search"],
+    [type="email"],
+    [type="password"],
+    [type="tel"],
+    [type="url"],
+    [type="number"],
+    [type="date"],
+    [type="time"],
+    [type="datetime-local"],
+    [type="month"],
+    [type="week"]
+  ),
+  textarea,
+  select
+):not(
+  .sr-only,
+  [hidden],
+  input[type="hidden"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="range"],
+  input[type="color"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="image"],
+  [data-fixops-input="custom"]
+) {
   background-color: var(--color-fixops-surface, #fff);
   color: var(--color-fixops-text, #17243c);
   border-color: var(--color-fixops-border, #e4eaf3);
   border-style: solid;
   border-width: 1px;
   border-radius: 9px;
-  transition: border-color 150ms, background-color 150ms, box-shadow 150ms;
+  transition:
+    border-color 150ms,
+    background-color 150ms,
+    box-shadow 150ms;
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):not(:disabled, [aria-disabled="true"], [readonly]):hover {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ):not(:disabled, [aria-disabled="true"], [readonly]):hover {
   border-color: var(--fixops-input-hover-border);
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"])[readonly] {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  )[readonly] {
   background-color: var(--fixops-input-readonly-bg);
   cursor: text;
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):not(:disabled, [aria-disabled="true"]):is(:focus, [aria-expanded="true"]) {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ):not(:disabled, [aria-disabled="true"]):is(:focus, [aria-expanded="true"]) {
   border-color: var(--color-fixops-primary, #3069f6);
   box-shadow: 0 0 0 3px var(--fixops-input-focus-ring);
   outline: none;
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):not(:disabled, [aria-disabled="true"]):is([aria-invalid="true"], .border-fixops-danger, :user-invalid) {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ):not(:disabled, [aria-disabled="true"]):is(
+    [aria-invalid="true"],
+    .border-fixops-danger,
+    :user-invalid
+  ) {
   border-color: var(--color-fixops-danger, #e55a65);
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):not(:disabled, [aria-disabled="true"]):is([aria-invalid="true"], .border-fixops-danger, :user-invalid):is(:focus, [aria-expanded="true"]) {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ):not(:disabled, [aria-disabled="true"]):is(
+    [aria-invalid="true"],
+    .border-fixops-danger,
+    :user-invalid
+  ):is(:focus, [aria-expanded="true"]) {
   box-shadow: 0 0 0 3px var(--fixops-input-error-ring);
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):is(:disabled, [aria-disabled="true"]) {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ):is(:disabled, [aria-disabled="true"]) {
   background-color: var(--fixops-input-disabled-bg);
   border-color: var(--color-fixops-border, #e4eaf3);
   color: var(--color-fixops-muted, #718098);
@@ -215,58 +457,238 @@ a {
   opacity: 1;
   box-shadow: none;
 }
-:is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"])::placeholder {
+:is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  )::placeholder {
   color: var(--color-fixops-muted, #718098);
   opacity: 1;
 }
 /* Keep keyboard focus visible in forced-color mode. */
 @media (forced-colors: active) {
-  :is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]):not(:disabled, [aria-disabled="true"]):is(:focus, [aria-expanded="true"]) {
+  :is(
+      .fixops-input-control,
+      input:not([type]),
+      input:is(
+        [type="text"],
+        [type="search"],
+        [type="email"],
+        [type="password"],
+        [type="tel"],
+        [type="url"],
+        [type="number"],
+        [type="date"],
+        [type="time"],
+        [type="datetime-local"],
+        [type="month"],
+        [type="week"]
+      ),
+      textarea,
+      select
+    ):not(
+      .sr-only,
+      [hidden],
+      input[type="hidden"],
+      input[type="checkbox"],
+      input[type="radio"],
+      input[type="file"],
+      input[type="range"],
+      input[type="color"],
+      input[type="button"],
+      input[type="submit"],
+      input[type="reset"],
+      input[type="image"],
+      [data-fixops-input="custom"]
+    ):not(:disabled, [aria-disabled="true"]):is(
+      :focus,
+      [aria-expanded="true"]
+    ) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.fixops-input-control, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"], [type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]), textarea, select):not(.sr-only, [hidden], input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], input[type="color"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"], [data-fixops-input="custom"]) { transition: none; }
+  :is(
+    .fixops-input-control,
+    input:not([type]),
+    input:is(
+      [type="text"],
+      [type="search"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"]
+    ),
+    textarea,
+    select
+  ):not(
+    .sr-only,
+    [hidden],
+    input[type="hidden"],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    input[type="range"],
+    input[type="color"],
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [data-fixops-input="custom"]
+  ) {
+    transition: none;
+  }
 }
 @media (max-width: 639px) {
-  input.fixops-input-control { font-size: 16px; }
+  input.fixops-input-control {
+    font-size: 16px;
+  }
 }
 
 /* Toast entrance and exit: motion stays inside the visual card. */
 @keyframes fixops-toast-enter {
-  0% { opacity: 0; transform: translateY(-28px) scale(.88); }
-  58% { opacity: 1; transform: translateY(6px) scale(1.025); }
-  82% { transform: translateY(-2px) scale(.995); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.88);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(6px) scale(1.025);
+  }
+  82% {
+    transform: translateY(-2px) scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 @keyframes fixops-toast-exit {
-  0% { opacity: 1; transform: translateY(0) scale(1); }
-  25% { opacity: .95; transform: translateY(4px) scale(1.01); }
-  100% { opacity: 0; transform: translateY(-28px) scale(.88); }
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translateY(4px) scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.88);
+  }
 }
 .fixops-toast-item {
-  animation: fixops-toast-enter 480ms cubic-bezier(.22,.75,.24,1) both;
+  animation: fixops-toast-enter 480ms cubic-bezier(0.22, 0.75, 0.24, 1) both;
   transform-origin: center;
 }
 .fixops-toast-item[data-exiting="true"] {
-  animation: fixops-toast-exit 280ms cubic-bezier(.4,0,.7,1) both;
+  animation: fixops-toast-exit 280ms cubic-bezier(0.4, 0, 0.7, 1) both;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .fixops-toast-item, .fixops-toast-item[data-exiting="true"] { animation: none; }
+  .fixops-toast-item,
+  .fixops-toast-item[data-exiting="true"] {
+    animation: none;
+  }
 }
 
 /* FixOps shared modal motion; transforms end at none; existing body portals remain independent. */
-@keyframes fixops-modal-enter { from {opacity:0;} to {opacity:1;} }
-@keyframes fixops-modal-exit { from {opacity:1;} to {opacity:0;} }
-@keyframes fixops-dialog-enter { from {opacity:0;translate:0 8px;scale:.985;} to {opacity:1;translate:none;scale:none;} }
-@keyframes fixops-dialog-exit { from {opacity:1;translate:none;scale:none;} to {opacity:0;translate:0 6px;scale:.985;} }
-[data-modal-motion="open"] {animation:fixops-modal-enter 180ms ease-out;}
-[data-modal-motion="open"] > :is(.fixops-modal-dialog,.fixops-motion-dialog) {animation:fixops-dialog-enter 220ms cubic-bezier(.2,.8,.2,1);}
-[data-modal-motion="closing"] {animation:fixops-modal-exit 160ms ease-in both;pointer-events:none;}
-[data-modal-motion="closing"] > :is(.fixops-modal-dialog,.fixops-motion-dialog) {animation:fixops-dialog-exit 160ms ease-in both;}
-@media(prefers-reduced-motion:reduce){[data-modal-motion],[data-modal-motion] > :is(.fixops-modal-dialog,.fixops-motion-dialog){animation:none!important;}}
+@keyframes fixops-modal-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fixops-modal-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fixops-dialog-enter {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+    scale: none;
+  }
+}
+@keyframes fixops-dialog-exit {
+  from {
+    opacity: 1;
+    translate: none;
+    scale: none;
+  }
+  to {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.985;
+  }
+}
+[data-modal-motion="open"] {
+  animation: fixops-modal-enter 180ms ease-out;
+}
+[data-modal-motion="open"] > :is(.fixops-modal-dialog, .fixops-motion-dialog) {
+  animation: fixops-dialog-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[data-modal-motion="closing"] {
+  animation: fixops-modal-exit 160ms ease-in both;
+  pointer-events: none;
+}
+[data-modal-motion="closing"]
+  > :is(.fixops-modal-dialog, .fixops-motion-dialog) {
+  animation: fixops-dialog-exit 160ms ease-in both;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-modal-motion],
+  [data-modal-motion] > :is(.fixops-modal-dialog, .fixops-motion-dialog) {
+    animation: none !important;
+  }
+}
 
 /* FixOps shared modal header and close control */
 .fixops-modal-header {
@@ -281,7 +703,9 @@ a {
   padding-top: 8px;
   overflow-wrap: anywhere;
 }
-.fixops-modal-heading > h2 { line-height: 28px; }
+.fixops-modal-heading > h2 {
+  line-height: 28px;
+}
 .fixops-modal-header > .fixops-modal-close {
   box-sizing: border-box;
   width: 44px;
@@ -301,6 +725,11 @@ a {
   outline: 2px solid var(--color-fixops-primary, #3069f6);
   outline-offset: 2px;
 }
+.fixops-field-control[type="password"]::-ms-reveal {
+  display: none;
+}
 @media (prefers-reduced-motion: reduce) {
-  .fixops-modal-close { transition: none; }
+  .fixops-modal-close {
+    transition: none;
+  }
 }

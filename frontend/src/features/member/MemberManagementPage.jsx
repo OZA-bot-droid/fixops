@@ -29,7 +29,10 @@ function usePage(load, orgId, revision, enabled = true) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
   useEffect(() => {
-    if (!enabled) { setResult({items:[],loading:false,error:""}); return; }
+    if (!enabled) {
+      setResult({ items: [], loading: false, error: "" });
+      return;
+    }
     const controller = new AbortController();
     setResult({ items: [], loading: true, error: "" });
     load(orgId, page, SIZE, controller.signal)
@@ -43,18 +46,40 @@ function usePage(load, orgId, revision, enabled = true) {
       });
     return () => controller.abort();
   }, [load, orgId, page, revision, enabled]);
-  return { ...(enabled?result:{items:[],loading:false,error:""}), page, setPage };
+  return {
+    ...(enabled ? result : { items: [], loading: false, error: "" }),
+    page,
+    setPage,
+  };
 }
-function Pager({data,busy}) {
-  return <ListPager mode="array" page={data.page} size={SIZE} count={data.items.length} loading={data.loading} error={data.error} busy={busy} onPage={data.setPage}/>;
+function Pager({ data, busy }) {
+  return (
+    <ListPager
+      mode="array"
+      page={data.page}
+      size={SIZE}
+      count={data.items.length}
+      loading={data.loading}
+      error={data.error}
+      busy={busy}
+      onPage={data.setPage}
+    />
+  );
 }
 export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();
   const scope = useOrganization();
-  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind } = scope;
-  const caps=memberCapabilities(scope);
+  const {
+    activeOrganizationId: orgId,
+    activeOrganizationName,
+    activeOrganizationKind,
+  } = scope;
+  const caps = memberCapabilities(scope);
   const building = activeOrganizationKind === "BUILDING";
-  const inviteRoles = [...(!building&&caps.owner?["USER"]:[]), ...(caps.invite?["TECHNICIAN"]:[])];
+  const inviteRoles = [
+    ...(!building && caps.owner ? ["USER"] : []),
+    ...(caps.invite ? ["TECHNICIAN"] : []),
+  ];
   const personalRoles = building ? ["TECHNICIAN"] : ["TECHNICIAN", "USER"];
   const [revision, setRevision] = useState(0);
   const [draftQuery, setDraftQuery] = useState("");
@@ -71,7 +96,7 @@ export default function MemberManagementPage() {
   const [email, setEmail] = useState("");
   const [invitation, setInvitation] = useState(null);
   const [busy, setBusy] = useState(false);
-  const {notify}=useToast();
+  const { notify } = useToast();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -81,13 +106,17 @@ export default function MemberManagementPage() {
       mounted.current = false;
     };
   }, []);
-  function allowedAction(a){
-    if(a.type==="invite")return inviteRoles.length>0;
-    return canEditStaff(caps,a.item,a.type);
+  function allowedAction(a) {
+    if (a.type === "invite") return inviteRoles.length > 0;
+    return canEditStaff(caps, a.item, a.type);
   }
   function open(next, initialRole = "USER") {
-    if(!allowedAction(next))return;
-    if (next.item?.account_type === "HOUSEHOLD" && (next.type === "role" || next.type === "remove")) return;
+    if (!allowedAction(next)) return;
+    if (
+      next.item?.account_type === "HOUSEHOLD" &&
+      (next.type === "role" || next.type === "remove")
+    )
+      return;
     setError("");
     setInvitation(null);
     setEmail("");
@@ -109,9 +138,13 @@ export default function MemberManagementPage() {
       setError("조직이 변경되었습니다. 창을 닫고 다시 선택해 주세요.");
       return;
     }
-    if ((action.type === "invite" && !inviteRoles.includes(role)) ||
-        (action.type === "role" && !personalRoles.includes(role)) ||
-        ((action.type === "role" || action.type === "remove") && action.item?.account_type === "HOUSEHOLD")) return;
+    if (
+      (action.type === "invite" && !inviteRoles.includes(role)) ||
+      (action.type === "role" && !personalRoles.includes(role)) ||
+      ((action.type === "role" || action.type === "remove") &&
+        action.item?.account_type === "HOUSEHOLD")
+    )
+      return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -136,7 +169,7 @@ export default function MemberManagementPage() {
         return;
       }
       setAction(null);
-      notify("변경사항을 반영했습니다.",{tone:"success"});
+      notify("변경사항을 반영했습니다.", { tone: "success" });
       setRevision((v) => v + 1);
     } catch (e) {
       if (mounted.current)
@@ -150,140 +183,164 @@ export default function MemberManagementPage() {
       if (mounted.current) setBusy(false);
     }
   }
-  const title = action?.type === "invite" ? "구성원 초대" : action?.type === "role" ? "역할 변경" : "구성원 비활성화";
+  const title =
+    action?.type === "invite"
+      ? "구성원 초대"
+      : action?.type === "role"
+        ? "역할 변경"
+        : "구성원 비활성화";
   return (
     <>
       <PageHeader
         title="구성원 관리"
-        description={activeOrganizationName || "조직 #" + orgId}
+        description="조직에 소속된 구성원의 정보와 역할, 활동 상태를 관리합니다."
         action={
-          <Button disabled={busy || !inviteRoles.length} onClick={() => open({ type: "invite" })}>
+          <Button
+            disabled={busy || !inviteRoles.length}
+            onClick={() => open({ type: "invite" })}
+          >
             구성원 초대
           </Button>
         }
       />
-      
-      {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
-      <div className="grid gap-6">
 
-        {caps.read && <Card className="grid gap-4 p-6">
-          <h2 className="font-bold">구성원 조회</h2>
-          <form
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]"
-            onSubmit={(e) => {
-              e.preventDefault();
-              members.setPage(0);
-              setFilters((f) => ({ ...f, q: draftQuery.trim() }));
-            }}
-          >
-            <Field
-              label="이름 또는 이메일"
-              value={draftQuery}
-              maxLength={200}
-              onChange={(e) => setDraftQuery(e.target.value)}
-            />
-            <Field
-              label="역할"
-              as="select"
-              value={filters.role}
-              onChange={(e) => {
+      {building && (
+        <Alert>
+          공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인
+          업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.
+        </Alert>
+      )}
+      <div className="grid gap-6">
+        {caps.read && (
+          <Card className="grid gap-4 p-6">
+            <h2 className="font-bold">구성원 조회</h2>
+            <form
+              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]"
+              onSubmit={(e) => {
+                e.preventDefault();
                 members.setPage(0);
-                setFilters((f) => ({ ...f, role: e.target.value }));
+                setFilters((f) => ({ ...f, q: draftQuery.trim() }));
               }}
             >
-              <option value="">전체 역할</option>
-              {Object.entries(ROLE_LABELS).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {building && key === "USER" ? "세대 사용자" : label}
-                </option>
-              ))}
-            </Field>
-            <Field
-              label="상태"
-              as="select"
-              value={filters.status}
-              onChange={(e) => {
-                members.setPage(0);
-                setFilters((f) => ({ ...f, status: e.target.value }));
-              }}
-            >
-              <option value="ACTIVE">활성</option>
-              <option value="INACTIVE">비활성</option>
-              <option value="ALL">전체</option>
-            </Field>
-            <div className="flex flex-wrap items-end gap-2">
-              <Button type="submit" disabled={busy}>
-                검색
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => {
-                  setDraftQuery("");
+              <Field
+                label="이름 또는 이메일"
+                value={draftQuery}
+                maxLength={200}
+                onChange={(e) => setDraftQuery(e.target.value)}
+              />
+              <Field
+                label="역할"
+                as="select"
+                value={filters.role}
+                onChange={(e) => {
                   members.setPage(0);
-                  setFilters({ q: "", role: "", status: "ACTIVE" });
+                  setFilters((f) => ({ ...f, role: e.target.value }));
                 }}
               >
-                초기화
-              </Button>
-            </div>
-          </form>
-          {members.loading && <p role="status">조회 중…</p>}
-          {members.error && <Alert tone="error">{members.error}</Alert>}
-          {!members.loading && !members.error && !members.items.length && (
-            <EmptyState
-              title="검색 결과가 없습니다."
-              message="검색어 또는 필터 조건을 변경해 주세요."
-            />
-          )}
-          {members.items.map((item) => (
-            <div
-              key={item.membership_id}
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"
-            >
-              <div className="min-w-0">
-                <p className="font-semibold">
-                  {item.display_name} · {item.account_type === "HOUSEHOLD" ? "세대 사용자" : ROLE_LABELS[item.role] || item.role}{" "}
-                  <StatusBadge status={item.status} />
-                </p>
-                <p className="break-all text-xs text-fixops-muted">
-                  {item.account_type === "HOUSEHOLD" ? "세대 계정 관리에서 발급·퇴거 처리" : item.email}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
+                <option value="">전체 역할</option>
+                {Object.entries(ROLE_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {building && key === "USER" ? "세대 사용자" : label}
+                  </option>
+                ))}
+              </Field>
+              <Field
+                label="상태"
+                as="select"
+                value={filters.status}
+                onChange={(e) => {
+                  members.setPage(0);
+                  setFilters((f) => ({ ...f, status: e.target.value }));
+                }}
+              >
+                <option value="ACTIVE">활성</option>
+                <option value="INACTIVE">비활성</option>
+                <option value="ALL">전체</option>
+              </Field>
+              <div className="flex flex-wrap items-end gap-2">
+                <Button type="submit" disabled={busy}>
+                  검색
+                </Button>
                 <Button
+                  type="button"
                   variant="secondary"
                   disabled={busy}
-                  onClick={() => setDetailMember(item.member_id)}
+                  onClick={() => {
+                    setDraftQuery("");
+                    members.setPage(0);
+                    setFilters({ q: "", role: "", status: "ACTIVE" });
+                  }}
                 >
-                  상세 보기
+                  초기화
                 </Button>
-                {item.status === "ACTIVE" && item.account_type !== "HOUSEHOLD" && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      disabled={busy || !canEditStaff(caps,item,"role")}
-                      onClick={() => open({ type: "role", item }, item.role)}
-                    >
-                      역할 변경
-                    </Button>
-                    <Button
-                      variant="danger"
-                      disabled={
-                        busy || !canEditStaff(caps,item,"remove") || String(item.member_id) === String(user.id)
-                      }
-                      onClick={() => open({ type: "remove", item })}
-                    >
-                      비활성화
-                    </Button>
-                  </>
-                )}
               </div>
-            </div>
-          ))}
-          <Pager data={members} busy={busy} />
-        </Card>}
+            </form>
+            {members.loading && <p role="status">조회 중…</p>}
+            {members.error && <Alert tone="error">{members.error}</Alert>}
+            {!members.loading && !members.error && !members.items.length && (
+              <EmptyState
+                title="검색 결과가 없습니다."
+                message="검색어 또는 필터 조건을 변경해 주세요."
+              />
+            )}
+            {members.items.map((item) => (
+              <div
+                key={item.membership_id}
+                className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    {item.display_name} ·{" "}
+                    {item.account_type === "HOUSEHOLD"
+                      ? "세대 사용자"
+                      : ROLE_LABELS[item.role] || item.role}{" "}
+                    <StatusBadge status={item.status} />
+                  </p>
+                  <p className="break-all text-xs text-fixops-muted">
+                    {item.account_type === "HOUSEHOLD"
+                      ? "세대 계정 관리에서 발급·퇴거 처리"
+                      : item.email}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => setDetailMember(item.member_id)}
+                  >
+                    상세 보기
+                  </Button>
+                  {item.status === "ACTIVE" &&
+                    item.account_type !== "HOUSEHOLD" && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          disabled={busy || !canEditStaff(caps, item, "role")}
+                          onClick={() =>
+                            open({ type: "role", item }, item.role)
+                          }
+                        >
+                          역할 변경
+                        </Button>
+                        <Button
+                          variant="danger"
+                          disabled={
+                            busy ||
+                            !canEditStaff(caps, item, "remove") ||
+                            String(item.member_id) === String(user.id)
+                          }
+                          onClick={() => open({ type: "remove", item })}
+                        >
+                          비활성화
+                        </Button>
+                      </>
+                    )}
+                </div>
+              </div>
+            ))}
+            <Pager data={members} busy={busy} />
+          </Card>
+        )}
       </div>
       {caps.read && detailMember != null && (
         <MemberDetailModal
@@ -293,7 +350,11 @@ export default function MemberManagementPage() {
           onClose={() => setDetailMember(null)}
         />
       )}
-      <Modal open={!!action && allowedAction(action)} title={title} onClose={close}>
+      <Modal
+        open={!!action && allowedAction(action)}
+        title={title}
+        onClose={close}
+      >
         {action && (
           <form className="grid gap-4" onSubmit={confirm}>
             {action.type === "invite" &&
@@ -314,13 +375,16 @@ export default function MemberManagementPage() {
                     onClick={() => {
                       navigator.clipboard
                         ?.writeText(invitation.token)
-                        .then(() => notify("초대 코드를 복사했습니다.",{tone:"success"}))
+                        .then(() =>
+                          notify("초대 코드를 복사했습니다.", {
+                            tone: "success",
+                          }),
+                        )
                         .catch(() => setError("직접 선택하여 복사해 주세요."));
                     }}
                   >
                     복사
                   </Button>
-                  
                 </>
               ) : (
                 <>
@@ -338,7 +402,11 @@ export default function MemberManagementPage() {
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
                   >
-                    {inviteRoles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                    {inviteRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
                   </Field>
                 </>
               ))}
@@ -377,9 +445,12 @@ export default function MemberManagementPage() {
                 <Button
                   type="submit"
                   disabled={
-                    busy || String(action.organizationId) !== String(orgId) ||
+                    busy ||
+                    String(action.organizationId) !== String(orgId) ||
                     (action.type === "invite" && !inviteRoles.includes(role)) ||
-                    (action.type === "role" && (!personalRoles.includes(role) || role === action.item.role))
+                    (action.type === "role" &&
+                      (!personalRoles.includes(role) ||
+                        role === action.item.role))
                   }
                 >
                   {busy ? "처리 중…" : "확인"}

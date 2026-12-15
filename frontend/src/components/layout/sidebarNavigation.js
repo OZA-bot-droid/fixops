@@ -7,7 +7,7 @@ export const nav = [
     roles: ["ADMIN", "TECHNICIAN", "USER"],
   },
   {
-    name: "설비·위치",
+    name: "위치·설비",
     url: "/asset",
     icon: "map-pin",
     roles: ["ADMIN", "TECHNICIAN"],
@@ -68,7 +68,12 @@ export const nav = [
     icon: "users",
     roles: ["ADMIN"],
   },
-  { name: "권한 관리", url: "/members/permissions", icon: "shield", roles: ["ADMIN"] },
+  {
+    name: "권한 관리",
+    url: "/members/permissions",
+    icon: "shield",
+    roles: ["ADMIN"],
+  },
   { name: "감사 로그", url: "/audit", icon: "file-search", roles: ["ADMIN"] },
 ];
 export const navigationGroups = [
@@ -89,10 +94,7 @@ export const navigationGroups = [
   },
   {
     title: "입주자 관리",
-    urls: [
-      "/households/manage",
-      "/roster",
-    ],
+    urls: ["/households/manage", "/roster"],
   },
   { title: "시스템 관리", urls: ["/audit"] },
 ];

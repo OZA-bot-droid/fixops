@@ -1,6 +1,10 @@
 import DataTable from "../../components/ui/DataTable";
 import ListPager from "../../components/ui/ListPager";
-import { useProfileTabs, ProfileTabPanel, ProfileNotificationNotice } from "./ProfileTabs";
+import {
+  useProfileTabs,
+  ProfileTabPanel,
+  ProfileNotificationNotice,
+} from "./ProfileTabs";
 import SessionManagementPanel from "./SessionManagementPanel";
 import EmailFindForm from "./EmailFindForm";
 import MemberPhonePanel from "./MemberPhonePanel";
@@ -11,7 +15,10 @@ import {
   onboardingQuery,
   onboardingDestination,
 } from "./onboardingPolicy";
-import { PlatformOnboardingInvitations, MyOnboardingInvitations } from "./OnboardingInvitations";
+import {
+  PlatformOnboardingInvitations,
+  MyOnboardingInvitations,
+} from "./OnboardingInvitations";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
@@ -30,11 +37,13 @@ import {
   Field,
   Modal,
   StatusBadge,
+  Icon,
+  AuthBackButton,
 } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 const titleCell = "px-5 py-4 text-left text-xs font-semibold text-fixops-muted";
 const bodyCell = "px-5 py-4 text-[13px]";
-function AuthShell({ title, description, children }) {
+function AuthShell({ title, description, children, backTo }) {
   return (
     <div className="grid min-h-screen bg-fixops-background lg:grid-cols-[minmax(400px,46%)_1fr]">
       <section className="flex min-h-[360px] flex-col bg-fixops-sidebar px-8 py-10 text-white sm:px-16 lg:min-h-screen lg:py-[75px]">
@@ -68,6 +77,11 @@ function AuthShell({ title, description, children }) {
             {description || "FixOps 계정으로 안전하게 시작하세요."}
           </p>
           <div className="mt-12">{children}</div>
+          {backTo && (
+            <div className="mt-6 flex justify-center border-t border-fixops-border pt-5">
+              <AuthBackButton to={backTo} />
+            </div>
+          )}
         </Card>
       </section>
     </div>
@@ -77,7 +91,11 @@ export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
   const { search } = useLocation();
   const intent = onboardingIntent(search);
-  const [mode, setMode] = useState(() => new URLSearchParams(search).get("account") === "household" ? "household" : "personal");
+  const [mode, setMode] = useState(() =>
+    new URLSearchParams(search).get("account") === "household"
+      ? "household"
+      : "personal",
+  );
   const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -115,7 +133,12 @@ export function LoginPage() {
           setError("");
 
           try {
-            await signIn(mode === "household" ? {loginId: loginId.trim().toLowerCase()} : email, password);
+            await signIn(
+              mode === "household"
+                ? { loginId: loginId.trim().toLowerCase() }
+                : email,
+              password,
+            );
           } catch (e) {
             setError(explain(e));
           } finally {
@@ -123,18 +146,50 @@ export function LoginPage() {
           }
         }}
       >
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="로그인 유형">
-          {["personal","household"].map(value => <Button key={value} type="button" variant={mode===value?"primary":"secondary"} aria-pressed={mode===value} disabled={submitting||signingIn} onClick={()=>{setMode(value);setPassword("");setError("");}}>{value==="personal"?"개인 계정":"세대 계정"}</Button>)}
+        <div
+          className="grid grid-cols-2 gap-2"
+          role="group"
+          aria-label="로그인 유형"
+        >
+          {["personal", "household"].map((value) => (
+            <Button
+              key={value}
+              type="button"
+              variant={mode === value ? "primary" : "secondary"}
+              aria-pressed={mode === value}
+              disabled={submitting || signingIn}
+              onClick={() => {
+                setMode(value);
+                setPassword("");
+                setError("");
+              }}
+            >
+              {value === "personal" ? "개인 계정" : "세대 계정"}
+            </Button>
+          ))}
         </div>
-        {mode === "household" ? <Field label="세대 로그인 ID" type="text" autoComplete="username" placeholder="hh-xxxxxxxx" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} /> : <Field
-          label="이메일 주소"
-          type="email"
-          autoComplete="email"
-          placeholder="name@example.com"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />}
+        {mode === "household" ? (
+          <Field
+            label="세대 로그인 ID"
+            type="text"
+            autoComplete="username"
+            placeholder="hh-xxxxxxxx"
+            required
+            maxLength={100}
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+          />
+        ) : (
+          <Field
+            label="이메일 주소"
+            type="email"
+            autoComplete="email"
+            placeholder="name@example.com"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        )}
         <Field
           label="비밀번호"
           type="password"
@@ -145,7 +200,7 @@ export function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
         />
         {error && <Alert tone="error">{error}</Alert>}
-        <div className="mt-11 grid gap-5">
+        <div className="mt-2 grid gap-5">
           <Button
             type="submit"
             disabled={submitting || signingIn || loading}
@@ -153,25 +208,75 @@ export function LoginPage() {
           >
             {submitting || signingIn ? "로그인 중…" : "로그인"}
           </Button>
-          {mode === "personal" ? <>
-          <p className="text-center text-[13px]">
-            계정이 없으신가요?{" "}
-            <Link
-              to={"/signup" + onboardingQuery(intent)}
-              className="font-semibold text-fixops-primary"
-            >
-              회원가입
-            </Link>
-          </p>
+
+          {mode === "personal" ? (
+            <>
+              <nav
+                aria-label="계정 정보 찾기"
+                className="flex flex-wrap items-center justify-center gap-3 text-xs"
+              >
+                <Link
+                  to="/forgot-email"
+                  className="text-fixops-muted! transition-colors duration-150 hover:text-fixops-primary! hover:underline"
+                >
+                  이메일 찾기
+                </Link>
+
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-px bg-fixops-border"
+                />
+
+                <Link
+                  to="/forgot-password"
+                  className="text-fixops-muted! transition-colors duration-150 hover:text-fixops-primary! hover:underline"
+                >
+                  비밀번호 재설정
+                </Link>
+              </nav>
+
+              <div className="border-t border-fixops-border pt-5">
+                <p className="text-center text-[13px] text-fixops-muted">
+                  아직 FixOps 계정이 없으신가요?{" "}
+                  <Link
+                    to={"/signup" + onboardingQuery(intent)}
+                    className="font-semibold text-fixops-primary! hover:underline"
+                  >
+                    회원가입
+                  </Link>
+                </p>
+              </div>
+            </>
+          ) : (
+            <p className="rounded-xl bg-fixops-background p-4 text-center text-xs leading-5 text-fixops-muted">
+              세대 ID 또는 비밀번호를 잊으셨다면 관리사무소에 문의해 주세요.
+            </p>
+          )}
+
           <Link
-            to="/forgot-password"
-            className="text-center text-xs text-fixops-muted"
+            to="/household/activate"
+            className="group flex items-center gap-3 rounded-xl border border-fixops-border bg-fixops-background p-4 transition-colors duration-200 hover:border-fixops-primary hover:bg-blue-50 motion-reduce:transition-none"
           >
-            비밀번호를 잊으셨나요?
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-fixops-primary">
+              <Icon name="house" size={22} />
+            </span>
+
+            <span className="grid min-w-0 flex-1 gap-1">
+              <span className="text-sm font-semibold text-fixops-text">
+                세대 계정 활성화
+              </span>
+
+              <span className="text-xs leading-5 text-fixops-muted">
+                관리사무소에서 계정을 발급받으셨나요?
+              </span>
+            </span>
+
+            <Icon
+              name="chevron-right"
+              size={18}
+              className="text-fixops-muted transition-transform duration-200 group-hover:translate-x-1 group-hover:text-fixops-primary motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+            />
           </Link>
-          <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
-          </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
-          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">관리사무소에서 발급받은 세대 계정 활성화</Link>
         </div>
       </form>
     </AuthShell>
@@ -180,67 +285,156 @@ export function LoginPage() {
 export function SignupPage() {
   const { search } = useLocation();
   const navigate = useNavigate();
-  const { user, loggedIn } = useAuth();
+  const { user, loggedIn, signIn, loading, signingIn, status } = useAuth();
+
+  const submitLock = useRef(false);
+  const [autoLoggingIn, setAutoLoggingIn] = useState(false);
+
+  const authReady = status === "anonymous" || status === "unavailable";
   const intent = onboardingIntent(search);
-  const setIntent = value => navigate("/signup" + onboardingQuery(value), { replace: true });
+  const setIntent = (value) =>
+    navigate("/signup" + onboardingQuery(value), { replace: true });
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [msg, setMsg] = useState(""),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
-  if (loggedIn && user) return <Navigate to={onboardingDestination(user, intent)} replace />;
+  if (loggedIn && user)
+    return <Navigate to={onboardingDestination(user, intent)} replace />;
   return (
-    <AuthShell title="FixOps 시작하기" description="이용 목적을 선택하고 개인 계정을 만들어 주세요.">
+    <AuthShell
+      title="FixOps 시작하기"
+      description="이용 목적을 선택하고 개인 계정을 만들어 주세요."
+    >
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!intent || pending || msg) return;
+
+          if (
+            !intent ||
+            pending ||
+            msg ||
+            loading ||
+            signingIn ||
+            !authReady ||
+            submitLock.current
+          )
+            return;
+
+          submitLock.current = true;
+
           setError("");
           setMsg("");
           setPending(true);
+
+          const signupEmail = email.trim().toLowerCase();
+          const signupPassword = password;
+
           try {
-            const v = await api.signup({ email, name, password });
-            setMsg(
-              v.emailVerified
-                ? "계정이 생성되었습니다. 로그인할 수 있습니다."
-                : "계정이 생성되었습니다. 로그인 후 이메일 인증을 완료해 주세요.",
-            );
+            // 기존 회원가입 API 호출
+            await api.signup({
+              email: signupEmail,
+              name,
+              password: signupPassword,
+            });
+
+            setMsg("계정이 생성되었습니다.");
+            setAutoLoggingIn(true);
+            setPassword("");
+
+            try {
+              // 기존 인증 모듈 재사용
+              await signIn(signupEmail, signupPassword);
+
+              // 기존 Navigate가 자동으로 화면 이동 처리
+            } catch {
+              setMsg(
+                "계정 생성은 완료되었습니다. " +
+                  "자동 로그인에 실패하여 직접 로그인해 주세요.",
+              );
+            }
           } catch (err) {
             setError(explain(err));
           } finally {
+            setPassword("");
+            setAutoLoggingIn(false);
             setPending(false);
+            submitLock.current = false;
           }
         }}
       >
         <fieldset className="grid gap-3" disabled={pending || Boolean(msg)}>
-          <legend className="mb-3 text-sm font-semibold">어떤 목적으로 이용하시나요?</legend>
+          <legend className="mb-3 text-sm font-semibold">
+            어떤 목적으로 이용하시나요?
+          </legend>
           {[
-            { value: "organization", title: "새로운 조직 개설하기", description: "아파트 또는 공장의 시설관리 조직을 개설하고 대표 관리자로 운영합니다.", requirement: "플랫폼 관리자 승인 필요" },
-            { value: "member", title: "기존 조직에 초대받으셨나요?", description: "위임관리자, 현장 기술자 등 기존 조직의 구성원으로 참여합니다.", requirement: "조직 관리자의 초대 코드 필요" },
-          ].map(option => {
-            const selected = intent === option.value || (option.value === "organization" && intent === "invitation");
+            {
+              value: "organization",
+              title: "새로운 조직 개설하기",
+              description:
+                "아파트 또는 공장의 시설관리 조직을 개설하고 대표 관리자로 운영합니다.",
+              requirement: "플랫폼 관리자 승인 필요",
+            },
+            {
+              value: "member",
+              title: "기존 조직에 초대받으셨나요?",
+              description:
+                "위임관리자, 현장 기술자 등 기존 조직의 구성원으로 참여합니다.",
+              requirement: "조직 관리자의 초대 코드 필요",
+            },
+          ].map((option) => {
+            const selected =
+              intent === option.value ||
+              (option.value === "organization" && intent === "invitation");
             return (
-              <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${selected ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}>
-                <input type="radio" name="signup-purpose" required checked={selected} onChange={() => setIntent(option.value)} className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary" />
+              <label
+                key={option.value}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${selected ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}
+              >
+                <input
+                  type="radio"
+                  name="signup-purpose"
+                  required
+                  checked={selected}
+                  onChange={() => setIntent(option.value)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary"
+                />
                 <span className="grid min-w-0 gap-1">
                   <span className="text-sm font-semibold">{option.title}</span>
-                  <span className="text-xs leading-5 text-fixops-muted">{option.description}</span>
-                  <span className="text-xs font-medium text-fixops-primary">{option.requirement}</span>
+                  <span className="text-xs leading-5 text-fixops-muted">
+                    {option.description}
+                  </span>
+                  <span className="text-xs font-medium text-fixops-primary">
+                    {option.requirement}
+                  </span>
                 </span>
               </label>
             );
           })}
-          {intent === "invitation" && <Alert>플랫폼에서 받은 조직 개설 초대는 이메일 인증 후 조직 개설 화면에서 수락할 수 있습니다.</Alert>}
-          <p className="text-xs text-fixops-muted">이용 목적 선택만으로 조직 권한이 부여되지는 않습니다.</p>
+          {intent === "invitation" && (
+            <Alert>
+              플랫폼에서 받은 조직 개설 초대는 이메일 인증 후 조직 개설 화면에서
+              수락할 수 있습니다.
+            </Alert>
+          )}
+          <p className="text-xs text-fixops-muted">
+            이용 목적 선택만으로 조직 권한이 부여되지는 않습니다.
+          </p>
         </fieldset>
         <aside className="grid gap-2 rounded-xl border border-fixops-border bg-fixops-background p-4">
           <p className="text-sm font-semibold">아파트 입주민이신가요?</p>
-          <p className="text-xs leading-5 text-fixops-muted">별도의 회원가입 없이 관리사무소에서 발급받은 세대 계정을 이용하세요.</p>
+          <p className="text-xs leading-5 text-fixops-muted">
+            별도의 회원가입 없이 관리사무소에서 발급받은 세대 계정을 이용하세요.
+          </p>
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-fixops-primary">
-            <Link to="/login?account=household" className="hover:underline">세대 계정 로그인</Link>
-            <Link to="/household/activate" className="hover:underline">처음 이용 · 세대 계정 활성화</Link>
+            <Link to="/login?account=household" className="hover:underline">
+              세대 계정 로그인
+            </Link>
+            <Link to="/household/activate" className="hover:underline">
+              처음 이용 · 세대 계정 활성화
+            </Link>
           </div>
         </aside>
         <Field
@@ -251,6 +445,7 @@ export function SignupPage() {
           placeholder="name@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          disabled={pending || Boolean(msg)}
         />
         <Field
           label="이름"
@@ -260,6 +455,7 @@ export function SignupPage() {
           autoComplete="name"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          disabled={pending || Boolean(msg)}
         />
         <Field
           label="비밀번호"
@@ -270,14 +466,47 @@ export function SignupPage() {
           placeholder="12자 이상 입력하세요"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          disabled={pending || Boolean(msg)}
         />
         <p className="text-xs text-fixops-muted">
           계정 생성 후 로그인하여 이메일 인증을 완료해 주세요.
         </p>
         {error && <Alert tone="error">{error}</Alert>}
-        {msg && <><Alert tone="success">{msg}</Alert><LinkButton to={"/login" + onboardingQuery(intent)} variant="primary" fullWidth>로그인 및 계속</LinkButton></>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent || Boolean(msg)}>
-          {pending ? "처리 중…" : "계정 만들기"}
+        {msg && !pending && (
+          <>
+            <Alert tone="success">계정 생성이 완료되었습니다.</Alert>
+
+            <Alert tone="error">
+              자동 로그인에 실패했습니다. 직접 로그인하여 계속 진행해 주세요.
+            </Alert>
+
+            <LinkButton
+              to={"/login" + onboardingQuery(intent)}
+              variant="primary"
+              fullWidth
+            >
+              로그인 및 계속
+            </LinkButton>
+          </>
+        )}
+        <Button
+          type="submit"
+          className="mt-4 w-full"
+          disabled={
+            pending ||
+            autoLoggingIn ||
+            loading ||
+            signingIn ||
+            !authReady ||
+            !intent ||
+            Boolean(msg)
+          }
+        >
+          {autoLoggingIn
+            ? "자동 로그인 중…"
+            : pending
+              ? "계정 생성 중…"
+              : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
           이미 계정이 있으신가요?{" "}
@@ -293,48 +522,199 @@ export function SignupPage() {
   );
 }
 export function HouseholdActivationPage() {
-  const [loginId,setLoginId]=useState("");
-  const [code,setCode]=useState("");
-  const [password,setPassword]=useState("");
-  const [confirm,setConfirm]=useState("");
-  const [busy,setBusy]=useState(false);
-  const [done,setDone]=useState(false);
-  const [error,setError]=useState("");
-  return <AuthShell title="세대 계정 활성화" description="관리사무소에서 전달받은 로그인 ID와 활성화 코드를 입력하세요.">
-    {done ? <Alert tone="success">비밀번호 설정이 완료되었습니다. 세대 로그인 기능이 활성화된 환경에서 로그인할 수 있습니다.</Alert> :
-    <form className="grid gap-4" onSubmit={async e=>{
-      e.preventDefault();if(busy)return;
-      if(password!==confirm){setError("비밀번호가 일치하지 않습니다.");return;}
-      setBusy(true);setError("");
-      try{await authHttp.post("/members/household/activate",{loginId:loginId.trim(),activationCode:code.trim(),password});setDone(true);setCode("");setPassword("");setConfirm("");}
-      catch(err){setError(explain(err));}finally{setBusy(false);}
-    }}>
-      <Field label="세대 로그인 ID" autoComplete="username" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} />
-      <Field label="활성화 코드" type="password" autoComplete="off" required maxLength={128} value={code} onChange={e=>setCode(e.target.value)} />
-      <Field label="새 비밀번호" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} />
-      <Field label="비밀번호 확인" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirm} onChange={e=>setConfirm(e.target.value)} />
-      {error&&<Alert tone="error">{error}</Alert>}
-      <Button type="submit" disabled={busy}>세대 계정 활성화</Button>
-    </form>}
-    <Link to="/login?account=household" className="mt-6 inline-block text-sm text-fixops-primary">세대 계정 로그인으로 돌아가기</Link>
-  </AuthShell>;
+  const { user, loggedIn, signIn, loading, signingIn, status } = useAuth();
+
+  const [loginId, setLoginId] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  const [autoLoggingIn, setAutoLoggingIn] = useState(false);
+  const [autoLoginFailed, setAutoLoginFailed] = useState(false);
+
+  const submitLock = useRef(false);
+
+  const authReady = status === "anonymous" || status === "unavailable";
+
+  const disabled = busy || loading || signingIn || !authReady;
+
+  if (loggedIn && user) {
+    return <Navigate to={onboardingDestination(user, "")} replace />;
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+
+    if (disabled || done || submitLock.current) return;
+
+    if (password !== confirm) {
+      setError("비밀번호가 일치하지 않습니다.");
+      return;
+    }
+
+    submitLock.current = true;
+
+    setBusy(true);
+    setError("");
+    setAutoLoginFailed(false);
+
+    const householdLoginId = loginId.trim().toLowerCase();
+
+    const householdPassword = password;
+
+    try {
+      // 1. 기존 세대계정 활성화 API
+      await authHttp.post("/members/household/activate", {
+        loginId: householdLoginId,
+        activationCode: code.trim(),
+        password: householdPassword,
+      });
+
+      // 2. 활성화 성공 및 민감 정보 초기화
+      setDone(true);
+      setCode("");
+      setPassword("");
+      setConfirm("");
+
+      // 3. 기존 세대계정 로그인 함수 재사용
+      setAutoLoggingIn(true);
+
+      try {
+        await signIn({ loginId: householdLoginId }, householdPassword);
+
+        // 기존 인증 상태 변경에 따라
+        // Navigate가 업무 화면으로 이동 처리
+      } catch {
+        setAutoLoginFailed(true);
+      }
+    } catch (err) {
+      setError(explain(err));
+    } finally {
+      setAutoLoggingIn(false);
+      setBusy(false);
+      submitLock.current = false;
+    }
+  }
+
+  return (
+    <AuthShell
+      title="세대 계정 활성화"
+      description="관리사무소에서 전달받은 로그인 ID와 활성화 코드를 입력하세요."
+      backTo={!busy && !done ? "/login?account=household" : undefined}
+    >
+      {done ? (
+        <div className="grid gap-4">
+          <Alert tone="success">세대 계정 활성화가 완료되었습니다.</Alert>
+
+          {autoLoggingIn && (
+            <div
+              role="status"
+              className="py-4 text-center text-sm text-fixops-muted"
+            >
+              자동 로그인 중…
+            </div>
+          )}
+
+          {autoLoginFailed && (
+            <>
+              <Alert tone="error">
+                자동 로그인에 실패했습니다. 설정한 비밀번호로 직접 로그인해
+                주세요.
+              </Alert>
+
+              <LinkButton
+                to="/login?account=household"
+                variant="primary"
+                fullWidth
+              >
+                세대 계정 로그인
+              </LinkButton>
+            </>
+          )}
+        </div>
+      ) : (
+        <form className="grid gap-4" onSubmit={handleSubmit}>
+          <Field
+            label="세대 로그인 ID"
+            autoComplete="username"
+            required
+            maxLength={100}
+            value={loginId}
+            disabled={disabled}
+            onChange={(e) => setLoginId(e.target.value)}
+          />
+
+          <Field
+            label="활성화 코드"
+            type="password"
+            autoComplete="off"
+            required
+            maxLength={128}
+            value={code}
+            disabled={disabled}
+            onChange={(e) => setCode(e.target.value)}
+          />
+
+          <Field
+            label="새 비밀번호"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={12}
+            maxLength={72}
+            value={password}
+            disabled={disabled}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+
+          <Field
+            label="비밀번호 확인"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={12}
+            maxLength={72}
+            value={confirm}
+            disabled={disabled}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+
+          <p className="text-xs text-fixops-muted">
+            세대 계정 활성화가 완료되면 자동으로 로그인됩니다.
+          </p>
+
+          {error && <Alert tone="error">{error}</Alert>}
+
+          <Button type="submit" disabled={disabled} className="w-full">
+            {busy ? "계정 활성화 중…" : "세대 계정 활성화"}
+          </Button>
+        </form>
+      )}
+    </AuthShell>
+  );
 }
 export function EmailFindPage() {
-  return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;
+  return (
+    <AuthShell
+      title="이메일 찾기"
+      description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."
+      backTo="/login"
+    >
+      <EmailFindForm />
+    </AuthShell>
+  );
 }
 export function PasswordResetPage() {
   return (
     <AuthShell
       title="비밀번호 재설정"
       description="계정 보안을 위해 인증 후 비밀번호를 변경할 수 있습니다."
+      backTo="/login"
     >
       <PasswordResetForm />
-      <Link
-        to="/login"
-        className="mt-8 inline-block text-sm font-semibold text-fixops-primary"
-      >
-        로그인으로 돌아가기
-      </Link>
     </AuthShell>
   );
 }
@@ -355,12 +735,18 @@ export function OrganizationApply() {
   const [listError, setListError] = useState("");
   const submitLock = useRef(false);
   const listVersion = useRef(0);
-  const pendingApplication = items.find(x => x.status === "PENDING_APPROVAL");
+  const pendingApplication = items.find((x) => x.status === "PENDING_APPROVAL");
   const canApply = canApplyOrganization(user);
   const displayKind = pendingApplication?.kind ?? kind;
-  const steps = displayKind === "BUILDING"
-    ? ["조직 개설 신청", "관리 대상 단지 등록", "단지 및 관리권 검증", "플랫폼 관리자 조직 승인"]
-    : ["조직 개설 신청", "플랫폼 관리자 심사", "조직 승인"];
+  const steps =
+    displayKind === "BUILDING"
+      ? [
+          "조직 개설 신청",
+          "관리 대상 단지 등록",
+          "단지 및 관리권 검증",
+          "플랫폼 관리자 조직 승인",
+        ]
+      : ["조직 개설 신청", "플랫폼 관리자 심사", "조직 승인"];
 
   async function reload() {
     const version = ++listVersion.current;
@@ -379,12 +765,22 @@ export function OrganizationApply() {
   }
   useEffect(() => {
     reload();
-    return () => { listVersion.current++; };
+    return () => {
+      listVersion.current++;
+    };
   }, []);
 
   async function submit(e) {
     e.preventDefault();
-    if (submitLock.current || pendingApplication || !canApply || loadingItems || listError || !name.trim()) return;
+    if (
+      submitLock.current ||
+      pendingApplication ||
+      !canApply ||
+      loadingItems ||
+      listError ||
+      !name.trim()
+    )
+      return;
     submitLock.current = true;
     setError("");
     setMsg("");
@@ -392,12 +788,19 @@ export function OrganizationApply() {
     try {
       const created = await api.applyOrg({ name: name.trim(), kind });
       if (created?.id != null) {
-        setItems(previous => [created, ...previous.filter(x => String(x.id) !== String(created.id))]);
+        setItems((previous) => [
+          created,
+          ...previous.filter((x) => String(x.id) !== String(created.id)),
+        ]);
       }
       setName("");
-      setMsg("조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.");
+      setMsg(
+        "조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.",
+      );
       if (kind === "BUILDING" && created?.id != null) {
-        navigate(`/complexes/register?organizationId=${encodeURIComponent(created.id)}`);
+        navigate(
+          `/complexes/register?organizationId=${encodeURIComponent(created.id)}`,
+        );
         return;
       }
       await reload();
@@ -411,13 +814,31 @@ export function OrganizationApply() {
 
   return (
     <>
-      <PageHeader title="새로운 조직 개설" description="시설관리 조직 유형을 선택하고 개설을 신청하세요. 승인 후 최초 관리자 권한이 부여됩니다." />
-      {canApply && <div className="mb-6"><MyOnboardingInvitations /></div>}
+      <PageHeader
+        title="새로운 조직 개설"
+        description="시설관리 조직 유형을 선택하고 개설을 신청하세요. 승인 후 최초 관리자 권한이 부여됩니다."
+      />
+      {canApply && (
+        <div className="mb-6">
+          <MyOnboardingInvitations />
+        </div>
+      )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
         <Card className="grid gap-5 p-6 sm:p-7">
           <h2 className="text-lg font-bold">조직 개설 신청</h2>
-          {loadingItems && <p role="status" className="text-sm text-fixops-muted">기존 신청 상태 확인 중…</p>}
-          {listError && <div className="grid gap-2"><Alert tone="error">{listError}</Alert><Button type="button" variant="secondary" onClick={reload}>신청 상태 다시 확인</Button></div>}
+          {loadingItems && (
+            <p role="status" className="text-sm text-fixops-muted">
+              기존 신청 상태 확인 중…
+            </p>
+          )}
+          {listError && (
+            <div className="grid gap-2">
+              <Alert tone="error">{listError}</Alert>
+              <Button type="button" variant="secondary" onClick={reload}>
+                신청 상태 다시 확인
+              </Button>
+            </div>
+          )}
           {msg && <Alert tone="success">{msg}</Alert>}
           {error && <Alert tone="error">{error}</Alert>}
           {!canApply ? (
@@ -425,82 +846,184 @@ export function OrganizationApply() {
           ) : pendingApplication ? (
             <div className="grid gap-3 rounded-xl border border-fixops-border bg-fixops-background p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold break-all">{pendingApplication.name}</p>
+                <p className="font-semibold break-all">
+                  {pendingApplication.name}
+                </p>
                 <StatusBadge status={pendingApplication.status} />
               </div>
-              <p className="text-sm leading-6 text-fixops-muted">이미 심사 중인 조직 개설 신청이 있습니다. 기존 신청을 먼저 진행해 주세요.</p>
-              {pendingApplication.kind === "BUILDING" && <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(pendingApplication.id)}`}>단지 등록 계속하기</LinkButton>}
+              <p className="text-sm leading-6 text-fixops-muted">
+                이미 심사 중인 조직 개설 신청이 있습니다. 기존 신청을 먼저
+                진행해 주세요.
+              </p>
+              {pendingApplication.kind === "BUILDING" && (
+                <LinkButton
+                  to={`/complexes/register?organizationId=${encodeURIComponent(pendingApplication.id)}`}
+                >
+                  단지 등록 계속하기
+                </LinkButton>
+              )}
             </div>
           ) : (
             <form className="grid gap-5" onSubmit={submit}>
-              <fieldset className="grid gap-3" disabled={pending || loadingItems || Boolean(listError)}>
-                <legend className="mb-3 text-sm font-semibold">조직 유형</legend>
+              <fieldset
+                className="grid gap-3"
+                disabled={pending || loadingItems || Boolean(listError)}
+              >
+                <legend className="mb-3 text-sm font-semibold">
+                  조직 유형
+                </legend>
                 {[
-                  { value: "BUILDING", title: "공동주택 · 아파트", desc: "관리사무소, 위탁관리 조직 및 공동주택 시설관리", requirement: "단지 등록 및 관리권 검증 필요" },
-                  { value: "FACTORY", title: "공장", desc: "생산시설 및 사업장 설비 유지보수 관리", requirement: "플랫폼 관리자 승인 필요" },
-                ].map(option => (
-                  <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${kind === option.value ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}>
-                    <input type="radio" name="organization-kind" checked={kind === option.value} onChange={() => setKind(option.value)} className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary" />
+                  {
+                    value: "BUILDING",
+                    title: "공동주택 · 아파트",
+                    desc: "관리사무소, 위탁관리 조직 및 공동주택 시설관리",
+                    requirement: "단지 등록 및 관리권 검증 필요",
+                  },
+                  {
+                    value: "FACTORY",
+                    title: "공장",
+                    desc: "생산시설 및 사업장 설비 유지보수 관리",
+                    requirement: "플랫폼 관리자 승인 필요",
+                  },
+                ].map((option) => (
+                  <label
+                    key={option.value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${kind === option.value ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="organization-kind"
+                      checked={kind === option.value}
+                      onChange={() => setKind(option.value)}
+                      className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary"
+                    />
                     <span className="grid min-w-0 gap-1">
-                      <span className="text-sm font-semibold">{option.title}</span>
-                      <span className="text-xs leading-5 text-fixops-muted">{option.desc}</span>
-                      <span className="text-xs font-medium text-fixops-primary">{option.requirement}</span>
+                      <span className="text-sm font-semibold">
+                        {option.title}
+                      </span>
+                      <span className="text-xs leading-5 text-fixops-muted">
+                        {option.desc}
+                      </span>
+                      <span className="text-xs font-medium text-fixops-primary">
+                        {option.requirement}
+                      </span>
                     </span>
                   </label>
                 ))}
               </fieldset>
-              <Field label="조직명" required maxLength={200} value={name} onChange={e => setName(e.target.value)} disabled={pending} placeholder={kind === "BUILDING" ? "예: OO아파트 관리사무소" : "예: OO공장 시설관리팀"} />
-              <Alert>{kind === "BUILDING" ? "조직 신청 후 단지 등록 화면으로 이동합니다. 관리권 검증과 조직 승인이 완료되어야 서비스를 이용할 수 있습니다." : "조직 신청 후 플랫폼 관리자가 심사합니다. 승인 전에는 조직 운영 권한이 부여되지 않습니다."}</Alert>
+              <Field
+                label="조직명"
+                required
+                maxLength={200}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={pending}
+                placeholder={
+                  kind === "BUILDING"
+                    ? "예: OO아파트 관리사무소"
+                    : "예: OO공장 시설관리팀"
+                }
+              />
+              <Alert>
+                {kind === "BUILDING"
+                  ? "조직 신청 후 단지 등록 화면으로 이동합니다. 관리권 검증과 조직 승인이 완료되어야 서비스를 이용할 수 있습니다."
+                  : "조직 신청 후 플랫폼 관리자가 심사합니다. 승인 전에는 조직 운영 권한이 부여되지 않습니다."}
+              </Alert>
               <div className="flex justify-end">
-                <Button type="submit" disabled={pending || loadingItems || Boolean(listError) || !name.trim()}>
-                  {pending ? "신청 중…" : kind === "BUILDING" ? "신청 및 단지 등록" : "조직 개설 신청"}
+                <Button
+                  type="submit"
+                  disabled={
+                    pending ||
+                    loadingItems ||
+                    Boolean(listError) ||
+                    !name.trim()
+                  }
+                >
+                  {pending
+                    ? "신청 중…"
+                    : kind === "BUILDING"
+                      ? "신청 및 단지 등록"
+                      : "조직 개설 신청"}
                 </Button>
               </div>
             </form>
           )}
         </Card>
         <Card className="grid gap-4 p-5">
-          <h2 className="font-bold">{displayKind === "BUILDING" ? "공동주택" : "공장"} 개설 절차</h2>
+          <h2 className="font-bold">
+            {displayKind === "BUILDING" ? "공동주택" : "공장"} 개설 절차
+          </h2>
           <ol className="grid gap-3">
             {steps.map((step, i) => (
               <li key={step} className="flex items-center gap-3 text-sm">
-                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-fixops-primary">{i + 1}</span>
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-50 text-xs font-semibold text-fixops-primary">
+                  {i + 1}
+                </span>
                 <span>{step}</span>
               </li>
             ))}
           </ol>
           <div className="border-t border-fixops-border pt-4">
             <p className="text-sm font-semibold">승인 후 최초 관리자</p>
-            <p className="mt-1 text-xs leading-5 text-fixops-muted">조직이 승인되면 최초 ADMIN 권한이 부여됩니다. 권한 반영을 위해 다시 로그인해야 할 수 있습니다.</p>
+            <p className="mt-1 text-xs leading-5 text-fixops-muted">
+              조직이 승인되면 최초 ADMIN 권한이 부여됩니다. 권한 반영을 위해
+              다시 로그인해야 할 수 있습니다.
+            </p>
           </div>
         </Card>
       </div>
       <Card className="mt-7 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold">내 조직 개설 신청 내역</h2>
-          <Button type="button" variant="secondary" disabled={loadingItems || pending} onClick={reload}>새로고침</Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={loadingItems || pending}
+            onClick={reload}
+          >
+            새로고침
+          </Button>
         </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full">
-            <thead><tr className="border-b border-fixops-border">
-              <th className={titleCell}>조직명</th><th className={titleCell}>유형</th><th className={titleCell}>상태</th>
-            </tr></thead>
+            <thead>
+              <tr className="border-b border-fixops-border">
+                <th className={titleCell}>조직명</th>
+                <th className={titleCell}>유형</th>
+                <th className={titleCell}>상태</th>
+              </tr>
+            </thead>
             <tbody>
-              {items.map(x => (
+              {items.map((x) => (
                 <tr key={x.id} className="border-b border-fixops-border">
                   <td className={bodyCell}>{x.name}</td>
-                  <td className={bodyCell}>{x.kind === "BUILDING" ? "공동주택" : x.kind === "FACTORY" ? "공장" : x.kind}</td>
+                  <td className={bodyCell}>
+                    {x.kind === "BUILDING"
+                      ? "공동주택"
+                      : x.kind === "FACTORY"
+                        ? "공장"
+                        : x.kind}
+                  </td>
                   <td className={bodyCell}>
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={x.status} />
-                      {x.kind === "BUILDING" && x.status === "PENDING_APPROVAL" && <LinkButton to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}>단지 등록</LinkButton>}
+                      {x.kind === "BUILDING" &&
+                        x.status === "PENDING_APPROVAL" && (
+                          <LinkButton
+                            to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
+                          >
+                            단지 등록
+                          </LinkButton>
+                        )}
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!loadingItems && !listError && items.length === 0 && <EmptyState title="조직 신청 내역이 없습니다." />}
+          {!loadingItems && !listError && items.length === 0 && (
+            <EmptyState title="조직 신청 내역이 없습니다." />
+          )}
         </div>
       </Card>
     </>
@@ -513,22 +1036,36 @@ export function PlatformOrganizations() {
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState("");
   const SIZE = 10;
-  const [page,setPage] = useState(0), [loading,setLoading] = useState(true), [loadError,setLoadError] = useState("");
+  const [page, setPage] = useState(0),
+    [loading, setLoading] = useState(true),
+    [loadError, setLoadError] = useState("");
   const requestVersion = useRef(0);
   const reload = async () => {
-    const version=++requestVersion.current;
-    setLoading(true); setLoadError("");
+    const version = ++requestVersion.current;
+    setLoading(true);
+    setLoadError("");
     try {
-      const v=await api.pendingOrgs();
-      if(version!==requestVersion.current)return;
-      if(!Array.isArray(v))throw new Error("INVALID_RESPONSE");
-      setItems(v); setPage(old=>Math.min(old,Math.max(0,Math.ceil(v.length/SIZE)-1)));
-    } catch(e){if(version===requestVersion.current){setItems([]);setLoadError(explain(e));}}
-    finally{if(version===requestVersion.current)setLoading(false);}
+      const v = await api.pendingOrgs();
+      if (version !== requestVersion.current) return;
+      if (!Array.isArray(v)) throw new Error("INVALID_RESPONSE");
+      setItems(v);
+      setPage((old) =>
+        Math.min(old, Math.max(0, Math.ceil(v.length / SIZE) - 1)),
+      );
+    } catch (e) {
+      if (version === requestVersion.current) {
+        setItems([]);
+        setLoadError(explain(e));
+      }
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
+    }
   };
   useEffect(() => {
     reload();
-    return ()=>{requestVersion.current++;};
+    return () => {
+      requestVersion.current++;
+    };
   }, []);
   async function confirm() {
     if (!selected) return;
@@ -569,19 +1106,97 @@ export function PlatformOrganizations() {
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-fixops-border p-6">
           <h2 className="font-semibold">승인 대기 조직</h2>
-          <Button variant="secondary" disabled={loading||busy} onClick={reload}>
+          <Button
+            variant="secondary"
+            disabled={loading || busy}
+            onClick={reload}
+          >
             새로고침
           </Button>
         </div>
-        {loading&&<p role="status" className="p-5 text-sm text-fixops-muted">조회 중…</p>}
-        {loadError&&<div className="p-5"><Alert tone="error">{loadError}</Alert></div>}
-        {!loading&&!loadError&&<DataTable label="승인 대기 조직" emptyTitle="대기 중인 조직 신청이 없습니다." rows={items.slice(page*SIZE,(page+1)*SIZE)} columns={[
-          ["조직명",x=><span className="font-semibold">{x.name}</span>],
-          ["산업 유형",x=>x.kind==="BUILDING"?"공동주택":x.kind==="FACTORY"?"공장":x.kind],
-          ["신청자 ID",x=>x.applicantId], ["상태",x=><StatusBadge status={x.status||"PENDING"}/>],
-          ["검토",x=><div className="flex flex-wrap gap-2"><Button disabled={busy||!!selected} onClick={()=>{setReason("");setSelected({id:x.id,name:x.name,kind:x.kind,approve:true});}}>승인</Button><Button variant="secondary" disabled={busy||!!selected} onClick={()=>{setReason("");setSelected({id:x.id,name:x.name,kind:x.kind,approve:false});}}>반려</Button></div>]
-        ]}/>}
-        <div className="px-6 pb-5"><ListPager mode="offset" page={page} size={SIZE} total={items.length} loading={loading} error={loadError} busy={busy||!!selected} onPage={setPage} label="조직 승인 목록 페이지"/></div>
+        {loading && (
+          <p role="status" className="p-5 text-sm text-fixops-muted">
+            조회 중…
+          </p>
+        )}
+        {loadError && (
+          <div className="p-5">
+            <Alert tone="error">{loadError}</Alert>
+          </div>
+        )}
+        {!loading && !loadError && (
+          <DataTable
+            label="승인 대기 조직"
+            emptyTitle="대기 중인 조직 신청이 없습니다."
+            rows={items.slice(page * SIZE, (page + 1) * SIZE)}
+            columns={[
+              [
+                "조직명",
+                (x) => <span className="font-semibold">{x.name}</span>,
+              ],
+              [
+                "산업 유형",
+                (x) =>
+                  x.kind === "BUILDING"
+                    ? "공동주택"
+                    : x.kind === "FACTORY"
+                      ? "공장"
+                      : x.kind,
+              ],
+              ["신청자 ID", (x) => x.applicantId],
+              ["상태", (x) => <StatusBadge status={x.status || "PENDING"} />],
+              [
+                "검토",
+                (x) => (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      disabled={busy || !!selected}
+                      onClick={() => {
+                        setReason("");
+                        setSelected({
+                          id: x.id,
+                          name: x.name,
+                          kind: x.kind,
+                          approve: true,
+                        });
+                      }}
+                    >
+                      승인
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy || !!selected}
+                      onClick={() => {
+                        setReason("");
+                        setSelected({
+                          id: x.id,
+                          name: x.name,
+                          kind: x.kind,
+                          approve: false,
+                        });
+                      }}
+                    >
+                      반려
+                    </Button>
+                  </div>
+                ),
+              ],
+            ]}
+          />
+        )}
+        <div className="px-6 pb-5">
+          <ListPager
+            mode="offset"
+            page={page}
+            size={SIZE}
+            total={items.length}
+            loading={loading}
+            error={loadError}
+            busy={busy || !!selected}
+            onPage={setPage}
+            label="조직 승인 목록 페이지"
+          />
+        </div>
       </Card>
       <Modal
         open={!!selected}
@@ -643,7 +1258,11 @@ export function PlatformOrganizations() {
 export function ProfilePage() {
   const { user, signOut, signOutAll, signingOut } = useAuth();
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
-  const { tab, tabs, navigation } = useProfileTabs(user?.platformAdmin ? ["profile", "security", "notification"] : ["profile", "organization", "security", "notification"]);
+  const { tab, tabs, navigation } = useProfileTabs(
+    user?.platformAdmin
+      ? ["profile", "security", "notification"]
+      : ["profile", "organization", "security", "notification"],
+  );
   return (
     <>
       <PageHeader
@@ -657,172 +1276,176 @@ export function ProfilePage() {
       <div className="grid gap-7">
         <ProfileTabPanel tab="profile" active={tab}>
           <div className="grid gap-7">
-          <Card className="p-7">
-            <h2
-              className="
+            <Card className="p-7">
+              <h2
+                className="
               text-lg font-bold
             "
-            >
-              기본 정보
-            </h2>
+              >
+                기본 정보
+              </h2>
 
-            <div
-              className="
-              mt-8 grid gap-6
-            "
-            >
-              <AccountEditFields key={user?.id} kind="profile" user={user} />
-
-              <Field
-                label="이메일"
-                value={user?.email || ""}
-                disabled
-                readOnly
-              />
-
-              <Field
-                label="이메일 인증"
-                value={user?.emailVerified === true ? "인증 완료" : "미인증"}
-                disabled
-                readOnly
-              />
-              {user?.emailVerified !== true && (
-                <LinkButton to="/email-verification" variant="primary">
-                  이메일 인증하기
-                </LinkButton>
-              )}
-              <Field
-                label="플랫폼 관리자"
-                value={user?.platformAdmin ? "예" : "아니오"}
-                disabled
-                readOnly
-              />
-
-
-            </div>
-          </Card>
-
-          <Card className="p-7"><MemberPhonePanel key={user?.id} user={user} /></Card>
-          </div>
-        </ProfileTabPanel>
-        {tabs.includes("organization") && <ProfileTabPanel tab="organization" active={tab}>
-          <MyOrganizationsCard />
-        </ProfileTabPanel>}
-        <ProfileTabPanel tab="security" active={tab}>
-          <div className="grid gap-7">
-          <Card className="p-7">
-            <h2
-              className="
-              text-lg font-bold
-            "
-            >
-              계정 보안
-            </h2>
-
-            <AccountEditFields key={user?.id} kind="password" user={user} />
-            <SessionManagementPanel />
-            <div
-              className="
-              mt-6 grid gap-6
-            "
-            >
               <div
                 className="
+              mt-8 grid gap-6
+            "
+              >
+                <AccountEditFields key={user?.id} kind="profile" user={user} />
+
+                <Field
+                  label="이메일"
+                  value={user?.email || ""}
+                  disabled
+                  readOnly
+                />
+
+                <Field
+                  label="이메일 인증"
+                  value={user?.emailVerified === true ? "인증 완료" : "미인증"}
+                  disabled
+                  readOnly
+                />
+                {user?.emailVerified !== true && (
+                  <LinkButton to="/email-verification" variant="primary">
+                    이메일 인증하기
+                  </LinkButton>
+                )}
+                <Field
+                  label="플랫폼 관리자"
+                  value={user?.platformAdmin ? "예" : "아니오"}
+                  disabled
+                  readOnly
+                />
+              </div>
+            </Card>
+
+            <Card className="p-7">
+              <MemberPhonePanel key={user?.id} user={user} />
+            </Card>
+          </div>
+        </ProfileTabPanel>
+        {tabs.includes("organization") && (
+          <ProfileTabPanel tab="organization" active={tab}>
+            <MyOrganizationsCard />
+          </ProfileTabPanel>
+        )}
+        <ProfileTabPanel tab="security" active={tab}>
+          <div className="grid gap-7">
+            <Card className="p-7">
+              <h2
+                className="
+              text-lg font-bold
+            "
+              >
+                계정 보안
+              </h2>
+
+              <AccountEditFields key={user?.id} kind="password" user={user} />
+              <SessionManagementPanel />
+              <div
+                className="
+              mt-6 grid gap-6
+            "
+              >
+                <div
+                  className="
                 flex flex-wrap
                 items-center
                 justify-between gap-4
               "
-              >
-                <div>
-                  <p
-                    className="
-                    text-sm font-semibold
-                  "
-                  >
-                    현재 기기 로그아웃
-                  </p>
-
-                  <p
-                    className="
-                    mt-2 text-xs
-                    text-fixops-muted
-                  "
-                  >
-                    현재 로그인 세션만 종료합니다.
-                  </p>
-                </div>
-
-                <Button
-                  variant="secondary"
-                  disabled={signingOut}
-                  onClick={() => {
-                    signOut().catch(console.error);
-                  }}
-                >
-                  로그아웃
-                </Button>
-              </div>
-
-              <div
-                className="
-                border-t
-                border-fixops-border
-                pt-6
-              "
-              >
-                <div
-                  className="
-                  flex flex-wrap
-                  items-center
-                  justify-between gap-4
-                "
                 >
                   <div>
                     <p
                       className="
-                      text-sm font-semibold
-                    "
+                    text-sm font-semibold
+                  "
                     >
-                      모든 기기 로그아웃
+                      현재 기기 로그아웃
                     </p>
 
                     <p
                       className="
-                      mt-2 text-xs
-                      text-fixops-muted
-                    "
+                    mt-2 text-xs
+                    text-fixops-muted
+                  "
                     >
-                      현재 계정의 모든 로그인 세션을 종료합니다.
+                      현재 로그인 세션만 종료합니다.
                     </p>
                   </div>
 
                   <Button
-                    variant="danger"
+                    variant="secondary"
                     disabled={signingOut}
-                    onClick={() => setConfirmLogoutAll(true)}
+                    onClick={() => {
+                      signOut().catch(console.error);
+                    }}
                   >
-                    전체 로그아웃
+                    로그아웃
                   </Button>
                 </div>
-              </div>
-            </div>
-          </Card>
-        <Card className="p-6">
-          <h2 className="font-bold">계정 보안 안내</h2>
 
-          <p
-            className="
+                <div
+                  className="
+                border-t
+                border-fixops-border
+                pt-6
+              "
+                >
+                  <div
+                    className="
+                  flex flex-wrap
+                  items-center
+                  justify-between gap-4
+                "
+                  >
+                    <div>
+                      <p
+                        className="
+                      text-sm font-semibold
+                    "
+                      >
+                        모든 기기 로그아웃
+                      </p>
+
+                      <p
+                        className="
+                      mt-2 text-xs
+                      text-fixops-muted
+                    "
+                      >
+                        현재 계정의 모든 로그인 세션을 종료합니다.
+                      </p>
+                    </div>
+
+                    <Button
+                      variant="danger"
+                      disabled={signingOut}
+                      onClick={() => setConfirmLogoutAll(true)}
+                    >
+                      전체 로그아웃
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Card>
+            <Card className="p-6">
+              <h2 className="font-bold">계정 보안 안내</h2>
+
+              <p
+                className="
             mt-4 text-sm leading-6
             text-fixops-muted
           "
-          >
-            공용 PC 또는 사용하지 않는 기기의 로그인 세션을 종료하려면 모든 기기
-            로그아웃 기능을 이용하세요.
-          </p>
-        </Card>
+              >
+                공용 PC 또는 사용하지 않는 기기의 로그인 세션을 종료하려면 모든
+                기기 로그아웃 기능을 이용하세요.
+              </p>
+            </Card>
           </div>
         </ProfileTabPanel>
-        <ProfileTabPanel tab="notification" active={tab}><ProfileNotificationNotice /></ProfileTabPanel>
+        <ProfileTabPanel tab="notification" active={tab}>
+          <ProfileNotificationNotice />
+        </ProfileTabPanel>
       </div>
 
       <Modal
