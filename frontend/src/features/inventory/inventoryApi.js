@@ -188,7 +188,9 @@ export async function recordUsageBatch({ workOrderId, items }, key) {
 
 /**
  * 작업별 부품 사용 내역 — ✅ GET /inventory/usages?workOrderId= (D12)
- * 화면에서 쓰는 이름으로 바꿔서 돌려준다 (사용자 이름은 Member 소유라 아직 번호만)
+ * 화면에서 쓰는 이름으로 바꿔서 돌려준다
+ * 처리자 이름: 서버가 Member 에 물어 usedByName 으로 채워 준다 (2026-12-15, 기술자도 이름이 보이게).
+ *   못 받으면 "회원 #번호"
  */
 export async function listUsages({ workOrderId } = {}, signal) {
   return (await listUsagesPage({ workOrderId, page: 0, size: 100 }, signal)).items;
@@ -202,7 +204,8 @@ export async function listUsagesPage({ workOrderId, page = 0, size = 20 } = {}, 
     items: res.content.map((u) => ({
       usageId: u.usageId, workOrderId: u.workOrderId, workOrderTitle: "", partId: u.partId,
       partName: `${u.sku} · ${u.partName}`, quantity: u.quantity, status: u.status,
-      memberName: u.usedBy ? `회원 #${u.usedBy}` : "—", occurredAt: u.occurredAt,
+      memberName: u.usedByName || (u.usedBy ? `회원 #${u.usedBy}` : "—"), occurredAt: u.occurredAt,
+      usedByName: u.usedByName ?? null,
       usedById: u.usedBy, returned: u.returnedQuantity ?? 0,           // D14 반납 합계
       returnable: u.quantity - (u.returnedQuantity ?? 0),               // 더 반납할 수 있는 수량
     })),
@@ -246,7 +249,7 @@ export async function listMovementsPage({ type = "ALL", q = "", partId, from, to
     items: res.content.map((m) => ({
       movementId: m.movementId, partId: m.partId, partName: `${m.sku} · ${m.partName}`, type: m.movementType,
       sku: m.sku, name: m.partName, workOrderId: m.workOrderId ?? null, actorId: m.actorId ?? null, rawNote: m.note || "",   // CSV 내려받기용 (따로 칸)
-      delta: m.quantityDelta, remaining: m.balanceAfter, actor: actorLabel(names, m.actorId),
+      delta: m.quantityDelta, remaining: m.balanceAfter, actor: m.actorName || actorLabel(names, m.actorId),   // 서버가 채운 이름 먼저 (기술자도 보이게, 2026-12-15)
       note: m.note || (m.workOrderId ? `WO-${m.workOrderId}` : ""), occurredAt: m.occurredAt,
     })),
   };
