@@ -144,7 +144,20 @@ async def validation_exception_handler(
     exc: RequestValidationError,
 ) -> JSONResponse:
     """FastAPI/Pydantic 요청 검증 오류 처리."""
-
+    if request.url.path.startswith(
+        "/internal/notifications/documents/"
+    ):
+        logger.warning(
+            "[AI API] Validation failed: path=%s errors=%s",
+            request.url.path,
+            [
+                {
+                    "loc": error.get("loc"),
+                    "type": error.get("type"),
+                }
+                for error in exc.errors()
+            ],
+        )
     response = build_error_response(
         code="INVALID_INPUT",
         message="요청 입력값을 확인해 주세요.",
@@ -152,7 +165,7 @@ async def validation_exception_handler(
     )
     response.headers["Cache-Control"] = "no-store"
     return response
-
+    
 
 async def unexpected_exception_handler(
     request: Request,
