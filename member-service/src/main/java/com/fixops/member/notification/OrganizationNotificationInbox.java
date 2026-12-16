@@ -64,7 +64,7 @@ public class OrganizationNotificationInbox {
         }catch(IllegalArgumentException|NullPointerException ex){throw denied();}
     }
     private static final String VISIBLE="""
-        SELECT n.id,o.organization_id,o.event_type,n.created_at,n.read_at FROM organization_notifications n
+        SELECT n.id,o.organization_id,o.event_type,g.name AS resource_name,n.created_at,n.read_at FROM organization_notifications n
         JOIN organization_notification_outbox o ON o.event_id=n.event_id
         JOIN organizations g ON g.id=o.organization_id AND g.applicant_id=o.applicant_member_id
         JOIN members m ON m.id=n.recipient_member_id AND m.account_type='PERSONAL' AND m.email_verified
@@ -73,7 +73,7 @@ public class OrganizationNotificationInbox {
         """;
     public NotificationService.Page list(JwtAuthenticationToken auth,Long before,int size,boolean unread){
         var viewer=actor(auth);long member=viewer.member();if(size<1||size>20||(before!=null&&before<=0))throw invalid();
-        var rows=db.queryForList("SELECT CAST(id AS text) AS id,event_type,CAST(organization_id AS text) AS resource_id,created_at,read_at FROM ("+VISIBLE+") v WHERE (CAST(? AS bigint) IS NULL OR id<CAST(? AS bigint))"+(unread?" AND read_at IS NULL":"")+" ORDER BY id DESC LIMIT ?",member,before,before,size+1);
+        var rows=db.queryForList("SELECT CAST(id AS text) AS id,event_type,CAST(organization_id AS text) AS resource_id,resource_name,created_at,read_at FROM ("+VISIBLE+") v WHERE (CAST(? AS bigint) IS NULL OR id<CAST(? AS bigint))"+(unread?" AND read_at IS NULL":"")+" ORDER BY id DESC LIMIT ?",member,before,before,size+1);
         var result=List.copyOf(rows.subList(0,Math.min(size,rows.size())));if(!viewer.equals(actor(auth)))throw denied();
         return new NotificationService.Page(result,rows.size()>size?(String)result.getLast().get("id"):null);
     }

@@ -39,7 +39,11 @@ class NotificationV4CandidateInbox {
     }
 
     record Row(long id, UUID eventId, String eventType, long resourceId,
-               Long complexId, Long locationId, Instant createdAt, Instant readAt) {
+               Long complexId, Long locationId, Instant createdAt, Instant readAt, String resourceName) {
+        Row(long id,UUID eventId,String eventType,long resourceId,Long complexId,Long locationId,Instant createdAt,Instant readAt){
+            this(id,eventId,eventType,resourceId,complexId,locationId,createdAt,readAt,null);
+        }
+        Row withResourceName(String name){return new Row(id,eventId,eventType,resourceId,complexId,locationId,createdAt,readAt,name);}
         boolean sameIdentity(Row other) {
             return other != null && id == other.id && eventId.equals(other.eventId)
                 && eventType.equals(other.eventType) && resourceId == other.resourceId

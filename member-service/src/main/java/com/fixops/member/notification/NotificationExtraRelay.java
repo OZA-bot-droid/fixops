@@ -19,6 +19,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.http.MediaType;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods=false)
@@ -43,7 +44,7 @@ class NotificationExtraRelay {
         @Value("${FIXOPS_NOTIFICATION_CONSUMER_ENABLED:false}") boolean consumer){
         if((aiRelay&&(!aiEnabled||key.length()<43||key.startsWith("REPLACE_")))||(aiRelay&&!consumer))throw new IllegalStateException("Notification relay requires admitted consumers and strong keys");
         this.db=db;this.rabbit=rabbit;this.json=json;this.aiKey=key;this.aiRelay=aiRelay;this.joinRelay=false; // Legacy direct-join relay retired.
-        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build());
+        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(4));ai=RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }
     record AiEvent(UUID eventId,Long resourceId,Long organizationId,Long complexId,Long requesterMemberId,String occurredAt,UUID claimId){}
@@ -67,14 +68,14 @@ class NotificationExtraRelay {
     public void relayAi(){
         if(!aiRelay)return;
         try {
-            var events=ai.post().uri("/internal/notifications/documents/outbox/claim").headers(h->h.setBearerAuth(aiKey)).body(Map.of("limit",5)).retrieve().body(AiEvent[].class);
+            var events=ai.post().uri("/internal/notifications/documents/outbox/claim").headers(h->h.setBearerAuth(aiKey)).contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON).body(Map.of("limit",5)).retrieve().body(AiEvent[].class);
             if(events==null||events.length>5)throw new IllegalStateException("INVALID_AI_LEASE_RESPONSE");
             for(var e:events){
                 var type=NotificationEventV4Decoder.Type.AI_DOCUMENT_INDEXED;
                 var b=body(e.eventId,type,Instant.parse(e.occurredAt),e.organizationId,e.complexId,e.resourceId,e.eventId,null,Map.of("requesterMemberId",id(e.requesterMemberId)));
                 String failure=publish(e.eventId,type,b);
                 if(Thread.currentThread().isInterrupted())return; // lease timeout retries safely
-                ai.post().uri("/internal/notifications/documents/outbox/finish").headers(h->h.setBearerAuth(aiKey)).body(new Finish(e.eventId,e.claimId,failure)).retrieve().toBodilessEntity();
+                ai.post().uri("/internal/notifications/documents/outbox/finish").headers(h->h.setBearerAuth(aiKey)).contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON).body(new Finish(e.eventId,e.claimId,failure)).retrieve().toBodilessEntity();
             }
         }catch(RuntimeException ex){LoggerFactory.getLogger(getClass()).warn("AI notification relay deferred: {}",ex.getClass().getSimpleName());}
     }

@@ -57,6 +57,16 @@ public class OrganizationService {
   }
  }
  public List<Organization> pending(Long requesterId){if(!isAdmin(requesterId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"PLATFORM_ADMIN_REQUIRED");return orgs.findByStatusOrderByCreatedAtAsc("PENDING_APPROVAL");}
+ public List<Map<String,Object>> pendingWithNames(Long requesterId){
+  if(!isAdmin(requesterId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"PLATFORM_ADMIN_REQUIRED");
+  return db.queryForList("""
+      SELECT o.id,o.name,o.kind,o.status,o.applicant_id AS "applicantId",
+             m.display_name AS "applicantName",o.review_reason AS "reviewReason",
+             o.reviewed_by AS "reviewedBy",o.reviewed_at AS "reviewedAt",o.created_at AS "createdAt"
+      FROM organizations o LEFT JOIN members m ON m.id=o.applicant_id
+      WHERE o.status='PENDING_APPROVAL' ORDER BY o.created_at ASC
+      """);
+ }
  public List<Organization> mine(Long requesterId){return orgs.findByApplicantIdOrderByCreatedAtDesc(requesterId);}
  private boolean isAdmin(Long id){return members.findById(id).map(m->m.platformAdmin).orElse(false);}
 }

@@ -15,7 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class InternalNotificationInventoryReadController {
     public record Item(UUID eventId,Long resourceId,String eventType) {}
     public record Check(Long memberId,Long organizationId,Long complexId,List<Item> items) {}
-    public record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified) {}
+    public record Result(Long memberId,Long organizationId,Long complexId,List<Item> verified,Map<String,String> resourceNames) {
+        public Result(Long memberId,Long organizationId,Long complexId,List<Item> verified){
+            this(memberId,organizationId,complexId,verified,Map.of());
+        }
+    }
     private final JdbcTemplate db;
     private final InventoryAuthorization auth;
     private final String key;
@@ -32,15 +36,22 @@ public class InternalNotificationInventoryReadController {
         if(viewer.memberId()!=r.memberId()||viewer.organizationId()!=r.organizationId()||!Objects.equals(viewer.complexId(),r.complexId()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         var ids=r.items().stream().map(Item::eventId).distinct().toArray(UUID[]::new);
         // One query; exact event identity, source ownership and live request ownership.
+        var labels=new HashMap<Item,String>();
         var records=db.query(con->{var ps=con.prepareStatement("""
-            SELECT e.event_id,e.request_id,e.event_type FROM inventory_notification_outbox e
+            SELECT e.event_id,e.request_id,e.event_type,p.part_name FROM inventory_notification_outbox e
             JOIN part_request p ON p.id=e.request_id AND p.organization_id=e.organization_id AND p.requested_by=e.requester_member_id
             WHERE e.organization_id=? AND e.event_id=ANY(?) AND
             ((e.event_type='INVENTORY_REQUESTED' AND ?) OR (e.event_type='INVENTORY_REQUEST_DECIDED' AND e.requester_member_id=?))
             """);ps.setLong(1,r.organizationId());ps.setArray(2,con.createArrayOf("uuid",ids));ps.setBoolean(3,viewer.isAdmin());ps.setLong(4,viewer.memberId());return ps;},
-            (rs,i)->new Item(rs.getObject(1,UUID.class),rs.getLong(2),rs.getString(3)));
+            (rs,i)->{
+                var item=new Item(rs.getObject(1,UUID.class),rs.getLong(2),rs.getString(3));
+                labels.put(item,rs.getString(4));return item;
+            });
         var valid=new HashSet<>(records);
-        return new Result(r.memberId(),r.organizationId(),r.complexId(),r.items().stream().filter(valid::contains).toList());
+        var verified=r.items().stream().filter(valid::contains).toList();
+        var names=new LinkedHashMap<String,String>();
+        for(var item:verified){var name=labels.get(item);if(name!=null&&!name.isBlank()&&name.length()<=500)names.put(Long.toString(item.resourceId()),name);}
+        return new Result(r.memberId(),r.organizationId(),r.complexId(),verified,Map.copyOf(names));
     }
     private static boolean positive(Long value){return value!=null&&value>0;}
 }

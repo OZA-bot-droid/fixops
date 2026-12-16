@@ -391,10 +391,15 @@ async def run_agent(
             agent = create_agent(
                 model=model,
                 tools=agent_tools,
-                middleware=[build_freshness_middleware(required, execution), ModelPrivacyMiddleware(), build_budget_middleware(
-                    model_name=settings.openai_model,
-                    input_budget=input_budget,
-                ), execution],
+                middleware=[
+                    build_freshness_middleware(required, execution),
+                    ModelPrivacyMiddleware(),
+                    build_budget_middleware(
+                        model_name=settings.openai_model,
+                        input_budget=input_budget,
+                    ),
+                    execution
+                ],
             )
 
             # 3. Agent 실행

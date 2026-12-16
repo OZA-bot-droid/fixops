@@ -29,6 +29,7 @@ from app.api.routes.notification_verification import router as notification_veri
 from app.core.exceptions import AIProviderUnavailableError, MCPConnectionError
 from app.db.connection import close_database_pool, open_database_pool, get_database_pool
 from app.observability.telemetry import configure_telemetry, shutdown_telemetry
+from app.api.routes.notification_relay import router as notification_relay_router
 
 
 # @asynccontextmanager : 비동기 Context Manager를 생성할 수 있게 해주는 데코레이터
@@ -105,8 +106,9 @@ app.include_router(document_router)
 app.include_router(conversations_router)
 app.include_router(booking_confirmations_router)
 
-# 알림 관련 검증 API
+# 알림 관련 검증 API 및 Outbox Relay
 app.include_router(notification_verification_router)
+app.include_router(notification_relay_router)
 
 # add_exception_handler : 특정 오류가 발생했을 때 사용할 처리 함수를 등록하는 메서드
 app.add_exception_handler(AIProviderUnavailableError, ai_provider_exception_handler)

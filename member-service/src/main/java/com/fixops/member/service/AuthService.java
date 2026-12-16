@@ -31,6 +31,8 @@ public class AuthService {
     private final SecureRandom random = new SecureRandom();
     @org.springframework.beans.factory.annotation.Autowired
     private HouseholdAuthorizationService householdAuthorization;
+    @org.springframework.beans.factory.annotation.Autowired
+    private RequestRateLimiter personalLoginLimiter;
 
     @Value("${fixops.jwt.issuer}")
     private String issuer;
@@ -63,6 +65,41 @@ public class AuthService {
         return members.save(new Member(normalized, encoder.encode(password), name.trim(), false));
     }
 
+    @Transactional
+    public Member signup(String email,String password,String name,String rawLoginId){
+        String loginId=LoginIdentifier.personalId(rawLoginId);
+        if(!HouseholdLifecycleService.validPassword(password)||password.isBlank())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        String normalized=email.trim().toLowerCase(Locale.ROOT);
+        if(members.findByEmail(normalized).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"EMAIL_ALREADY_EXISTS");
+        if(members.findByLoginId(loginId).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"LOGIN_ID_ALREADY_EXISTS");
+        Member member=new Member(normalized,encoder.encode(password),name.trim(),false);
+        member.loginId=loginId;
+        try{return members.saveAndFlush(member);}
+        catch(org.springframework.dao.DataIntegrityViolationException ex){
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"ACCOUNT_IDENTIFIER_CONFLICT");
+        }
+    }
+
+    @Transactional
+    public Map<String,Object> registerPersonalLoginId(long memberId,String rawLoginId,String currentPassword){
+        String loginId=LoginIdentifier.personalId(rawLoginId);
+        Member member=members.lockById(memberId).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS"));
+        requirePersonalAuthentication(member);
+        if(!member.emailVerified||currentPassword==null||currentPassword.getBytes(StandardCharsets.UTF_8).length>72||!encoder.matches(currentPassword,member.passwordHash))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+        if(member.loginId!=null){
+            if(member.loginId.equals(loginId))return Map.of("loginId",loginId);
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"LOGIN_ID_ALREADY_REGISTERED");
+        }
+        if(members.findByLoginId(loginId).isPresent())throw new ResponseStatusException(HttpStatus.CONFLICT,"LOGIN_ID_ALREADY_EXISTS");
+        member.loginId=loginId;
+        try{members.saveAndFlush(member);}
+        catch(org.springframework.dao.DataIntegrityViolationException ex){throw new ResponseStatusException(HttpStatus.CONFLICT,"LOGIN_ID_ALREADY_EXISTS");}
+        return Map.of("loginId",loginId);
+    }
+
     // Household login requires active occupancy and a dedicated session identity.
     public TokenResult loginHousehold(String loginId,String password,String userAgent) {
         return prepareHouseholdSession(loginId,password,userAgent);
@@ -78,6 +115,7 @@ public class AuthService {
     // Lock member before session rows, consistent with household reset.
     private HouseholdCredentials verifyHouseholdCredentials(String loginId,String password){
         var identifier=LoginIdentifier.parse(null,loginId);
+        if(!identifier.household())throw invalidHouseholdCredentials();
         if(password==null||password.isEmpty()||password.getBytes(StandardCharsets.UTF_8).length>72)
             throw invalidHouseholdCredentials();
         Member member=members.lockHouseholdByLoginId(identifier.value()).orElseThrow(AuthService::invalidHouseholdCredentials);
@@ -178,9 +216,12 @@ public class AuthService {
     public TokenResult login(String email, String password, String userAgent) {
         UUID sessionId = UUID.randomUUID();
         TokenResult tokens = txTemplate.execute(status -> {
-            Member member = members.lockByEmail(email.trim().toLowerCase(Locale.ROOT))
+            String normalized=email.trim().toLowerCase(Locale.ROOT);
+            Member member = (normalized.contains("@")?members.lockByEmail(normalized):members.lockPersonalByLoginId(LoginIdentifier.personalId(normalized)))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS"));
             requirePersonalAuthentication(member);
+            // Both aliases share an account-wide budget; legacy alias and global limits still apply.
+            if(personalLoginLimiter!=null)personalLoginLimiter.check("login-personal-member",member.id.toString(),10,60);
             if (!encoder.matches(password, member.passwordHash))
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
             AuthSession session = new AuthSession(sessionId, member.id,

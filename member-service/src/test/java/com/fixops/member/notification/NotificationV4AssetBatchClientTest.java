@@ -14,6 +14,14 @@ class NotificationV4AssetBatchClientTest {
         return new NotificationV4AssetBatchClient.Result(member,membership,organization,complex,items);
     }
     @Test void acceptsExactSubset(){assertEquals(Set.of(two),NotificationV4AssetBatchClient.validated(request,result(1,2,3,4L,List.of(two))));}
+    @Test void displayNamesOnlyFollowExactVerifiedIdentity(){
+        var response=new NotificationV4AssetBatchClient.Result(1L,2L,3L,4L,List.of(two),java.util.Map.of("5","숨김","7","설비"));
+        var verified=NotificationV4AssetBatchClient.validated(request,response);
+        assertEquals(Set.of(two),verified);
+        assertEquals("설비",NotificationVerifiedItems.nameFor(verified,two));
+        assertNull(NotificationVerifiedItems.nameFor(verified,one));
+        assertNull(NotificationVerifiedItems.nameFor(verified,new NotificationV4AssetBatchClient.Item(7L,99L)));
+    }
     @Test void rejectsChangedIdentityAndScope(){
         for(var bad:List.of(result(9,2,3,4L,List.of(one)),result(1,9,3,4L,List.of(one)),result(1,2,9,4L,List.of(one)),result(1,2,3,null,List.of(one))))
             assertThrows(ResponseStatusException.class,()->NotificationV4AssetBatchClient.validated(request,bad));

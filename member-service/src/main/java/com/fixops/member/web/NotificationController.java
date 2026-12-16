@@ -23,6 +23,11 @@ public class NotificationController {
     private HouseholdAuthorizationService households;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.notification.NotificationV4ExtraInbox extra;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.fixops.member.notification.NotificationLegacyNameClient legacyNames;
+    private NotificationService.Page named(JwtAuthenticationToken token,long member,long org,Long complex,NotificationService.Page page){
+        return legacyNames==null?page:legacyNames.enrich(token,member,org,complex,page);
+    }
     private boolean householdV4(){return extra!=null&&extra.householdEnabled();}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private boolean household(JwtAuthenticationToken token){
@@ -57,10 +62,11 @@ public class NotificationController {
         if(household(token)){
             var scope=householdScope(token,member,organizationId,complexId);
             var page=householdV4()?extra.householdList(token,scope,UUID.fromString(token.getToken().getClaimAsString("sid")),before,size,unreadOnly):service.listHousehold(scope,before,size,unreadOnly);
+            page=named(token,member,organizationId,complexId,page);
             if(!scope.equals(householdScope(token,member,organizationId,complexId)))throw denied();
             return ok(page);
         }
-        return ok(v4Enabled()?v4.list(token,member,organizationId,complexId,before,size,unreadOnly):service.list(member,organizationId,complexId,before,size,unreadOnly));
+        return ok(named(token,member,organizationId,complexId,v4Enabled()?v4.list(token,member,organizationId,complexId,before,size,unreadOnly):service.list(member,organizationId,complexId,before,size,unreadOnly)));
     }
     @GetMapping("/unread-count")
     public ResponseEntity<Map<String,Object>> count(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){

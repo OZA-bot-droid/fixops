@@ -13,7 +13,9 @@ export function notificationToastGroups(rows) {
       emitted = true;
       return [{ message: `신규 설비 ${assets.length}건이 등록되었습니다.`, options: {tone:'info'} }];
     }
-    return [{message: `${eventTitle(row.event_type)}${row.event_type==="MEMBER_JOIN_DECIDED"?(row.decision==="APPROVED"?" (승인)":row.decision==="REJECTED"?" (반려)":""):""} · ${notificationResourceLabel(row.event_type,row.resource_id)}`,
+    const title = `${eventTitle(row.event_type)}${row.event_type==="MEMBER_JOIN_DECIDED"?(row.decision==="APPROVED"?" (승인)":row.decision==="REJECTED"?" (반려)":""):""}`;
+    const name = notificationResourceLabel(row.event_type,row.resource_id,row.resource_name);
+    return [{message: [title,name].filter(Boolean).join(" · "),
       options:{tone:'info', correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)}}];
   });
 }

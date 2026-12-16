@@ -40,7 +40,9 @@ public class NotificationV4ExtraInbox {
     public boolean householdEnabled(){return householdEnabled;}
     boolean aiEnabled(){return aiEnabled;}
     record Scope(long member,long membership,long org,Long complex,Long occupancy,Long home,String type){}
-    record Row(long id,UUID eventId,String eventType,long resourceId,UUID operationId,Instant created,Instant read){
+    record Row(long id,UUID eventId,String eventType,long resourceId,UUID operationId,Instant created,Instant read,String resourceName){
+        Row(long id,UUID eventId,String eventType,long resourceId,UUID operationId,Instant created,Instant read){this(id,eventId,eventType,resourceId,operationId,created,read,null);}
+        Row withResourceName(String name){return new Row(id,eventId,eventType,resourceId,operationId,created,read,name);}
         boolean same(Row x){return x!=null&&id==x.id&&eventId.equals(x.eventId)&&eventType.equals(x.eventType)&&resourceId==x.resourceId&&Objects.equals(operationId,x.operationId);}
     }
     private static Scope scope(HouseholdAuthorizationService.Scope h){return new Scope(h.memberId(),h.membershipId(),h.organizationId(),h.complexId(),h.occupancyVersion(),h.locationId(),"BOOKING_CONFIRMED");}
@@ -66,7 +68,12 @@ public class NotificationV4ExtraInbox {
         Set<?> allowed=s.occupancy!=null?bookings.verify("Bearer "+auth.getToken().getTokenValue(),new NotificationV4CandidateInbox.Scope(s.member,s.membership,s.org,s.complex),rows.stream().map(NotificationV4ExtraInbox::bookingItem).distinct().toList()):
             ai.verify(s.member,s.org,s.complex,rows.stream().map(NotificationV4ExtraInbox::aiItem).distinct().toList());
         var result=new ArrayList<Row>();
-        for(var r:rows){if(!allowed.contains(s.occupancy!=null?bookingItem(r):aiItem(r)))continue;var current=find(s,r.id);if(r.same(current)&&(!unread||current.read==null))result.add(current);}
+        for(var r:rows){
+            Object item=s.occupancy!=null?bookingItem(r):aiItem(r);
+            if(!allowed.contains(item))continue;
+            var current=find(s,r.id);
+            if(r.same(current)&&(!unread||current.read==null))result.add(current.withResourceName(NotificationVerifiedItems.nameFor(allowed,item)));
+        }
         return List.copyOf(result);
     }
     List<Row> scan(JwtAuthenticationToken auth,Scope s,Long before,boolean unread,int needed){
@@ -77,7 +84,7 @@ public class NotificationV4ExtraInbox {
         return valid;
     }
     List<Row> checkOne(JwtAuthenticationToken auth,Scope s,long id){var row=find(s,id);return row==null?List.of():verified(auth,s,List.of(row),false);}
-    static Map<String,Object> item(Row r){var map=new LinkedHashMap<String,Object>();map.put("id",Long.toString(r.id));map.put("event_type",r.eventType);map.put("resource_id",Long.toString(r.resourceId));map.put("created_at",r.created);map.put("read_at",r.read);return map;}
+    static Map<String,Object> item(Row r){var map=new LinkedHashMap<String,Object>();map.put("id",Long.toString(r.id));map.put("event_type",r.eventType);map.put("resource_id",Long.toString(r.resourceId));map.put("created_at",r.created);map.put("read_at",r.read);if(r.resourceName!=null)map.put("resource_name",r.resourceName);return map;}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
     int mark(Scope s,List<Row> rows,boolean single){
         if(rows.isEmpty()){if(single)throw missing();return 0;}

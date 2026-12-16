@@ -501,7 +501,7 @@ async def test_stream_final_answer_rejects_incomplete_response(
 
     async def fake_stream(messages):
         yield AIMessageChunk(
-            content="급수 펌프의 점검 방법은",
+            content="급수펌프의 점검 방법은",
         )
 
         yield AIMessageChunk(
@@ -529,7 +529,7 @@ async def test_stream_final_answer_rejects_incomplete_response(
     assert exc.value.status_code == 503
     on_event.assert_awaited_once_with(
         "delta",
-        {"text": "급수 펌프의 점검 방법은"},
+        {"text": "급수펌프의 점검 방법은"},
     )
 
 

@@ -1,4 +1,4 @@
-import {v4EventTitle,delegatedNotificationAccess} from "./notificationV4Presentation.mjs";
+import {v4EventTitle,delegatedNotificationAccess,notificationResourceLabel} from "./notificationV4Presentation.mjs";
 const idPattern = /^[1-9][0-9]{0,18}$/;
 export function validId(value) {
   return (typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value))) && idPattern.test(String(value)) && BigInt(value) <= 9223372036854775807n;
@@ -28,7 +28,10 @@ export function parsePage(data) {
     if (!row || typeof row.id !== "string" || !validId(row.id) || seen.has(row.id) || typeof row.resource_id !== "string" || !validId(row.resource_id) || typeof row.event_type !== "string" || !Object.hasOwn(row, "read_at") || !Object.hasOwn(row, "created_at")) throw new Error("INVALID_RESPONSE");
     seen.add(row.id);
   }
-  return data;
+  // Optional metadata is fail-soft; never drop an authorized inbox page for a bad name.
+  return {...data,items:data.items.map(row=>Object.hasOwn(row,"resource_name")
+    ? {...row,resource_name:notificationResourceLabel(row.event_type,row.resource_id,row.resource_name)||null}
+    : row)};
 }
 const titles = {WORK_ORDER_REPORTED:"새로운 고장 신고", WORK_ORDER_ASSIGNED:"작업지시 배정", WORK_ORDER_COMPLETED:"작업 완료"};
 export function eventTitle(type) {return Object.hasOwn(titles,type) ? titles[type] : (v4EventTitle(type)??"업무 알림");}

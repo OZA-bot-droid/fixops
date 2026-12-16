@@ -1,4 +1,5 @@
 import DataTable from "../../components/ui/DataTable";
+import { PlatformReviewSection } from "./PlatformReviewHistory";
 import ListPager from "../../components/ui/ListPager";
 import { useToast } from "../../components/ui/ToastProvider";
 import { useEffect, useRef, useState } from "react";
@@ -101,12 +102,18 @@ function ReviewForm({ item, onDone, onClose }) {
         className="grid gap-4"
         onSubmit={submit}
       >
-        <div className="text-sm">
-          <p>
-            조직 #{item.organization_id} · 신청 #{item.management_id}
-          </p>
-          <p>{item.road_address}</p>
-          <p>K-apt: {item.kapt_code || "수동 등록"}</p>
+        <div className="grid gap-3 rounded-xl bg-fixops-background p-4 text-sm">
+          {[
+            ["신청 조직", item.organization_name?.trim() || "조직 확인 불가"],
+            ["신청자", item.applicant_name?.trim() || "이름 확인 불가"],
+            ["도로명 주소", item.road_address],
+            ["K-apt", item.kapt_code || "수동 등록"],
+          ].map(([label,value])=>(
+            <div key={label} className="grid grid-cols-[100px_minmax(0,1fr)] items-start gap-3">
+              <span className="text-fixops-muted">{label}</span>
+              <span className="break-words text-right font-medium">{value || "—"}</span>
+            </div>
+          ))}
         </div>
         <Alert>
           관리권 증빙과 단지의 실제 동일성을 별도로 검토하세요. K-apt 검색
@@ -135,7 +142,7 @@ function ReviewForm({ item, onDone, onClose }) {
             className="rounded-lg border border-fixops-border p-3 text-sm"
           >
             <p className="font-semibold">
-              {c.display_name} · #{c.id}
+              {c.display_name}
             </p>
             <p>{c.road_address}</p>
             <p>
@@ -226,6 +233,7 @@ export default function PlatformComplexReviewPage() {
         title="플랫폼 단지 관리권 심사"
         description="단지 정보, 관리권 및 동일 주소 후보를 검토합니다."
       />
+      <PlatformReviewSection type="complex" blocked={!!selected} onPending={()=>{setPage(0);setRevision(v=>v+1);}}>
       <Card className="grid gap-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="font-bold">심사 대기 단지</h2>
@@ -242,11 +250,14 @@ export default function PlatformComplexReviewPage() {
         {!result.loading&&!result.error&&<DataTable label="심사 대기 단지" emptyTitle="심사 대기 단지가 없습니다." rows={result.items} getRowKey={item=>item.management_id} columns={[
           ["단지명",item=><span className="font-semibold">{item.display_name}</span>],
           ["도로명 주소",item=><span className="whitespace-normal">{item.road_address}</span>],
-          ["조직 ID",item=>item.organization_id], ["K-apt",item=>item.kapt_code||"수동 등록"],
+          ["신청 조직명",item=>item.organization_name?.trim()||"조직 확인 불가"],
+          ["신청자 이름",item=>item.applicant_name?.trim()||"이름 확인 불가"],
+          ["K-apt",item=>item.kapt_code||"수동 등록"],
           ["심사",item=><Button disabled={!!selected} onClick={()=>setSelected(item)}>심사</Button>]
         ]}/>}
         <ListPager mode="array" page={page} size={SIZE} count={result.items.length} loading={result.loading} error={result.error} busy={!!selected} onPage={setPage}/>
       </Card>
+      </PlatformReviewSection>
       {selected && (
         <ReviewForm
           key={selected.management_id}

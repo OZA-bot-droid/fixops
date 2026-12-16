@@ -30,9 +30,14 @@ class InternalNotificationAssetReadControllerTest {
         grant(1,2);var row=mock(Asset.class);when(row.getId()).thenReturn(5L);when(row.getOrganizationId()).thenReturn(3L);
         when(row.getComplexId()).thenReturn(4L);when(row.getLocationId()).thenReturn(6L);
         when(assets.findAllById(List.of(5L))).thenReturn(List.of(row));
-        assertEquals(List.of(item),controller.check("Bearer token",key,request).getBody().verified());
+        when(row.getName()).thenReturn("소방펌프");
+        var result=controller.check("Bearer token",key,request).getBody();
+        assertEquals(List.of(item),result.verified());
+        assertEquals(java.util.Map.of("5","소방펌프"),result.resourceNames());
         when(row.getLocationId()).thenReturn(7L);
-        assertTrue(controller.check("Bearer token",key,request).getBody().verified().isEmpty());
+        var denied=controller.check("Bearer token",key,request).getBody();
+        assertTrue(denied.verified().isEmpty());
+        assertTrue(denied.resourceNames().isEmpty());
         when(row.getLocationId()).thenReturn(6L);when(row.getOrganizationId()).thenReturn(99L);
         assertTrue(controller.check("Bearer token",key,request).getBody().verified().isEmpty());
     }

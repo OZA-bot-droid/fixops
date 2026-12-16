@@ -12,6 +12,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.http.MediaType;
 
 @Component
 class NotificationSourceVerificationClient {
@@ -35,27 +36,74 @@ class NotificationSourceVerificationClient {
     }
     private static Endpoint endpoint(String url,String key,String path){
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build());
+            .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
         return new Endpoint(RestClient.builder().baseUrl(url).requestFactory(factory).build(),key,
             "/internal/notifications/"+path+"/check");
     }
-    boolean verify(NotificationEventV4Decoder.Event e){
-        if(e.type()==NotificationEventV4Decoder.Type.MEMBER_JOIN_DECIDED)return joins.verify(e);
-        Map<String,Object> request=proofRequest(e);
-        if(request==null)return false;
-        Endpoint ep=endpoints.get(e.type().source);
-        if(ep==null||ep.key().length()<43)throw unavailable();
-        try{
-            var response=ep.client().post().uri(("INVENTORY".equals(e.type().source)||"WORKORDER".equals(e.type().source)||"AI".equals(e.type().source))?ep.path().replace("/check","/event-check"):ep.path()).headers(h->h.setBearerAuth(ep.key()))
-                .body(request).retrieve()
-                .onStatus(status->!status.is2xxSuccessful()&&!status.isError(),(req,res)->{throw unavailable();})
-                .body(tools.jackson.databind.JsonNode.class);
-            return matches(request,response);
-        }catch(RestClientResponseException ex){
-            if(ex.getStatusCode().value()==404||ex.getStatusCode().value()==400||ex.getStatusCode().value()==422)return false;
+    boolean verify(NotificationEventV4Decoder.Event e) {
+        if (e.type() ==
+                NotificationEventV4Decoder.Type.MEMBER_JOIN_DECIDED) {
+            return joins.verify(e);
+        }
+        Map<String, Object> request = proofRequest(e);
+        if (request == null) {
+            return false;
+        }
+        Endpoint ep = endpoints.get(e.type().source);
+        if (ep == null || ep.key().length() < 43) {
             throw unavailable();
-        }catch(RestClientException ex){throw unavailable();}
+        }
+        String path = (
+            "INVENTORY".equals(e.type().source)
+            || "WORKORDER".equals(e.type().source)
+            || "AI".equals(e.type().source)
+        )
+            ? ep.path().replace("/check", "/event-check")
+            : ep.path();
+        try {
+            var response = ep.client()
+                .post()
+                .uri(path)
+                .headers(h -> h.setBearerAuth(ep.key()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .onStatus(
+                    status -> !status.is2xxSuccessful()
+                        && !status.isError(),
+                    (req, res) -> {
+                        throw unavailable();
+                    }
+                )
+                .body(tools.jackson.databind.JsonNode.class);
+            return matches(request, response);
+        } catch (RestClientResponseException ex) {
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                .warn(
+                    "Notification source verification failed: eventId={}, source={}, status={}",
+                    e.eventId(),
+                    e.type().source,
+                    ex.getStatusCode().value()
+                );
+            int status = ex.getStatusCode().value();
+            if (status == 404
+                    || status == 400
+                    || status == 422) {
+                return false;
+            }
+            throw unavailable();
+        } catch (RestClientException ex) {
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                .warn(
+                    "Notification source unavailable: eventId={}, source={}, type={}",
+                    e.eventId(),
+                    e.type().source,
+                    ex.getClass().getSimpleName()
+                );
+            throw unavailable();
+        }
     }
     static Map<String,Object> proofRequest(NotificationEventV4Decoder.Event e){
         var r=request(e);

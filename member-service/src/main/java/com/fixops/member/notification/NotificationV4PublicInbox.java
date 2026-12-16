@@ -67,7 +67,7 @@ public class NotificationV4PublicInbox {
         for(var row:rows){
             if(!allowed.contains(bookingItem(row)))continue;
             var current=candidates.findBooking(scope,row.id());
-            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current.withResourceName(NotificationVerifiedItems.nameFor(allowed,bookingItem(row))));
         }
         return List.copyOf(result);
     }
@@ -89,7 +89,7 @@ public class NotificationV4PublicInbox {
         for(var row:rows){
             if(!allowed.contains(inventoryItem(row)))continue;
             var current=candidates.findInventory(scope,row.id());
-            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current.withResourceName(NotificationVerifiedItems.nameFor(allowed,inventoryItem(row))));
         }
         return List.copyOf(result);
     }
@@ -133,7 +133,7 @@ public class NotificationV4PublicInbox {
         for(var row:rows) {
             if(!allowed.contains(item(row)))continue;
             var current=candidates.findAsset(scope,row.id());
-            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current);
+            if(row.sameIdentity(current)&&(!unreadOnly||current.readAt()==null))result.add(current.withResourceName(NotificationVerifiedItems.nameFor(allowed,item(row))));
         }
         return List.copyOf(result);
     }
@@ -151,6 +151,7 @@ public class NotificationV4PublicInbox {
         Map<String,Object> item=new LinkedHashMap<>();
         item.put("id",Long.toString(row.id()));item.put("event_type",row.eventType());
         item.put("resource_id",Long.toString(row.resourceId()));item.put("created_at",row.createdAt());item.put("read_at",row.readAt());
+        if(row.resourceName()!=null)item.put("resource_name",row.resourceName());
         return item;
     }
     public NotificationService.Page list(JwtAuthenticationToken auth,long member,long org,Long complex,Long before,int size,boolean unreadOnly) {

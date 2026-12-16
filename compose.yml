@@ -10,9 +10,9 @@ x-fixops-otel-java: &fixops-otel-java
   OTEL_PROPAGATORS: tracecontext
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
   OTEL_TRACES_SAMPLER_ARG: ${FIXOPS_OTEL_SAMPLE_RATIO:-1.0}
-  OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: 'true'
-  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: 'false'
-  OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: 'false'
+  OTEL_INSTRUMENTATION_JDBC_STATEMENT_SANITIZER_ENABLED: "true"
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "false"
+  OTEL_INSTRUMENTATION_LOG4J_APPENDER_ENABLED: "false"
 
 services:
   postgres:
@@ -448,12 +448,31 @@ services:
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+  # One-shot SQL role provisioning, works with fresh and existing PGDATA.
+  # Deliberately NOT a monitoring dependency: DB outages must remain observable.
+  postgres-role-init:
+    image: fixops-postgres:16-vector0.8.2-hardened
+    pull_policy: never
+    user: "999:999"
+    entrypoint: ["bash", "/bootstrap/ensure-monitor-role.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MONITOR_PG_PASSWORD: ${MONITOR_PG_PASSWORD:-}
+    volumes:
+      - ./infra/postgres/scripts/ensure-monitor-role.sh:/bootstrap/ensure-monitor-role.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   monitoring:
     build: { context: ./monitoring-service }
     restart: unless-stopped
     environment:
-      # FIXOPS_V24_HEALTH
+      # FIXOPS_V26_HEALTH
       MONITOR_PG_PASSWORD: ${MONITOR_PG_PASSWORD:-}
+      OPS_INTERNAL_KEY: ${OPS_INTERNAL_KEY:-}
       MONITOR_REDIS_USER: ${MONITOR_REDIS_USER:-default}
       MONITOR_REDIS_PASSWORD: ${MONITOR_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}
       JAEGER_QUERY_URL: ${JAEGER_QUERY_URL:-http://jaeger:16686}
@@ -464,6 +483,21 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # FIXOPS_V26_OPS
+  operations-console:
+    build: { context: ./operations-console }
+    restart: unless-stopped
+    environment:
+      OPS_USERNAME: ${OPS_USERNAME:-ops-admin}
+      OPS_PASSWORD_HASH: ${OPS_PASSWORD_HASH:-}
+      OPS_INTERNAL_KEY: ${OPS_INTERNAL_KEY:-}
+    ports:
+      - "127.0.0.1:8096:8096"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
   frontend:
     build: { context: ./frontend }
     ports:
@@ -475,15 +509,15 @@ services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.145.0
     command:
-    - --config=/etc/otelcol-contrib/config.yaml
+      - --config=/etc/otelcol-contrib/config.yaml
     volumes:
-    - ./infra/observability/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ./infra/observability/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
     restart: unless-stopped
     read_only: true
     cap_drop:
-    - ALL
+      - ALL
     security_opt:
-    - no-new-privileges:true
+      - no-new-privileges:true
     environment:
       GOMEMLIMIT: 192MiB
     mem_limit: 256m
@@ -492,12 +526,12 @@ services:
     image: python:3.12-slim
     command: ["python", "/bootstrap/download_agent.py"]
     environment:
-      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-    - ./infra/observability/download_agent.py:/bootstrap/download_agent.py:ro
-    - ./infra/observability/opentelemetry-javaagent.jar.sha256:/bootstrap/opentelemetry-javaagent.jar.sha256:ro
-    - fixops_otel_agent_234:/agent
-    restart: 'no'
+      - ./infra/observability/download_agent.py:/bootstrap/download_agent.py:ro
+      - ./infra/observability/opentelemetry-javaagent.jar.sha256:/bootstrap/opentelemetry-javaagent.jar.sha256:ro
+      - fixops_otel_agent_234:/agent
+    restart: "no"
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

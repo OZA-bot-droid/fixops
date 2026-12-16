@@ -6,7 +6,7 @@ function getQuestions(role) {
     {
       title: "설비 검색",
       icon: "settings",
-      prompt: "등록된 급수 펌프 설비 정보를 알려줘.",
+      prompt: "등록된 급수펌프 설비 정보를 알려줘.",
     },
     {
       title: "부품 재고 조회",
@@ -16,9 +16,10 @@ function getQuestions(role) {
     {
       title: "작업지시 조회",
       icon: "clipboard",
-      prompt: role === "TECHNICIAN"
-        ? "나에게 배정된 작업지시를 알려줘."
-        : "현재 진행 중인 작업지시를 알려줘.",
+      prompt:
+        role === "TECHNICIAN"
+          ? "나에게 배정된 작업지시를 알려줘."
+          : "현재 진행 중인 작업지시를 알려줘.",
     },
     {
       title: "방문 가능 시간 조회",
@@ -28,12 +29,20 @@ function getQuestions(role) {
   ];
 }
 
-export default function SuggestedQuestions({ onSelect, compact = false, role }) {
+export default function SuggestedQuestions({
+  onSelect,
+  compact = false,
+  role,
+}) {
   const questions = getQuestions(role);
   return (
     <div className="mx-auto my-auto w-full max-w-2xl py-4 sm:py-6">
       <div className="mb-5 text-center">
-        <Icon name="sparkles" size={28} className="mx-auto mb-3 text-fixops-primary" />
+        <Icon
+          name="sparkles"
+          size={28}
+          className="mx-auto mb-3 text-fixops-primary"
+        />
         <h3 className="text-lg font-bold text-fixops-text sm:text-xl">
           무엇을 도와드릴까요?
         </h3>
@@ -42,7 +51,9 @@ export default function SuggestedQuestions({ onSelect, compact = false, role }) 
         </p>
       </div>
 
-      <div className={`grid grid-cols-1 gap-2 ${compact ? "" : "sm:grid-cols-2 sm:gap-3"}`}>
+      <div
+        className={`grid grid-cols-1 gap-2 ${compact ? "" : "sm:grid-cols-2 sm:gap-3"}`}
+      >
         {questions.map(({ title, icon, prompt }) => (
           <button
             key={title}

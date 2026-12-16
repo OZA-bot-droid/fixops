@@ -9,9 +9,13 @@ RUN --mount=type=cache,id=fixops-gradle-8.14.3-v2,target=/opt/gradle-cache,shari
     gradle -g /opt/gradle-cache --no-daemon bootJar && \
     find build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -exec cp {} /tmp/app.jar \;
 FROM eclipse-temurin:21-jre-jammy
-# Apply available Ubuntu security updates
+# Security updates and CA certificate maintenance
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        --no-install-recommends ca-certificates \
+    && update-ca-certificates \
+    && test -s "$JAVA_HOME/lib/security/cacerts" \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

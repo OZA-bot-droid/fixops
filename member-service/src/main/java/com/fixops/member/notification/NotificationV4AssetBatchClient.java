@@ -17,7 +17,9 @@ import org.springframework.web.server.ResponseStatusException;
 class NotificationV4AssetBatchClient {
     record Item(Long resourceId,Long locationId) {}
     record Check(Long memberId,Long membershipId,Long organizationId,Long complexId,List<Item> items) {}
-    record Result(Long memberId,Long membershipId,Long organizationId,Long complexId,List<Item> verified) {}
+    record Result(Long memberId,Long membershipId,Long organizationId,Long complexId,List<Item> verified,Map<String,String> resourceNames) {
+        Result(Long memberId,Long membershipId,Long organizationId,Long complexId,List<Item> verified){this(memberId,membershipId,organizationId,complexId,verified,Map.of());}
+    }
     private final RestClient client;
     private final String key;
     NotificationV4AssetBatchClient(@Value("${ASSET_SERVICE_URL:http://127.0.0.1:8082}") String url,
@@ -52,7 +54,7 @@ class NotificationV4AssetBatchClient {
             !Objects.equals(expected.complexId(),actual.complexId())||actual.verified()==null||
             actual.verified().stream().anyMatch(Objects::isNull)||new HashSet<>(actual.verified()).size()!=actual.verified().size()||
             !new HashSet<>(expected.items()).containsAll(actual.verified()))throw unavailable();
-        return Set.copyOf(actual.verified());
+        return NotificationVerifiedItems.of(Set.copyOf(actual.verified()),actual.resourceNames(),Item::resourceId);
     }
     static ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
 }

@@ -90,11 +90,38 @@ jobs:
       # ==========================================
       # 4. Start application services
       # ==========================================
-      - name: Start application services
+      - name: Initialize PostgreSQL monitoring role
+        shell: bash
         run: |
+          set -euo pipefail
+          docker compose up \
+            --no-deps \
+            --exit-code-from postgres-role-init \
+            postgres-role-init
+          cid=$(docker compose ps -aq postgres-role-init)
+          test -n "$cid"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$cid")" = 0
+          test "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited
+          echo "PostgreSQL monitoring role initialization passed."
+      - name: Start application services
+        shell: bash
+        run: |
+          set -euo pipefail
           docker compose up -d \
             --wait \
-            --wait-timeout 240
+            --wait-timeout 240 \
+            member \
+            asset \
+            workorder \
+            inventory \
+            ai \
+            mcp \
+            gateway \
+            frontend \
+            jaeger \
+            otel-collector \
+            monitoring \
+            operations-console
       # ==========================================
       # 5. Verify AI migration and pgvector
       # ==========================================
@@ -311,8 +338,12 @@ jobs:
             > ci-diagnostics/container-state.txt 2>&1 || true
           for service in \
             postgres \
+            postgres-role-init \
             redis \
             rabbitmq \
+            otel-agent-init \
+            otel-collector \
+            jaeger \
             ai-migrate \
             member \
             asset \
@@ -321,7 +352,9 @@ jobs:
             ai \
             mcp \
             gateway \
-            frontend
+            frontend \
+            monitoring \
+            operations-console
           do
             docker compose logs \
               --no-color \

@@ -396,8 +396,26 @@ BEGIN
     SELECT id INTO STRICT v_other FROM apartment_complexes WHERE display_name='V27 other complex';
     SELECT id INTO STRICT v_owner_membership FROM organization_members WHERE organization_id=v_org AND member_id=v_owner;
     SELECT id,applicant_id INTO STRICT v_factory,v_factory_owner FROM organizations WHERE name='V28 approved fixture';
-    IF (SELECT count(*) FROM admin_permission_catalog)<>36 OR (SELECT count(*) FROM admin_permission_bundles)<>10 THEN
+    IF (SELECT count(*) FROM admin_permission_catalog) <> 37
+        OR (SELECT count(*) FROM admin_permission_bundles) <> 10 THEN
         RAISE EXCEPTION 'Permission catalog not seeded';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM admin_permission_catalog
+        WHERE code = 'HOUSEHOLD_PASSWORD_RESET'
+          AND building_scope = 'COMPLEX'
+          AND factory_allowed = false
+    ) THEN
+        RAISE EXCEPTION 'Household password reset permission not seeded';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM admin_permission_bundle_items
+        WHERE bundle_code = 'HOUSEHOLD'
+          AND permission_code = 'HOUSEHOLD_PASSWORD_RESET'
+    ) THEN
+        RAISE EXCEPTION 'Household password reset bundle not seeded';
     END IF;
     INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
         VALUES(v_org,'v31-admin@example.invalid','v31-admin-token','ADMIN',v_owner,now()+interval '24 hours') RETURNING id INTO v_invite;
