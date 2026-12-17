@@ -14,10 +14,19 @@ export function OnboardingAccessProvider({ children }) {
   const { pathname, search } = useLocation();
   const [revision, setRevision] = useState(0),
     [result, setResult] = useState(null);
-  const key =
+  const scopeKey =
     !isHousehold(user) && verifiedRoles(user) !== null && user?.id != null
-      ? JSON.stringify([user.id, pathname, search, revision, user.memberships])
+      ? JSON.stringify([
+          user.id,
+          user.accountType ?? "PERSONAL",
+          user.emailVerified,
+          user.platformAdmin,
+          user.memberships,
+        ])
       : null;
+  const key = scopeKey
+    ? JSON.stringify([scopeKey, pathname, search, revision])
+    : null;
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
@@ -25,15 +34,16 @@ export function OnboardingAccessProvider({ children }) {
       .then((items) => {
         if (controller.signal.aborted) return;
         if (!Array.isArray(items)) throw new Error("INVALID_RESPONSE");
-        setResult({ key, items, error: "" });
+        setResult({ scopeKey, items, error: "" });
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setResult({ key, items: [], error: explainError(e) });
+          setResult({ scopeKey, items: [], error: explainError(e) });
       });
     return () => controller.abort();
-  }, [key]);
-  const current = key && result?.key === key ? result : null;
+  }, [key, scopeKey]);
+  // Route changes refresh applications without clearing the current scope.
+  const current = scopeKey && result?.scopeKey === scopeKey ? result : null;
   const applications = current?.items ?? [];
   return (
     <Context.Provider
