@@ -137,6 +137,28 @@ jobs:
           path: trivy-image.txt
           retention-days: 14
           if-no-files-found: warn
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.FIXOPS_BUILD_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+      - name: Push immutable tag and record registry digest
+        run: |
+          set -euo pipefail
+          registry="$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+          trap 'docker logout "$registry" >/dev/null 2>&1 || true' EXIT
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker push "$IMAGE"
+          digest=$(aws ecr describe-images --repository-name "fixops/$SERVICE" --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p candidate
+          python3 -c 'import json,sys; print(json.dumps(dict(service=sys.argv[1], commit=sys.argv[2], digest=sys.argv[3])))' "$SERVICE" "$GITHUB_SHA" "$digest" > "candidate/$SERVICE.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: candidate-${{ github.run_attempt }}-${{ matrix.service }}
+          path: candidate/*.json
+          if-no-files-found: error
+          retention-days: 14
   check-deploy:
     needs: plan
     if: needs.plan.outputs.mode == 'check'
