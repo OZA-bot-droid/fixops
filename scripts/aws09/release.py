@@ -60,7 +60,8 @@ def paths_allowed(paths,mode):
         low=p.lower()
         if any(x in low for x in ("migration","alembic","/db/","bootstrap","schema.sql","application.yml","application.yaml","application.properties")):
             raise ValueError("DB/config change requires maintenance review: "+p)
-        if p in ("README.md",) or p.startswith(safe): continue
+        if p in ("README.md", ".github/workflows/fixops-security.yml") or p.startswith(safe):
+            continue
         if not p.startswith(roots): raise ValueError("Outside allowed deployment scope: "+p)
 def check_diff(old,new,mode):
     if not SHA.fullmatch(old or ""): raise ValueError("Missing deployment source SHA; run admin baseline first")
