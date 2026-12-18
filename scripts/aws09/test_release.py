@@ -31,4 +31,15 @@ class Test(unittest.TestCase):
         release.check_strategy(d,"frontend")
         d["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"]=1
         with self.assertRaises(ValueError):release.check_strategy(d,"frontend")
+    def test_security_workflow_path(self):
+        for mode in ("pilot", "stateless"):
+            release.paths_allowed(
+                [".github/workflows/fixops-security.yml"],
+                mode,
+            )
+            with self.assertRaises(ValueError):
+                release.paths_allowed(
+                    [".github/workflows/unreviewed.yml"],
+                    mode,
+                )
 if __name__=="__main__":unittest.main()

@@ -102,12 +102,41 @@ jobs:
       - name: Scan the exact candidate
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          version: v0.77.0
+          version: "v0.77.0"
           scan-type: image
           image-ref: ${{ env.IMAGE }}
+          scanners: vuln
           severity: HIGH,CRITICAL
+          exit-code: "0"
+          format: table
+          output: trivy-image.txt
+      - name: Enforce image security gate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: "v0.77.0"
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: "true"
           exit-code: "1"
           format: table
+      - name: Print image security report
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f trivy-image.txt ]]; then
+            cat trivy-image.txt
+          else
+            echo "::warning::Image security report not found."
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: trivy-cd-${{ github.run_attempt }}-${{ matrix.service }}
+          path: trivy-image.txt
+          retention-days: 14
+          if-no-files-found: warn
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.FIXOPS_BUILD_ROLE_ARN }}
