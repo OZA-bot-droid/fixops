@@ -133,7 +133,9 @@ jobs:
   check-deploy:
     needs: plan
     if: needs.plan.outputs.mode == 'check'
-    runs-on: ubuntu-latest
+    runs-on:
+      - codebuild-fixops-eks-deploy-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 15
     environment: fixops-deploy
     permissions:
       contents: read
@@ -164,7 +166,8 @@ jobs:
   deploy:
     needs: [plan, build]
     if: needs.plan.outputs.mode == 'pilot' || needs.plan.outputs.mode == 'stateless'
-    runs-on: ubuntu-latest
+    runs-on:
+      - codebuild-fixops-eks-deploy-${{ github.run_id }}-${{ github.run_attempt }}
     environment: fixops-deploy
     timeout-minutes: 350
     permissions:
