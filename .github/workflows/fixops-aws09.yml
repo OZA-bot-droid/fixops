@@ -1,0 +1,204 @@
+name: FixOps AWS CD
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "OIDC check, pilot, reviewed stateless, or publish-only"
+        type: choice
+        options: [check, pilot, stateless, publish-only]
+        default: check
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+concurrency:
+  group: fixops-aws09-eks
+  cancel-in-progress: false
+env:
+  AWS_REGION: ap-northeast-2
+  MODE: ${{ inputs.mode || (vars.FIXOPS_AUTO_DEPLOY == 'true' && 'pilot' || 'check') }}
+jobs:
+  plan:
+    if: github.repository == 'OZA-bot-droid/fixops' && github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || vars.FIXOPS_AUTO_DEPLOY == 'true' || vars.FIXOPS_AUTO_CHECK == 'true')
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.plan.outputs.services }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          if [[ "$MODE" == check ]]; then
+            echo 'services=[]' >> "$GITHUB_OUTPUT"
+          else
+            echo "services=$(python3 scripts/aws09/release.py "$MODE" --plan)" >> "$GITHUB_OUTPUT"
+          fi
+  ci:
+    needs: plan
+    if: needs.plan.outputs.mode != 'check'
+    uses: ./.github/workflows/fixops-ci.yml
+    with:
+      strict: true
+  integration:
+    needs: plan
+    if: needs.plan.outputs.mode != 'check'
+    uses: ./.github/workflows/fixops-integration.yml
+    with:
+      strict: true
+  security:
+    needs: plan
+    if: needs.plan.outputs.mode != 'check'
+    uses: ./.github/workflows/fixops-security.yml
+  check-build:
+    needs: plan
+    if: needs.plan.outputs.mode == 'check'
+    runs-on: ubuntu-latest
+    environment: fixops-build
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.FIXOPS_BUILD_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+      - run: aws sts get-caller-identity && aws ecr describe-repositories --repository-names fixops/frontend
+  build:
+    needs: [plan, ci, integration, security]
+    if: needs.plan.outputs.mode != 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment: fixops-build
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        service: ${{ fromJSON(needs.plan.outputs.services) }}
+    env:
+      SERVICE: ${{ matrix.service }}
+      AWS_ACCOUNT: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-fixture
+      - name: Build isolated image
+        run: |
+          set -euo pipefail
+          tag="cd-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image="$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/fixops/$SERVICE:$tag"
+          python3 -c 'import json,sys; print(json.dumps({"services":{sys.argv[1]:{"image":sys.argv[2],"platform":"linux/amd64"}}}))' "$SERVICE" "$image" > "$RUNNER_TEMP/aws09.json"
+          docker compose --env-file .env -f compose.yml -f "$RUNNER_TEMP/aws09.json" build "$SERVICE"
+          test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Scan the exact candidate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.FIXOPS_BUILD_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+      - name: Push immutable tag and record registry digest
+        run: |
+          set -euo pipefail
+          registry="$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+          trap 'docker logout "$registry" >/dev/null 2>&1 || true' EXIT
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker push "$IMAGE"
+          digest=$(aws ecr describe-images --repository-name "fixops/$SERVICE" --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p candidate
+          python3 -c 'import json,sys; print(json.dumps(dict(service=sys.argv[1], commit=sys.argv[2], digest=sys.argv[3])))' "$SERVICE" "$GITHUB_SHA" "$digest" > "candidate/$SERVICE.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: candidate-${{ github.run_attempt }}-${{ matrix.service }}
+          path: candidate/*.json
+          if-no-files-found: error
+          retention-days: 14
+  check-deploy:
+    needs: plan
+    if: needs.plan.outputs.mode == 'check'
+    runs-on: ubuntu-latest
+    environment: fixops-deploy
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.FIXOPS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+      - name: Verify EKS access
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity
+          version=$(aws eks describe-cluster --name fixops-eks --query cluster.version --output text)
+          [[ "$version" =~ ^1\.[0-9]+$ ]]
+          cd "$RUNNER_TEMP"
+          curl -fsSLo kubectl "https://dl.k8s.io/release/v$version.0/bin/linux/amd64/kubectl"
+          curl -fsSLo kubectl.sha256 "https://dl.k8s.io/release/v$version.0/bin/linux/amd64/kubectl.sha256"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          chmod +x kubectl
+          export PATH="$RUNNER_TEMP:$PATH"
+          cd "$GITHUB_WORKSPACE"
+          aws eks update-kubeconfig --name fixops-eks
+          kubectl -n fixops get deployment frontend
+          kubectl -n fixops auth can-i patch deployment/frontend
+          if kubectl -n fixops auth can-i get secrets; then exit 1; fi
+  deploy:
+    needs: [plan, build]
+    if: needs.plan.outputs.mode == 'pilot' || needs.plan.outputs.mode == 'stateless'
+    runs-on: ubuntu-latest
+    environment: fixops-deploy
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: candidate-${{ github.run_attempt }}-*
+          path: candidate
+          merge-multiple: true
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.FIXOPS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 21600
+      - name: Connect and deploy existing workloads by digest
+        run: |
+          set -euo pipefail
+          version=$(aws eks describe-cluster --name fixops-eks --query cluster.version --output text)
+          [[ "$version" =~ ^1\.[0-9]+$ ]]
+          cd "$RUNNER_TEMP"
+          curl -fsSLo kubectl "https://dl.k8s.io/release/v$version.0/bin/linux/amd64/kubectl"
+          curl -fsSLo kubectl.sha256 "https://dl.k8s.io/release/v$version.0/bin/linux/amd64/kubectl.sha256"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          chmod +x kubectl
+          export PATH="$RUNNER_TEMP:$PATH"
+          cd "$GITHUB_WORKSPACE"
+          aws eks update-kubeconfig --name fixops-eks
+          python3 scripts/aws09/release.py "$MODE" --artifacts candidate --sha "$GITHUB_SHA" --registry "$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
