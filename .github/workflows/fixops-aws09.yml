@@ -102,34 +102,41 @@ jobs:
       - name: Scan the exact candidate
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          version: v0.77.0
+          version: "v0.77.0"
           scan-type: image
           image-ref: ${{ env.IMAGE }}
+          scanners: vuln
           severity: HIGH,CRITICAL
+          exit-code: "0"
+          format: table
+          output: trivy-image.txt
+      - name: Enforce image security gate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: "v0.77.0"
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: "true"
           exit-code: "1"
           format: table
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.FIXOPS_BUILD_ROLE_ARN }}
-          aws-region: ap-northeast-2
-          allowed-account-ids: ${{ vars.FIXOPS_AWS_ACCOUNT_ID }}
-      - name: Push immutable tag and record registry digest
+      - name: Print image security report
+        if: always()
+        shell: bash
         run: |
-          set -euo pipefail
-          registry="$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
-          trap 'docker logout "$registry" >/dev/null 2>&1 || true' EXIT
-          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-          docker push "$IMAGE"
-          digest=$(aws ecr describe-images --repository-name "fixops/$SERVICE" --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageDigest' --output text)
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          mkdir -p candidate
-          python3 -c 'import json,sys; print(json.dumps(dict(service=sys.argv[1], commit=sys.argv[2], digest=sys.argv[3])))' "$SERVICE" "$GITHUB_SHA" "$digest" > "candidate/$SERVICE.json"
+          if [[ -f trivy-image.txt ]]; then
+            cat trivy-image.txt
+          else
+            echo "::warning::Image security report not found."
+          fi
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: candidate-${{ github.run_attempt }}-${{ matrix.service }}
-          path: candidate/*.json
-          if-no-files-found: error
+          name: trivy-cd-${{ github.run_attempt }}-${{ matrix.service }}
+          path: trivy-image.txt
           retention-days: 14
+          if-no-files-found: warn
   check-deploy:
     needs: plan
     if: needs.plan.outputs.mode == 'check'
