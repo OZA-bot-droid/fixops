@@ -73,7 +73,7 @@ public class OrganizationNotificationInbox {
         """;
     public NotificationService.Page list(JwtAuthenticationToken auth,Long before,int size,boolean unread){
         var viewer=actor(auth);long member=viewer.member();if(size<1||size>20||(before!=null&&before<=0))throw invalid();
-        var rows=db.queryForList("SELECT CAST(id AS text) AS id,event_type,CAST(organization_id AS text) AS resource_id,resource_name,created_at,read_at FROM ("+VISIBLE+") v WHERE (CAST(? AS bigint) IS NULL OR id<CAST(? AS bigint))"+(unread?" AND read_at IS NULL":"")+" ORDER BY id DESC LIMIT ?",member,before,before,size+1);
+        var rows=db.queryForList("SELECT CAST(id AS text) AS id,event_type,CAST(organization_id AS text) AS resource_id,resource_name,created_at,read_at FROM ("+VISIBLE+") v WHERE (CAST(? AS bigint) IS NULL OR id<CAST(? AS bigint))"+(unread?" AND read_at IS NULL":"")+" ORDER BY v.id DESC LIMIT ?",member,before,before,size+1);
         var result=List.copyOf(rows.subList(0,Math.min(size,rows.size())));if(!viewer.equals(actor(auth)))throw denied();
         return new NotificationService.Page(result,rows.size()>size?(String)result.getLast().get("id"):null);
     }
